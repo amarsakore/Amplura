@@ -67,7 +67,7 @@ private struct GestureSettings: View {
                 let current = buds.gestures[side]?[gesture]
                 Picker(gesture.title, selection: Binding(get: { current ?? GestureAction.none },
                                                          set: { buds.setGesture($0, for: gesture, side: side) })) {
-                    ForEach(buds.gestureActions(current: current)) { action in
+                    ForEach(buds.gestureActions(for: gesture, current: current)) { action in
                         Label(action.title, systemImage: action.symbol).tag(action)
                     }
                 }
@@ -75,6 +75,22 @@ private struct GestureSettings: View {
             }
         } header: {
             Text("Gestures")
+        }
+        // Stop gestures leaves these alone, so a call can still be answered from the buds.
+        if let calls = buds.callGestures[side], !calls.isEmpty {
+            Section {
+                ForEach(CallGesture.allCases.filter { calls[$0] != nil }) { gesture in
+                    let current = calls[gesture]
+                    Picker(gesture.title, selection: Binding(get: { current ?? CallAction.none },
+                                                             set: { buds.setCallGesture($0, for: gesture, side: side) })) {
+                        ForEach(buds.callActions(for: gesture, current: current)) { action in
+                            Label(action.title, systemImage: action.symbol).tag(action)
+                        }
+                    }
+                }
+            } header: {
+                Text("During a call")
+            }
         }
     }
 }

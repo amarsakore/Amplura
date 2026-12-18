@@ -111,6 +111,7 @@ if args.contains("--sdp") {
     //   BudsControl.app/Contents/MacOS/BudsControl --cli status
     //   BudsControl.app/Contents/MacOS/BudsControl --cli anc|transparency|off|smart|max|moderate|mild
     //   ... --cli eq=0 | custom=5,0,3,1,4,3 | lowlatency=on | find=on | gesture=left,doubleTap,next
+    //   ... --cli callgesture=left,hold,decline
     let action = args.count > i + 1 ? args[i + 1] : "status"
     let buds = BudsController()
     let started = Date()
@@ -147,6 +148,13 @@ if args.contains("--sdp") {
                    let act = GestureAction.allCases.first(where: { "\($0)" == g[2] }) {
                     buds.setGesture(act, for: gesture, side: side)
                 }
+            case "callgesture":
+                let g = value.split(separator: ",").map(String.init)
+                if g.count == 3, let side = EarSide.allCases.first(where: { "\($0)" == g[0] }),
+                   let gesture = CallGesture.allCases.first(where: { "\($0)" == g[1] }),
+                   let act = CallAction.allCases.first(where: { "\($0)" == g[2] }) {
+                    buds.setCallGesture(act, for: gesture, side: side)
+                }
             default: print("unknown action \(parts[0])")
             }
         }
@@ -166,6 +174,8 @@ if args.contains("--sdp") {
         print("shows:   " + DeviceFeature.allCases.filter(buds.supports).map { "\($0)" }.joined(separator: " "))
         for side in EarSide.allCases {
             print("gesture: \(side) " + Gesture.allCases.map { "\($0)=\(buds.gestures[side]?[$0].map { "\($0)" } ?? "?")" }
+                .joined(separator: " "))
+            print("call:    \(side) " + CallGesture.allCases.map { "\($0)=\(buds.callGestures[side]?[$0].map { "\($0)" } ?? "?")" }
                 .joined(separator: " "))
         }
         exit(buds.link == .connected ? 0 : 1)
