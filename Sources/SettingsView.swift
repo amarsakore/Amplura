@@ -175,14 +175,38 @@ private struct GestureSettings: View {
                 let current = buds.gestures[side]?[gesture]
                 Picker(gesture.title, selection: Binding(get: { current ?? GestureAction.none },
                                                          set: { buds.setGesture($0, for: gesture, side: side) })) {
-                    ForEach(buds.gestureActions(current: current)) { action in
+                    ForEach(buds.gestureActions(for: gesture, current: current)) { action in
                         Label(action.title, systemImage: action.symbol).tag(action)
                     }
                 }
                 .disabled(buds.gesturesPaused)
             }
+            // Stop gestures leaves the slide alone, like HeyMelody's own pause of taps.
+            if let slide = buds.slides[side] {
+                Picker("Slide", selection: Binding(get: { slide }, set: { buds.setSlide($0, side: side) })) {
+                    ForEach(SlideAction.allCases) { action in
+                        Label(action.title, systemImage: action.symbol).tag(action)
+                    }
+                }
+            }
         } header: {
             Text("Gestures")
+        }
+        // Stop gestures leaves these alone, so a call can still be answered from the buds.
+        if let calls = buds.callGestures[side], !calls.isEmpty {
+            Section {
+                ForEach(CallGesture.allCases.filter { calls[$0] != nil }) { gesture in
+                    let current = calls[gesture]
+                    Picker(gesture.title, selection: Binding(get: { current ?? CallAction.none },
+                                                             set: { buds.setCallGesture($0, for: gesture, side: side) })) {
+                        ForEach(buds.callActions(for: gesture, current: current)) { action in
+                            Label(action.title, systemImage: action.symbol).tag(action)
+                        }
+                    }
+                }
+            } header: {
+                Text("During a call")
+            }
         }
     }
 }

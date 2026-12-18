@@ -62,6 +62,9 @@ final class BudsController: NSObject, ObservableObject, IOBluetoothRFCOMMChannel
     /// The app's own custom EQs for these buds; the one playing sits in the buds' custom slot.
     @Published private(set) var savedEQs: [SavedEQ] = []
     @Published private(set) var gestures: [EarSide: [Gesture: GestureAction]] = [:]
+    @Published private(set) var callGestures: [EarSide: [CallGesture: CallAction]] = [:]
+    /// Slide on each bud's stem; absent when the buds don't report one.
+    @Published private(set) var slides: [EarSide: SlideAction] = [:]
     /// Taps and holds are switched off on these buds by Stop gestures, with their own settings kept.
     @Published private(set) var gesturesPaused = false
     @Published private(set) var findingBuds = false
@@ -132,7 +135,11 @@ final class BudsController: NSObject, ObservableObject, IOBluetoothRFCOMMChannel
 
     /// Gesture actions for this brand (realme has its own assistant code and no noise-control
     /// gesture), plus noise control / low latency only when the buds have them.
-    func gestureActions(current: GestureAction?) -> [GestureAction] {
+    func gestureActions(for gesture: Gesture, current: GestureAction?) -> [GestureAction] {
+        // A single tap only plays and pauses (HeyMelody offers nothing else for it).
+        if gesture == .singleTap {
+            return [.none, .playPause] + (current.map { [.none, .playPause].contains($0) ? [] : [$0] } ?? [])
+        }
         var actions: [GestureAction] = model.brand == .realme
             ? [.none, .playPause, .previous, .next, .volumeUp, .volumeDown, .assistantRealme]
             : [.none, .playPause, .assistant, .previous, .next, .volumeUp, .volumeDown]
@@ -573,7 +580,24 @@ final class BudsController: NSObject, ObservableObject, IOBluetoothRFCOMMChannel
         writeGestures([[side.rawValue, 0x01, gesture.rawValue, action.rawValue]])
     }
 
-    /// Payload: <count> (<side> <context 01 = music> <gesture> <action>)*. The buds take several
+    /// What a call gesture can do: each has one action besides None, as in HeyMelody.
+    func callActions(for gesture: CallGesture, current: CallAction?) -> [CallAction] {
+        let actions: [CallAction] = gesture == .doubleTap ? [.none, .answerOrEnd] : [.none, .decline]
+        if let current, !actions.contains(current) { return actions + [current] }
+        return actions
+    }
+
+    func setSlide(_ action: SlideAction, side: EarSide) {
+        slides[side] = action
+        writeGestures([[side.rawValue, 0x01, 0x05, action.rawValue]])
+    }
+
+    func setCallGesture(_ action: CallAction, for gesture: CallGesture, side: EarSide) {
+        callGestures[side, default: [:]][gesture] = action
+        writeGestures([[side.rawValue, 0x06, gesture.rawValue, action.rawValue]])
+    }
+
+    /// Payload: <count> (<side> <context 01 = music, 06 = call> <gesture> <action>)*. The buds take several
     /// at once and answer once; the reply asks for the list again.
     private func writeGestures(_ entries: [[UInt8]]) {
         guard !entries.isEmpty else { return }
@@ -588,8 +612,8 @@ final class BudsController: NSObject, ObservableObject, IOBluetoothRFCOMMChannel
     /// it), as side → gesture code → action code.
     private var musicGestures: [EarSide: [UInt8: UInt8]] = [:]
     private var gestureWriteAt = Date.distantPast
-    /// Single tap, double tap, triple tap and touch & hold. The buds also report a swipe-like
-    /// gesture (05), but setting that one to None makes them report odd entries, so it's left alone.
+    /// Single tap, double tap, triple tap and touch & hold. Slide (05) has its own picker and is
+    /// left as it is.
     private static let stoppableGestures: ClosedRange<UInt8> = 1...4
     /// Saved gestures per pair of buds, "side-gesture" → action, while they're stopped.
     private static let pausedGesturesKey = "pausedGestures"
@@ -1429,6 +1453,8 @@ final class BudsController: NSObject, ObservableObject, IOBluetoothRFCOMMChannel
         customEQs = []
         savedEQs = []
         gestures = [:]
+        callGestures = [:]
+        slides = [:]
         musicGestures = [:]
         gesturesPaused = false
         hosts = []
@@ -1536,24 +1562,40 @@ final class BudsController: NSObject, ObservableObject, IOBluetoothRFCOMMChannel
         syncSavedEQs()
     }
 
-    /// Payload: <status> <count> (<side> <context> <gesture> <action>)*. Only music-context
-    /// double tap / triple tap / hold are surfaced; calls and the fixed gestures are left alone.
+    /// Payload: <status> <count> (<side> <context> <gesture> <action>)*. Music-context taps and hold
+    /// and the call-context double tap and long hold are surfaced; the rest are left alone.
     private func parseGestures(_ p: [UInt8]) {
         guard p.count >= 2, p[0] == 0 else { return }
         var result: [EarSide: [Gesture: GestureAction]] = [:]
+        var calls: [EarSide: [CallGesture: CallAction]] = [:]
+        var slideResult: [EarSide: SlideAction] = [:]
         var music: [EarSide: [UInt8: UInt8]] = [:]
         var i = 2
         for _ in 0..<Int(p[1]) where i + 3 < p.count {
-            if let side = EarSide(rawValue: p[i]), p[i + 1] == 0x01 {
-                music[side, default: [:]][p[i + 2]] = p[i + 3]
-                if let gesture = Gesture(rawValue: p[i + 2]), let action = GestureAction(rawValue: p[i + 3]) {
-                    result[side, default: [:]][gesture] = action
+            if let side = EarSide(rawValue: p[i]) {
+                switch p[i + 1] {
+                case 0x01:
+                    music[side, default: [:]][p[i + 2]] = p[i + 3]
+                    if let gesture = Gesture(rawValue: p[i + 2]), let action = GestureAction(rawValue: p[i + 3]) {
+                        result[side, default: [:]][gesture] = action
+                    }
+                    if p[i + 2] == 0x05, let action = SlideAction(rawValue: p[i + 3]) { slideResult[side] = action }
+                case 0x02, 0x03:
+                    // Slide set to None: reported as 02-05 / 03-05 instead of 01-05.
+                    if p[i + 2] == 0x05, slideResult[side] == nil { slideResult[side] = SlideAction.none }
+                case 0x06:
+                    if let gesture = CallGesture(rawValue: p[i + 2]), let action = CallAction(rawValue: p[i + 3]) {
+                        calls[side, default: [:]][gesture] = action
+                    }
+                default: break
                 }
             }
             i += 4
         }
         musicGestures = music
         if result != gestures { gestures = result }
+        if calls != callGestures { callGestures = calls }
+        if slideResult != slides { slides = slideResult }
         syncGesturePause()
     }
 

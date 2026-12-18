@@ -317,14 +317,74 @@ enum EarSide: UInt8, CaseIterable, Identifiable {
 /// Touch gestures in the music context. On the wire a gesture is two bytes: context (01 = music,
 /// 06 = during a call) then the gesture code.
 enum Gesture: UInt8, CaseIterable, Identifiable {
-    case doubleTap = 2, tripleTap = 3, hold = 4
+    case singleTap = 1, doubleTap = 2, tripleTap = 3, hold = 4
+    var id: UInt8 { rawValue }
+
+    var title: String {
+        switch self {
+        case .singleTap: "Single tap"
+        case .doubleTap: "Double tap"
+        case .tripleTap: "Triple tap"
+        case .hold: "Touch & hold"
+        }
+    }
+}
+
+/// What sliding a finger along a bud's stem does (music gesture 05). With None the buds drop the
+/// 01-05 entry and report 02-05 and 03-05 as 00 instead; writing 01-05 00 gets the same state.
+enum SlideAction: UInt8, CaseIterable, Identifiable {
+    case none = 0x00, volume = 0x07, switchTrack = 0x0A
+    var id: UInt8 { rawValue }
+
+    var title: String {
+        switch self {
+        case .none: "None"
+        case .volume: "Volume"
+        case .switchTrack: "Switch track"
+        }
+    }
+
+    var symbol: String {
+        switch self {
+        case .none: "nosign"
+        case .volume: "speaker.wave.2.fill"
+        case .switchTrack: "forward.end.alt.fill"
+        }
+    }
+}
+
+/// Gestures in the call context (06). The buds also report a triple tap there, which HeyMelody
+/// doesn't offer, so it's left alone.
+enum CallGesture: UInt8, CaseIterable, Identifiable {
+    case doubleTap = 2, hold = 6
     var id: UInt8 { rawValue }
 
     var title: String {
         switch self {
         case .doubleTap: "Double tap"
-        case .tripleTap: "Triple tap"
-        case .hold: "Touch & hold"
+        case .hold: "Long touch & hold"
+        }
+    }
+}
+
+/// What a call gesture does. Codes from the buds' own gesture list, matched against HeyMelody.
+enum CallAction: UInt8, CaseIterable, Identifiable {
+    case none = 0x00, decline = 0x1C, answerOrEnd = 0x1D
+    var id: UInt8 { rawValue }
+
+    var title: String {
+        switch self {
+        case .none: "None"
+        case .decline: "Decline call"
+        case .answerOrEnd: "Answer / end call"
+        }
+    }
+
+    var symbol: String {
+        switch self {
+        case .none: "nosign"
+        case .decline: "phone.down.fill"
+        case .answerOrEnd: "phone.fill"
         }
     }
 }
