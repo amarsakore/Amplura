@@ -53,6 +53,8 @@ final class BudsController: NSObject, ObservableObject, IOBluetoothRFCOMMChannel
     @Published private(set) var savedEQs: [SavedEQ] = []
     @Published private(set) var gestures: [EarSide: [Gesture: GestureAction]] = [:]
     @Published private(set) var callGestures: [EarSide: [CallGesture: CallAction]] = [:]
+    /// Slide on each bud's stem; absent when the buds don't report one.
+    @Published private(set) var slides: [EarSide: SlideAction] = [:]
     /// Taps and holds are switched off on these buds by Stop gestures, with their own settings kept.
     @Published private(set) var gesturesPaused = false
     @Published private(set) var findingBuds = false
@@ -511,6 +513,11 @@ final class BudsController: NSObject, ObservableObject, IOBluetoothRFCOMMChannel
         return actions
     }
 
+    func setSlide(_ action: SlideAction, side: EarSide) {
+        slides[side] = action
+        writeGestures([[side.rawValue, 0x01, 0x05, action.rawValue]])
+    }
+
     func setCallGesture(_ action: CallAction, for gesture: CallGesture, side: EarSide) {
         callGestures[side, default: [:]][gesture] = action
         writeGestures([[side.rawValue, 0x06, gesture.rawValue, action.rawValue]])
@@ -531,8 +538,8 @@ final class BudsController: NSObject, ObservableObject, IOBluetoothRFCOMMChannel
     /// it), as side → gesture code → action code.
     private var musicGestures: [EarSide: [UInt8: UInt8]] = [:]
     private var gestureWriteAt = Date.distantPast
-    /// Single tap, double tap, triple tap and touch & hold. The buds also report a swipe-like
-    /// gesture (05), but setting that one to None makes them report odd entries, so it's left alone.
+    /// Single tap, double tap, triple tap and touch & hold. Slide (05) has its own picker and is
+    /// left as it is.
     private static let stoppableGestures: ClosedRange<UInt8> = 1...4
     /// Saved gestures per pair of buds, "side-gesture" → action, while they're stopped.
     private static let pausedGesturesKey = "pausedGestures"
@@ -1349,6 +1356,7 @@ final class BudsController: NSObject, ObservableObject, IOBluetoothRFCOMMChannel
         savedEQs = []
         gestures = [:]
         callGestures = [:]
+        slides = [:]
         musicGestures = [:]
         gesturesPaused = false
         hosts = []
@@ -1458,6 +1466,7 @@ final class BudsController: NSObject, ObservableObject, IOBluetoothRFCOMMChannel
         guard p.count >= 2, p[0] == 0 else { return }
         var result: [EarSide: [Gesture: GestureAction]] = [:]
         var calls: [EarSide: [CallGesture: CallAction]] = [:]
+        var slideResult: [EarSide: SlideAction] = [:]
         var music: [EarSide: [UInt8: UInt8]] = [:]
         var i = 2
         for _ in 0..<Int(p[1]) where i + 3 < p.count {
@@ -1468,6 +1477,10 @@ final class BudsController: NSObject, ObservableObject, IOBluetoothRFCOMMChannel
                     if let gesture = Gesture(rawValue: p[i + 2]), let action = GestureAction(rawValue: p[i + 3]) {
                         result[side, default: [:]][gesture] = action
                     }
+                    if p[i + 2] == 0x05, let action = SlideAction(rawValue: p[i + 3]) { slideResult[side] = action }
+                case 0x02, 0x03:
+                    // Slide set to None: reported as 02-05 / 03-05 instead of 01-05.
+                    if p[i + 2] == 0x05, slideResult[side] == nil { slideResult[side] = SlideAction.none }
                 case 0x06:
                     if let gesture = CallGesture(rawValue: p[i + 2]), let action = CallAction(rawValue: p[i + 3]) {
                         calls[side, default: [:]][gesture] = action
@@ -1480,6 +1493,7 @@ final class BudsController: NSObject, ObservableObject, IOBluetoothRFCOMMChannel
         musicGestures = music
         if result != gestures { gestures = result }
         if calls != callGestures { callGestures = calls }
+        if slideResult != slides { slides = slideResult }
         syncGesturePause()
     }
 

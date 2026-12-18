@@ -73,6 +73,14 @@ private struct GestureSettings: View {
                 }
                 .disabled(buds.gesturesPaused)
             }
+            // Stop gestures leaves the slide alone, like HeyMelody's own pause of taps.
+            if let slide = buds.slides[side] {
+                Picker("Slide", selection: Binding(get: { slide }, set: { buds.setSlide($0, side: side) })) {
+                    ForEach(SlideAction.allCases) { action in
+                        Label(action.title, systemImage: action.symbol).tag(action)
+                    }
+                }
+            }
         } header: {
             Text("Gestures")
         }

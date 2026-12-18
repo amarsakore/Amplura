@@ -301,6 +301,29 @@ enum Gesture: UInt8, CaseIterable, Identifiable {
     }
 }
 
+/// What sliding a finger along a bud's stem does (music gesture 05). With None the buds drop the
+/// 01-05 entry and report 02-05 and 03-05 as 00 instead; writing 01-05 00 gets the same state.
+enum SlideAction: UInt8, CaseIterable, Identifiable {
+    case none = 0x00, volume = 0x07, switchTrack = 0x0A
+    var id: UInt8 { rawValue }
+
+    var title: String {
+        switch self {
+        case .none: "None"
+        case .volume: "Volume"
+        case .switchTrack: "Switch track"
+        }
+    }
+
+    var symbol: String {
+        switch self {
+        case .none: "nosign"
+        case .volume: "speaker.wave.2.fill"
+        case .switchTrack: "forward.end.alt.fill"
+        }
+    }
+}
+
 /// Gestures in the call context (06). The buds also report a triple tap there, which HeyMelody
 /// doesn't offer, so it's left alone.
 enum CallGesture: UInt8, CaseIterable, Identifiable {
