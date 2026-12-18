@@ -62,8 +62,52 @@ enum MenuBarBattery: String, CaseIterable, Identifiable {
 enum MenuBarIcon {
     private static let font = NSFont.monospacedDigitSystemFont(ofSize: 11.5, weight: .medium)
 
+    /// The earbuds symbol, made once, and how far its ink sits from the middle of its image: the
+    /// symbol is padded unevenly, so centring the image left it about half a point low and left.
+    private static let glyph: (NSImage, NSPoint)? = {
+        let config = NSImage.SymbolConfiguration(pointSize: 7.5, weight: .semibold)
+        guard let image = NSImage(systemSymbolName: "airpodspro", accessibilityDescription: nil)?
+            .withSymbolConfiguration(config) else { return nil }
+        return (image, inkOffset(of: image))
+    }()
+
+    private static func inkOffset(of image: NSImage) -> NSPoint {
+        let scale: CGFloat = 10
+        let w = Int(ceil(image.size.width * scale)), h = Int(ceil(image.size.height * scale))
+        guard w > 0, h > 0, let rep = NSBitmapImageRep(bitmapDataPlanes: nil, pixelsWide: w, pixelsHigh: h,
+                                                       bitsPerSample: 8, samplesPerPixel: 4, hasAlpha: true,
+                                                       isPlanar: false, colorSpaceName: .deviceRGB,
+                                                       bytesPerRow: 0, bitsPerPixel: 0) else { return .zero }
+        NSGraphicsContext.saveGraphicsState()
+        NSGraphicsContext.current = NSGraphicsContext(bitmapImageRep: rep)
+        // Draw at the image's own size in a scaled context, as the menu bar does: a symbol drawn
+        // into a bigger rect is laid out again and its ink lands somewhere else.
+        let zoom = NSAffineTransform()
+        zoom.scale(by: scale)
+        zoom.concat()
+        image.draw(in: NSRect(origin: .zero, size: image.size), from: .zero, operation: .sourceOver, fraction: 1)
+        NSGraphicsContext.restoreGraphicsState()
+        var minX = w, maxX = -1, minY = h, maxY = -1
+        for y in 0..<h {
+            for x in 0..<w where (rep.colorAt(x: x, y: y)?.alphaComponent ?? 0) > 0.25 {
+                minX = min(minX, x); maxX = max(maxX, x); minY = min(minY, y); maxY = max(maxY, y)
+            }
+        }
+        guard maxX >= 0 else { return .zero }
+        // colorAt counts rows from the top; drawing counts from the bottom.
+        let inkX = CGFloat(minX + maxX + 1) / 2 / scale
+        let inkY = image.size.height - CGFloat(minY + maxY + 1) / 2 / scale
+        return NSPoint(x: inkX - image.size.width / 2, y: inkY - image.size.height / 2)
+    }
+
+    /// The last icon made: SwiftUI asks again on every change the app publishes, and most of
+    /// those (an EQ pick, a gesture) leave the icon as it was.
+    private static var last: (key: String, image: NSImage)?
+
     static func image(level: Int?, connected: Bool, text: String? = nil) -> NSImage {
         let text = connected ? text : nil
+        let key = "\(level ?? -1)|\(connected)|\(text ?? "")"
+        if let last, last.key == key { return last.image }
         let label = text.map { NSAttributedString(string: $0, attributes: [.font: font, .foregroundColor: NSColor.black]) }
         let textWidth = label.map { ceil($0.size().width) + 4 } ?? 0
         let size = NSSize(width: 20 + textWidth, height: 18)
@@ -96,18 +140,18 @@ enum MenuBarIcon {
                 arc.stroke()
             }
 
-            // Glyph
-            let config = NSImage.SymbolConfiguration(pointSize: 7.5, weight: .semibold)
-            if let glyph = NSImage(systemSymbolName: "airpodspro", accessibilityDescription: nil)?
-                .withSymbolConfiguration(config) {
+            // Glyph, centred on its ink rather than its image box.
+            if let (glyph, ink) = Self.glyph {
                 let g = glyph.size
-                glyph.draw(in: NSRect(x: center.x - g.width / 2, y: center.y - g.height / 2, width: g.width, height: g.height),
+                glyph.draw(in: NSRect(x: center.x - g.width / 2 - ink.x, y: center.y - g.height / 2 - ink.y,
+                                      width: g.width, height: g.height),
                            from: .zero, operation: .sourceOver, fraction: connected ? 1 : 0.45)
             }
             return true
         }
         image.isTemplate = true
         image.accessibilityDescription = level.map { "Buds Control, battery \($0)%" } ?? "Buds Control"
+        last = (key, image)
         return image
     }
 }

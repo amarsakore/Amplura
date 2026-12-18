@@ -16,7 +16,7 @@ on OnePlus, Oppo, Realme buds without the phone app.</p>
   left, right and case. Optionally, the menu bar also shows the percentage, and a notification warns when
   a bud runs low.
 - **Switch between this Mac and your phone:** with multipoint, the buds stay connected to both, but the
-  phone often can't take the audio while the Mac holds on to it. **Release to phone** in the ••• menu (or a
+  phone often can't take the audio while the Mac holds on to it. **Release to phone** under the ⌄ button (or a
   global shortcut) hands the buds over, and **Use on this Mac** brings them back. Optionally, Buds Control
   lets go by itself when the Mac has been silent for a while, with a few seconds' countdown to cancel, and
   takes the buds back when the Mac starts playing audio (muting the speakers until they're back).
@@ -30,6 +30,7 @@ on OnePlus, Oppo, Realme buds without the phone app.</p>
   - **Low latency** mode for games and video
   - **Find my earbuds:** play a loud sound to locate them
   - **Gestures:** pick what double tap, triple tap and touch & hold do on each bud
+  - **Release to phone:** hand the buds to your phone
 - **Global keyboard shortcuts:** cycle modes or jump straight to one from any app, with an on-screen HUD.
   No Accessibility permission needed.
 - **Automatic reconnect:** when the buds come out of the case and only rejoin your phone, Buds Control
