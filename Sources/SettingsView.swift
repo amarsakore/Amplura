@@ -100,6 +100,7 @@ private struct GeneralSettings: View {
                     Text("Check for updates automatically")
                     Text("Once a day, Buds Control asks GitHub (api.github.com) for the latest release. Off by default; nothing is sent until you turn it on or press Check now.")
                 }
+                .onChange(of: autoCheckUpdates) { _, on in if on { updates.check() } }
                 LabeledContent("Version \(UpdateChecker.currentVersion)") {
                     if let update = updates.available {
                         switch updates.install {
@@ -147,17 +148,6 @@ private struct GeneralSettings: View {
                         Button("Release to phone") { buds.releaseToOtherDevice() }
                             .buttonStyle(.glass)
                             .disabled(buds.link != .connected)
-                    }
-                }
-                // Disconnect works (0x040B action 00); Connect for the phone isn't offered until its
-                // acknowledgement has been verified on real buds.
-                ForEach(buds.hosts.filter { !$0.isThisMac && $0.connected }) { host in
-                    LabeledContent {
-                        Button("Disconnect") { buds.setHost(host, connect: false) }
-                            .buttonStyle(.glass)
-                    } label: {
-                        Text(host.name)
-                        Text("Connected to the buds")
                     }
                 }
             } header: {

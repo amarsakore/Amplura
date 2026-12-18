@@ -229,6 +229,8 @@ final class BudsController: NSObject, ObservableObject, IOBluetoothRFCOMMChannel
 
     /// Asked for (or the link just broke), so it also skips any wait from earlier failures.
     func reconnect() {
+        // After Release to phone, an explicit reconnect means "bring them back".
+        if released { useOnThisMac(); return }
         failedOpens = 0
         restart()
     }
@@ -386,7 +388,8 @@ final class BudsController: NSObject, ObservableObject, IOBluetoothRFCOMMChannel
     /// Let go of the buds so the phone can have the audio. The Mac stays paired, and "Use on this
     /// Mac" (or connecting from System Settings) brings them back.
     func releaseToOtherDevice(reason: String = "asked") {
-        guard !released else { return }
+        // Only buds connected to this Mac can be let go; otherwise this would just stop reconnects.
+        guard !released, findBuds() != nil else { return }
         log?(.info, "releasing buds from this Mac (\(reason))")
         released = true
         releasedAt = Date()
@@ -404,10 +407,9 @@ final class BudsController: NSObject, ObservableObject, IOBluetoothRFCOMMChannel
     func useOnThisMac() {
         log?(.info, "taking buds back to this Mac")
         released = false
-        failedOpens = 0
         wantDefaultOutput = true
         beginTakeBack()
-        restart()
+        reconnect()
         pageBuds(force: true)
     }
 
@@ -484,7 +486,7 @@ final class BudsController: NSObject, ObservableObject, IOBluetoothRFCOMMChannel
     /// The phone the buds would go to, for messages.
     var otherHostName: String? { hosts.first { !$0.isThisMac && $0.connected }?.name }
 
-    func startIdleMonitor() {
+    private func startIdleMonitor() {
         idleTimer?.invalidate()
         idleTimer = Self.timer(1, repeats: true) { [weak self] in
             guard let self else { return }
@@ -503,14 +505,12 @@ final class BudsController: NSObject, ObservableObject, IOBluetoothRFCOMMChannel
     private func idleTick() {
         guard autoRelease(), link == .connected, otherHostConnected,
               let id = BudsAudio.outputDevice(forAddress: address) else {
-            silentSince = nil
-            pendingRelease = nil
+            resetIdle()
             return
         }
         if BudsAudio.isRunning(id) {
             if pendingRelease != nil { log?(.info, "auto-release cancelled: this Mac is playing audio") }
-            silentSince = nil
-            pendingRelease = nil
+            resetIdle()
             autoReleaseSnoozed = false
             return
         }
@@ -528,6 +528,13 @@ final class BudsController: NSObject, ObservableObject, IOBluetoothRFCOMMChannel
         if Date().timeIntervalSince(since) >= autoReleaseDelay() {
             pendingRelease = Date() + Self.releaseWarning
         }
+    }
+
+    /// Runs every second, so it only publishes when there's a warning to clear: each publish
+    /// redraws the menu bar icon and the popover.
+    private func resetIdle() {
+        silentSince = nil
+        if pendingRelease != nil { pendingRelease = nil }
     }
 
     // MARK: Auto take-back
@@ -571,22 +578,6 @@ final class BudsController: NSObject, ObservableObject, IOBluetoothRFCOMMChannel
         guard let id = mutedDuringTakeBack else { return }
         mutedDuringTakeBack = nil
         BudsAudio.setMuted(id, false)
-    }
-
-    // MARK: Per-device actions
-
-    /// Connect or disconnect one of the buds' paired devices with 0x040B: [01, address, action].
-    /// Actions (Gadgetbridge's MultipointDeviceAction): 00 disconnect, 01 connect, 02 forget —
-    /// forget unpairs the device, so it's never sent from here. The address uses the same byte
-    /// order as the host list (reversed on OnePlus buds; the Mac's own entry confirms it).
-    func setHost(_ host: Host, connect: Bool) {
-        if host.isThisMac { connect ? useOnThisMac() : releaseToOtherDevice(reason: "disconnect this Mac"); return }
-        let bytes = host.address.split(separator: ":").compactMap { UInt8($0, radix: 16) }.reversed()
-        guard bytes.count == 6 else { return }
-        let action: UInt8 = connect ? 0x01 : 0x00
-        send(Command.multipointSet, [0x01] + Array(bytes) + [action])
-        expectReply()
-        DispatchQueue.main.asyncAfter(deadline: .now() + 1.5) { [weak self] in self?.queryHosts() }
     }
 
     /// Developer: send an arbitrary command.
@@ -1294,7 +1285,7 @@ final class BudsController: NSObject, ObservableObject, IOBluetoothRFCOMMChannel
             }
             i += 10 + nameLen
         }
-        hosts = result
+        if result != hosts { hosts = result }
         onHostsChange?(result)
     }
 

@@ -12,16 +12,14 @@ on OnePlus, Oppo, Realme buds without the phone app.</p>
 - **One-click noise control:** Off, Transparency and Noise Cancellation, plus the ANC levels your model
   has (Smart, Max, Moderate, Mild, Adaptive), in a compact popover (Liquid Glass on macOS 26, plain
   materials on 14–15).
-- **Battery at a glance:** the menu bar can show the battery next to the icon (lowest bud, or left and
-  right); the popover has a card for each bud and the case with in-ear / charging status, and the
-  header estimates the listening time left.
-- **Tips and notifications:** one suggestion at a time when it's useful (a bud running low, little
-  listening time left), each dismissible, and an optional low-battery notification.
+- **Battery at a glance:** the menu bar icon is ringed by the earbuds' battery level; the popover shows
+  left, right and case. Optionally, the menu bar also shows the percentage, and a notification warns when
+  a bud runs low.
 - **Switch between this Mac and your phone:** with multipoint, the buds stay connected to both, but the
-  phone often can't take the audio while the Mac holds on to it. The **This Mac | Phone** switcher in the
-  popover (or a global shortcut) hands the buds over in one tap. Optionally, Buds Control lets go by itself
-  when the Mac has been silent for a while, with a few seconds' countdown to cancel, and takes the buds
-  back when the Mac starts playing audio (muting the speakers until they're back).
+  phone often can't take the audio while the Mac holds on to it. **Release to phone** in the ••• menu (or a
+  global shortcut) hands the buds over, and **Use on this Mac** brings them back. Optionally, Buds Control
+  lets go by itself when the Mac has been silent for a while, with a few seconds' countdown to cancel, and
+  takes the buds back when the Mac starts playing audio (muting the speakers until they're back).
 - **Updates, only when you ask:** *Check for updates* in the ••• menu or Settings looks for a new release on
   GitHub and can install it in place. An optional daily check is off by default. When it's on (or when you
   check by hand) the app contacts `api.github.com` and, to install, the release download on `github.com`;
@@ -124,8 +122,7 @@ such as the multipoint device list. Replies use the request command with the hig
 | `0x0109` | wear status |
 | `0x010C [01 01]` | noise mode → bitmask |
 | `0x0112` | paired devices (multipoint) |
-| `0x040B [01 <address> <action>]` | connect (`01`) / disconnect (`00`) a paired device; `02` forgets it (never sent) |
-| `0x0205 [count, ids…]` | subscribe to pushes (battery, wear and noise mode) |
+| `0x0205 [count, ids…]` | subscribe to pushes (battery, wear, noise mode and paired devices) |
 | `0x0204` | push from the buds; first byte is the subscription type |
 | `0x0108` / `0x0401 [01 side 01 gesture action]` | read / set touch gestures |
 | `0x010D [n ids…]` / `0x0403 [id on]` | read / set on-off features (`06` = low latency) |
@@ -149,9 +146,17 @@ Thank you to everyone who has improved Buds Control:
 - **Lohith Srikar** ([@lsrik19](https://github.com/lsrik19)): macOS 14 Sonoma and 15 Sequoia support, with
   fallbacks for the Liquid Glass effects ([#2](https://github.com/amarsakore/BudsControl/pull/2)); parsing
   of long messages from the buds and fixes for the Settings window ([#7](https://github.com/amarsakore/BudsControl/pull/7));
-  steadier EQ switching and live EQ updates from the buds ([#11](https://github.com/amarsakore/BudsControl/pull/11))
+  steadier EQ switching and live EQ updates from the buds ([#11](https://github.com/amarsakore/BudsControl/pull/11));
+  an end to reconnect storms after failed writes ([#16](https://github.com/amarsakore/BudsControl/pull/16))
 - **Bhanu** ([@WinShell-Bhanu](https://github.com/WinShell-Bhanu)): OnePlus Buds Pro 3 compatibility, with their
   separate noise-mode layout and extra service lookup ([#3](https://github.com/amarsakore/BudsControl/pull/3))
+- **Karina** ([@krnya](https://github.com/krnya)): realme Buds Air 5 noise control
+  ([#15](https://github.com/amarsakore/BudsControl/pull/15)) and a developer packet log that stays in memory
+  ([#14](https://github.com/amarsakore/BudsControl/pull/14))
+- **Vikas Yadav** ([@Vikas1712](https://github.com/Vikas1712)): switching the buds between this Mac and a phone
+  ([#18](https://github.com/amarsakore/BudsControl/pull/18)), the menu bar battery percentage and low-battery
+  notification ([#19](https://github.com/amarsakore/BudsControl/pull/19)), and the update checker
+  ([#20](https://github.com/amarsakore/BudsControl/pull/20))
 
 Pull requests are welcome, especially support for more OnePlus and OPPO models.
 
