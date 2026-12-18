@@ -160,14 +160,15 @@ struct MenuView: View {
     // MARK: Battery — one compact line
 
     /// Inset like a card's content: the left bud's % starts where the card titles start and the
-    /// right bud ends where the card buttons end, with the case in the middle. The buds only report
-    /// the case while they're in it, so otherwise it's left out rather than shown as a dash.
+    /// right bud ends where the card buttons end, with the case in the middle. The buds report the
+    /// case only while its lid is open; after that its last level shows dimmed, and with no reading
+    /// at all the case is left out.
     private var batteries: some View {
         HStack(spacing: 0) {
             BatteryLabel(symbol: "airpod.left", battery: buds.left)
                 .frame(maxWidth: .infinity, alignment: .leading)
-            if let caseBattery = buds.caseBattery {
-                BatteryLabel(symbol: "airpods.chargingcase", battery: caseBattery)
+            if let caseLabel {
+                caseLabel
                     .frame(maxWidth: .infinity, alignment: .center)
                     .transition(.opacity)
             }
@@ -175,7 +176,16 @@ struct MenuView: View {
                 .frame(maxWidth: .infinity, alignment: .trailing)
         }
         .padding(.horizontal, 10)
-        .animation(.easeOut(duration: 0.2), value: buds.caseBattery == nil)
+        .animation(.easeOut(duration: 0.2), value: caseLabel == nil)
+    }
+
+    private var caseLabel: BatteryLabel? {
+        if let live = buds.caseBattery {
+            return BatteryLabel(symbol: "airpods.chargingcase", battery: live)
+        }
+        return buds.lastCase.map {
+            BatteryLabel(symbol: "airpods.chargingcase", battery: .init(level: $0.level, charging: false), lastSeen: $0.date)
+        }
     }
 
     // MARK: Disconnected
@@ -229,6 +239,8 @@ struct MenuView: View {
 private struct BatteryLabel: View {
     let symbol: String
     let battery: BudsController.Battery?
+    /// Set when `battery` is a remembered reading rather than a live one.
+    var lastSeen: Date? = nil
 
     var body: some View {
         // The icon sits in an 18 pt column with 8 pt after it, like the cards' icons.
@@ -239,8 +251,22 @@ private struct BatteryLabel: View {
             }
             Text(battery.map { "\($0.level)%" } ?? "—")
                 .font(.popoverBody.monospacedDigit())
-                .foregroundStyle(battery.map { $0.level <= 20 && !$0.charging } == true ? .red : .primary)
+                .foregroundStyle(color)
         }
+        .help(lastSeen.map { Self.lastSeenHelp($0) } ?? "")
+    }
+
+    private var color: Color {
+        if lastSeen != nil { return .secondary }
+        return battery.map { $0.level <= 20 && !$0.charging } == true ? .red : .primary
+    }
+
+    /// A clock time, not "5 minutes ago": the popover isn't redrawn while nothing changes, so a
+    /// relative time would go stale while it's shown.
+    static func lastSeenHelp(_ date: Date, now: Date = Date()) -> String {
+        let sameDay = Calendar.current.isDate(date, inSameDayAs: now)
+        let when = date.formatted(date: sameDay ? .omitted : .abbreviated, time: .shortened)
+        return "Last reported: \(when). Open the case to update it."
     }
 }
 

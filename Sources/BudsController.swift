@@ -13,6 +13,13 @@ final class BudsController: NSObject, ObservableObject, IOBluetoothRFCOMMChannel
         var charging: Bool
     }
 
+    /// The case's level as last reported, and when.
+    struct CaseReading: Codable, Equatable {
+        var level: Int
+        var charging: Bool
+        var date: Date
+    }
+
     /// A device the buds are paired with (multipoint), from command 0x0112 / push type 6.
     struct Host: Identifiable, Equatable {
         var id: String { address }
@@ -44,7 +51,11 @@ final class BudsController: NSObject, ObservableObject, IOBluetoothRFCOMMChannel
     @Published private(set) var noiseBit: Int?
     @Published private(set) var left: Battery?
     @Published private(set) var right: Battery?
+    /// The case's level right now. The buds only report it while the lid is open.
     @Published private(set) var caseBattery: Battery?
+    /// The last level the case reported, kept after the lid closes and across launches, for these buds.
+    @Published private(set) var lastCase: CaseReading? = BudsController.loadLastCase(
+        address: UserDefaults.standard.string(forKey: "lastBudsAddress"))
     /// Low-latency ("game") mode.
     @Published private(set) var gameMode: Bool?
     /// Golden Sound applies the hearing profile stored on the buds. Nil if the buds don't have it.
@@ -987,6 +998,8 @@ final class BudsController: NSObject, ObservableObject, IOBluetoothRFCOMMChannel
         deviceName = buds.name ?? deviceName
         address = buds.addressString?.uppercased().replacingOccurrences(of: "-", with: ":")
         UserDefaults.standard.set(buds.addressString, forKey: "lastBudsAddress")
+        let saved = Self.loadLastCase(address: buds.addressString)
+        if lastCase != saved { lastCase = saved }
         link = .connecting
 
         // Use the channel advertised by the "enco link" SDP record (15 on the Buds 4) or the
@@ -1300,7 +1313,7 @@ final class BudsController: NSObject, ObservableObject, IOBluetoothRFCOMMChannel
         case Command.hello | 0x8000:
             parseCapabilities(p)
         case Command.battery | 0x8000:
-            parseBattery(p)
+            parseBattery(p, complete: true)
         case Command.noiseQuery | 0x8000:
             outstandingNoiseQueries.remove(frame.seq)
             if staleNoiseQueries.remove(frame.seq) != nil { return }
@@ -1405,7 +1418,7 @@ final class BudsController: NSObject, ObservableObject, IOBluetoothRFCOMMChannel
     /// 0x0204 pushes start with the subscription type; the rest is laid out like the matching reply.
     private func handlePush(_ p: [UInt8]) {
         switch p.first {
-        case 0x01: parseBattery(p)
+        case 0x01: parseBattery(p, complete: false)
         case 0x02: parseWear(p)
         case 0x03: parseNoise(p, prefix: 0x03)
         case 0x04: parseFit(p)
@@ -1416,20 +1429,51 @@ final class BudsController: NSObject, ObservableObject, IOBluetoothRFCOMMChannel
     }
 
     /// Payload: <status> <count> (<id> <level | 0x80 if charging>)*  — id 1 left, 2 right, 3 case.
-    private func parseBattery(_ p: [UInt8]) {
+    /// `complete`: a reply to the battery query, which lists every part the buds can see. A push may
+    /// carry only the part that changed, so a missing case there means nothing.
+    private func parseBattery(_ p: [UInt8], complete: Bool) {
         guard p.count >= 2 else { return }
         let count = Int(p[1])
+        var sawCase = false
         var i = 2
         for _ in 0..<count where i + 1 < p.count {
             let battery = Battery(level: Int(p[i + 1] & 0x7F), charging: p[i + 1] & 0x80 != 0)
+            // Assign only on change: every @Published write redraws the popover and the menu bar
+            // label, and the 30 s poll mostly reports the same levels.
             switch p[i] {
-            case 1: left = battery
-            case 2: right = battery
-            case 3: caseBattery = (battery.level > 0 || battery.charging) ? battery : nil
+            case 1: if left != battery { left = battery }
+            case 2: if right != battery { right = battery }
+            case 3:
+                // 0 % without charging: the lid is closed, the buds can't see the case.
+                let value = (battery.level > 0 || battery.charging) ? battery : nil
+                sawCase = value != nil
+                if caseBattery != value { caseBattery = value }
+                if let value { rememberCase(value) }
             default: break
             }
             i += 2
         }
+        if complete, !sawCase, caseBattery != nil { caseBattery = nil }
+    }
+
+    /// Saved when the level changes, and at most once a minute while it stays the same.
+    private func rememberCase(_ battery: Battery) {
+        if let last = lastCase, last.level == battery.level, last.charging == battery.charging,
+           Date().timeIntervalSince(last.date) < 60 { return }
+        let reading = CaseReading(level: battery.level, charging: battery.charging, date: Date())
+        lastCase = reading
+        if let key = Self.lastCaseKey(device?.addressString) {
+            UserDefaults.standard.set(try? JSONEncoder().encode(reading), forKey: key)
+        }
+    }
+
+    private static func lastCaseKey(_ address: String?) -> String? {
+        address.map { "lastCaseBattery.\($0)" }
+    }
+
+    private static func loadLastCase(address: String?) -> CaseReading? {
+        guard let key = lastCaseKey(address), let data = UserDefaults.standard.data(forKey: key) else { return nil }
+        return try? JSONDecoder().decode(CaseReading.self, from: data)
     }
 
     /// Payload: <status> <bitmap, LSB first>. Each bit says a group of commands is supported.
