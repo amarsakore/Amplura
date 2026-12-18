@@ -13,7 +13,7 @@ on OnePlus, Oppo, Realme buds without the phone app.</p>
   has (Smart, Max, Moderate, Mild, Adaptive), in a compact popover (Liquid Glass on macOS 26, plain
   materials on 14–15).
 - **Battery at a glance:** the menu bar icon is ringed by the earbuds' battery level; the popover shows
-  left, right and case. Optionally, the menu bar also shows the percentage, and a notification warns when
+  left, right and, while the buds are in it, the case. Optionally, the menu bar also shows the percentage, and a notification warns when
   a bud runs low.
 - **Switch between this Mac and your phone:** with multipoint, the buds stay connected to both, but the
   phone often can't take the audio while the Mac holds on to it. **Release to phone** under the ⌄ button (or a
