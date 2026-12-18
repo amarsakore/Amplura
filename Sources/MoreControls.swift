@@ -1,7 +1,8 @@
 import AppKit
 import SwiftUI
 
-/// The expandable "More" part of the popover: equalizer, low latency, find my earbuds, gestures.
+/// The expandable "More" part of the popover: equalizer, low latency, find my earbuds, gestures
+/// and Release to phone.
 struct MoreControls: View {
     @ObservedObject var buds: BudsController
     @AppStorage("gestureSide") private var gestureSide = Int(EarSide.left.rawValue)
@@ -12,6 +13,7 @@ struct MoreControls: View {
             lowLatency
             findBuds
             gestureSection
+            releaseCard
         }
     }
 
@@ -47,12 +49,21 @@ struct MoreControls: View {
     /// Buttons when every preset name fits on one row of the popover (Balanced / Vocal / Bass /
     /// Custom does), otherwise a dropdown. Measured at the selected (semibold) weight, with each
     /// button's 8 pt side padding, against the row's 206 pt (256 popover − 24 − 20 card − 6 track).
+    /// The answer is kept: the names only change when other buds connect.
+    private static var fitCache: (names: [String], fits: Bool)?
+
     private static func namesFitAsButtons(_ names: [String]) -> Bool {
-        guard names.count <= 4 else { return false }
-        let size = NSFont.preferredFont(forTextStyle: .caption2).pointSize
-        let font = NSFont.systemFont(ofSize: size, weight: .semibold)
-        let needed = names.reduce(0) { $0 + ($1 as NSString).size(withAttributes: [.font: font]).width + 16 }
-        return needed <= 206
+        if let fitCache, fitCache.names == names { return fitCache.fits }
+        let fits: Bool
+        if names.count > 4 {
+            fits = false
+        } else {
+            let size = NSFont.preferredFont(forTextStyle: .caption2).pointSize
+            let font = NSFont.systemFont(ofSize: size, weight: .semibold)
+            fits = names.reduce(0) { $0 + ($1 as NSString).size(withAttributes: [.font: font]).width + 16 } <= 206
+        }
+        fitCache = (names, fits)
+        return fits
     }
 
     // MARK: Low latency
@@ -87,6 +98,21 @@ struct MoreControls: View {
                     .buttonStyle(.glass)
                     .controlSize(.small)
                     .tint(buds.findingBuds ? .red : nil)
+            }
+        }
+    }
+
+    // MARK: Release to phone
+
+    /// Lets go of the buds so the phone takes over; the popover's main row then offers Use on this Mac.
+    private var releaseCard: some View {
+        Card {
+            Row(title: "Release to phone",
+                subtitle: "Let \(buds.otherHostName ?? "your phone") take over",
+                symbol: "iphone.and.arrow.forward") {
+                Button("Release") { buds.releaseToOtherDevice() }
+                    .buttonStyle(.glass)
+                    .controlSize(.small)
             }
         }
     }

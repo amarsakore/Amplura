@@ -84,7 +84,6 @@ final class BudsController: NSObject, ObservableObject, IOBluetoothRFCOMMChannel
         }
     }
 
-    var hasMoreControls: Bool { [.equalizer, .lowLatency, .findBuds, .gestures].contains(where: supports) }
 
     /// Built-in presets for this model followed by the custom EQs stored on the buds.
     var eqChoices: [EQPreset] {

@@ -23,7 +23,7 @@ struct MenuView: View {
                     // folded panel leaves no extra space under the battery row.
                     VStack(spacing: 0) {
                         batteries
-                        Collapsible(expanded: moreExpanded && buds.hasMoreControls) {
+                        Collapsible(expanded: moreExpanded) {
                             MoreControls(buds: buds).padding(.top, 10)
                         }
                     }
@@ -40,7 +40,6 @@ struct MenuView: View {
         .animation(.spring(response: 0.38, dampingFraction: 0.82), value: moreExpanded)
     }
 
-    /// The down arrow that reveals equalizer, low latency, find my earbuds and gestures.
     /// Round chevron beside the ••• button, the same size, that folds the More panel open and shut.
     private var moreToggle: some View {
         Button {
@@ -55,7 +54,7 @@ struct MenuView: View {
                 .contentShape(Circle())
         }
         .buttonStyle(.plain)
-        .help(moreExpanded ? "Fewer controls" : "Equalizer, low latency, find earbuds and gestures")
+        .help(moreExpanded ? "Fewer controls" : "Equalizer, gestures, Release to phone and more")
         .accessibilityLabel(moreExpanded ? "Show fewer controls" : "Show more controls")
     }
 
@@ -75,7 +74,7 @@ struct MenuView: View {
             }
             Spacer(minLength: 0)
             HStack(spacing: 6) {
-                if buds.link == .connected, buds.hasMoreControls { moreToggle }
+                if buds.link == .connected { moreToggle }
                 menu
             }
         }
@@ -85,11 +84,6 @@ struct MenuView: View {
         Menu {
             Button("Settings…") { openSettings() }.keyboardShortcut(",")
             Button("Reconnect") { buds.reconnect() }
-            if buds.released {
-                Button("Use on this Mac") { buds.useOnThisMac() }
-            } else if buds.link == .connected {
-                Button("Release to phone") { buds.releaseToOtherDevice() }
-            }
             Divider()
             if let update = updates.available {
                 Button("Update available: \(update.version)…") { updates.promptAndInstall() }
@@ -105,6 +99,8 @@ struct MenuView: View {
                 .font(.system(size: 11, weight: .semibold))
                 .frame(width: 24, height: 24)
                 .circleGlass(interactive: true)
+                // Without this only the three dots take clicks, not the circle around them.
+                .contentShape(Circle())
         }
         .menuStyle(.button)
         .menuIndicator(.hidden)
