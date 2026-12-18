@@ -197,6 +197,10 @@ final class BudsController: NSObject, ObservableObject, IOBluetoothRFCOMMChannel
     private var openingChannelID: BluetoothRFCOMMChannelID?
     private var connectingWatchdog: DispatchWorkItem?
     private var lastPage = Date.distantPast
+    /// Pages in a row that found no buds (in the case, out of range). Each one doubles the wait
+    /// before the next: 15 s, 30 s, then every 60 s, so the radio isn't paging every 16 s all day.
+    /// Capped at a minute so buds that only rejoined the phone still come back here quickly.
+    private var failedPages = 0
     private var findTimer: Timer?
     private var channelOpenNotification: IOBluetoothUserNotification?
     /// RFCOMM channel IDs that carry the control protocol on the current buds.
@@ -234,6 +238,7 @@ final class BudsController: NSObject, ObservableObject, IOBluetoothRFCOMMChannel
         NSWorkspace.shared.notificationCenter.addObserver(forName: NSWorkspace.didWakeNotification,
                                                           object: nil, queue: .main) { [weak self] _ in
             self?.log?(.info, "woke from sleep, checking the connection")
+            self?.failedPages = 0
             DispatchQueue.main.asyncAfter(deadline: .now() + 2) {
                 guard let self else { return }
                 if self.link == .connected { self.refresh() } else { self.restart() }
@@ -277,6 +282,7 @@ final class BudsController: NSObject, ObservableObject, IOBluetoothRFCOMMChannel
         // After Release to phone, an explicit reconnect means "bring them back".
         if released { useOnThisMac(); return }
         failedOpens = 0
+        failedPages = 0
         restart()
     }
 
@@ -916,7 +922,8 @@ final class BudsController: NSObject, ObservableObject, IOBluetoothRFCOMMChannel
     private func pageBuds(force: Bool = false) {
         // A request that never reported back (the buds vanished mid-page) doesn't block new ones.
         if pageInFlight, Date().timeIntervalSince(lastPage) > 30 { pageInFlight = false }
-        guard !released, force || autoConnect(), !pageInFlight, force || Date().timeIntervalSince(lastPage) > 15 else { return }
+        let interval = min(60, 15 * pow(2, Double(failedPages)))
+        guard !released, force || autoConnect(), !pageInFlight, force || Date().timeIntervalSince(lastPage) > interval else { return }
         guard let target = pairedBuds() else { return }
         pageInFlight = true
         lastPage = Date()
@@ -932,7 +939,12 @@ final class BudsController: NSObject, ObservableObject, IOBluetoothRFCOMMChannel
             return
         }
         pageInFlight = false
-        if status != kIOReturnSuccess { log?(.info, "buds not reachable (\(String(format: "0x%08x", status)))") }
+        if status == kIOReturnSuccess {
+            failedPages = 0
+        } else {
+            failedPages += 1
+            log?(.info, "buds not reachable (\(String(format: "0x%08x", status)))")
+        }
         // On success the connect notification takes it from here.
     }
 
@@ -1129,6 +1141,7 @@ final class BudsController: NSObject, ObservableObject, IOBluetoothRFCOMMChannel
         log?(.info, "\(device.name ?? "buds") connected to Mac")
         retryCount = 0
         failedOpens = 0
+        failedPages = 0
         nextOpen = .distantPast
         // Give the buds a moment to finish setting up audio profiles before opening RFCOMM:
         // at 1.5 s the open hangs; by ~3 s it succeeds in under 0.2 s.
@@ -1618,9 +1631,13 @@ final class BudsController: NSObject, ObservableObject, IOBluetoothRFCOMMChannel
             log?(.info, "unknown noise bit \(bit) for \(productID ?? "unknown model")")
             return
         }
-        noiseBit = bit
-        mode = ModeType.mode(type)
-        level = ANCLevel(modeType: type) ?? (mode == .anc ? level : nil)
+        // Assign only on change: every @Published write redraws the popover and the menu bar
+        // label, and the 30 s poll mostly reports the mode that's already shown.
+        let newMode = ModeType.mode(type)
+        let newLevel = ANCLevel(modeType: type) ?? (newMode == .anc ? level : nil)
+        if noiseBit != bit { noiseBit = bit }
+        if mode != newMode { mode = newMode }
+        if level != newLevel { level = newLevel }
         restoreSettings()
     }
 

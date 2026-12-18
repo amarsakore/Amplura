@@ -59,7 +59,9 @@ struct LiquidSegmented<Item: Hashable & Identifiable, Content: View>: View {
                                 Capsule().fill(.clear).matchedGeometryEffect(id: item, in: space)
                             }
                         }
-                        .contentShape(Capsule())
+                        // The whole segment, not a capsule: capsule ends leave dead wedges
+                        // at the top and bottom between neighbouring segments.
+                        .contentShape(Rectangle())
                 }
                 .buttonStyle(.plain)
                 .onHover { inside in
