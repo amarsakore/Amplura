@@ -740,9 +740,10 @@ final class BudsController: NSObject, ObservableObject, IOBluetoothRFCOMMChannel
                 }
                 self.log?(.info, "channel \(id) timed out")
                 self.closeChannel()
-                self.link = .searching
+                // Stay in .connecting while trying the next channel: openNextChannel treats any other
+                // state as "already handled" and would drop the open it just started.
+                self.link = .connecting
                 self.openNextChannel()
-                if self.channel != nil { self.link = .connecting }
             }
         } else {
             log?(.info, "open channel \(id) failed: \(String(format: "0x%08x", result))")
