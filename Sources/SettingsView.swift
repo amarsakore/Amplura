@@ -49,6 +49,10 @@ private struct GeneralSettings: View {
     @AppStorage("showHUD") private var showHUD = true
     @AppStorage("autoConnect") private var autoConnect = true
     @AppStorage("rememberSettings") private var rememberSettings = false
+    @AppStorage("autoRelease") private var autoRelease = false
+    @AppStorage("autoReleaseDelay") private var autoReleaseDelay = 60.0
+    @AppStorage("autoTakeBack") private var autoTakeBack = true
+    @AppStorage("notify.switched") private var notifySwitched = true
     @AppStorage("notify.lowBattery") private var notifyLowBattery = true
     @AppStorage("menuBarBattery") private var menuBarBattery = MenuBarBattery.lowest
     @AppStorage("showTips") private var showTips = true
@@ -125,6 +129,48 @@ private struct GeneralSettings: View {
                 }
             } header: {
                 Text("Updates")
+            }
+
+            Section {
+                Toggle(isOn: $autoRelease) {
+                    Text("Hand the buds to your phone when this Mac is silent")
+                    Text("If your phone is connected to the buds and nothing here has played for a while, let go of them so the phone's audio takes over. A countdown with Keep on Mac shows first.")
+                }
+                if autoRelease {
+                    Picker("After", selection: $autoReleaseDelay) {
+                        Text("30 seconds").tag(30.0)
+                        Text("1 minute").tag(60.0)
+                        Text("2 minutes").tag(120.0)
+                        Text("5 minutes").tag(300.0)
+                    }
+                }
+                Toggle(isOn: $autoTakeBack) {
+                    Text("Bring the buds back when this Mac plays audio")
+                    Text("While they're with your phone, start playing something here and they reconnect to this Mac.")
+                }
+                Toggle("Notify when the buds switch between this Mac and your phone", isOn: $notifySwitched)
+                LabeledContent("This Mac") {
+                    if buds.released {
+                        Button("Use on this Mac") { buds.useOnThisMac() }.buttonStyle(.glassProminent)
+                    } else {
+                        Button("Release to phone") { buds.releaseToOtherDevice() }
+                            .buttonStyle(.glass)
+                            .disabled(buds.link != .connected)
+                    }
+                }
+                // Disconnect works (0x040B action 00); Connect for the phone isn't offered until its
+                // acknowledgement has been verified on real buds.
+                ForEach(buds.hosts.filter { !$0.isThisMac && $0.connected }) { host in
+                    LabeledContent {
+                        Button("Disconnect") { buds.setHost(host, connect: false) }
+                            .buttonStyle(.glass)
+                    } label: {
+                        Text(host.name)
+                        Text("Connected to the buds")
+                    }
+                }
+            } header: {
+                Text("Switching devices")
             }
 
             Section {

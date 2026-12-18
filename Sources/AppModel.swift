@@ -35,6 +35,7 @@ final class AppModel: ObservableObject {
         registerShortcuts()
     }
 
+    private let releaseWarning = ReleaseWarning()
     let estimator = BatteryEstimator()
     let updates = UpdateChecker()
     private var observers: Set<AnyCancellable> = []
@@ -42,9 +43,31 @@ final class AppModel: ObservableObject {
 
     func start() {
         buds.start()
+        releaseWarning.observe(buds)
+        observeForNotifications()
         estimator.observe(buds)
         observeBattery()
         updates.startAutomaticChecks { UserDefaults.standard.bool(forKey: "autoCheckUpdates") }
+    }
+
+    private func observeForNotifications() {
+        buds.$released.removeDuplicates().dropFirst().receive(on: DispatchQueue.main)
+            .sink { [weak self] released in
+                guard let self, released else { return }
+                Notifier.shared.post(.switched, title: "Buds handed to \(self.buds.otherHostName ?? "your phone")",
+                                     body: "Play something on this Mac, or use the menu, to bring them back.", id: "switched")
+            }
+            .store(in: &observers)
+        // "Back on this Mac" once the control channel is up after a release. Synchronous (no
+        // receive(on:)) so it runs while cameBackFromRelease is still set.
+        buds.$link.removeDuplicates()
+            .scan((BudsController.LinkState.searching, BudsController.LinkState.searching)) { ($0.1, $1) }
+            .sink { [weak self] old, new in
+                guard let self, new == .connected, old != .connected, self.buds.cameBackFromRelease else { return }
+                Notifier.shared.post(.switched, title: "\(self.buds.deviceName) back on this Mac", body: "Audio is playing here again.",
+                                     id: "switched")
+            }
+            .store(in: &observers)
     }
 
     private func observeBattery() {
@@ -79,6 +102,7 @@ final class AppModel: ObservableObject {
 
     func perform(_ action: ShortcutAction) {
         switch action {
+        case .switchDevice: buds.released ? buds.useOnThisMac() : buds.releaseToOtherDevice(reason: "shortcut")
         case .cycle: buds.cycleMode()
         case .anc: buds.setMode(.anc)
         case .transparency: buds.setMode(.transparency)

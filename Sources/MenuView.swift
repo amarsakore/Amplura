@@ -14,6 +14,7 @@ struct MenuView: View {
         GlassEffectContainer(spacing: 0) {
             VStack(spacing: 10) {
                 header
+                if showSwitcher { DeviceSwitcher(buds: buds).transition(.blurReplace) }
                 if buds.link == .connected {
                     // Only what this model has: no noise control at all on buds without ANC.
                     if buds.supports(.noiseControl) {
@@ -40,8 +41,14 @@ struct MenuView: View {
         .frame(width: 280)
         .animation(.spring(response: 0.42, dampingFraction: 0.74), value: buds.mode)
         .animation(.snappy(duration: 0.22), value: buds.link)
+        .animation(.snappy(duration: 0.22), value: buds.released)
+        .animation(.snappy(duration: 0.22), value: buds.takingBack)
         .animation(.snappy(duration: 0.22), value: currentTip?.id)
         .animation(.spring(response: 0.38, dampingFraction: 0.82), value: moreExpanded)
+    }
+
+    private var showSwitcher: Bool {
+        buds.released || (buds.link == .connected && buds.hosts.contains { !$0.isThisMac && $0.connected })
     }
 
     // MARK: Tips
@@ -111,6 +118,11 @@ struct MenuView: View {
         Menu {
             Button("Settings…") { openSettings() }.keyboardShortcut(",")
             Button("Reconnect") { buds.reconnect() }
+            if buds.released {
+                Button("Use on this Mac") { buds.useOnThisMac() }
+            } else if buds.link == .connected {
+                Button("Release to phone") { buds.releaseToOtherDevice() }
+            }
             Divider()
             if let update = updates.available {
                 Button("Update available: \(update.version)…") { updates.promptAndInstall() }
@@ -146,7 +158,8 @@ struct MenuView: View {
             }
             return status
         case .connecting: return "Connecting…"
-        case .searching: return "Not connected"
+        case .searching where buds.takingBack: return "Connecting to this Mac…"
+        case .searching: return buds.released ? "With \(buds.otherHostName ?? "your phone")" : "Not connected"
         }
     }
 
@@ -186,14 +199,21 @@ struct MenuView: View {
 
     // MARK: Disconnected
 
-    private var disconnected: some View {
+    @ViewBuilder private var disconnected: some View {
+        // Released: the switcher above already says where the buds are and how to bring them back.
+        if !buds.released { disconnectedRow }
+    }
+
+    private var connecting: Bool { buds.link == .connecting || buds.takingBack }
+
+    private var disconnectedRow: some View {
         HStack(spacing: 8) {
-            if buds.link == .connecting { ProgressView().controlSize(.small) }
-            Text(buds.link == .connecting ? "Connecting…" : "Buds not connected to this Mac")
+            if connecting { ProgressView().controlSize(.small) }
+            Text(connecting ? "Connecting…" : "Buds not connected to this Mac")
                 .font(.caption)
                 .foregroundStyle(.secondary)
             Spacer(minLength: 0)
-            if buds.link != .connecting {
+            if !connecting {
                 Button("Retry") { buds.reconnect() }
                     .buttonStyle(.glass)
                     .controlSize(.small)

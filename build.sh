@@ -11,7 +11,7 @@ mkdir -p "$APP/Contents/MacOS" "$APP/Contents/Resources"
 for arch in arm64 x86_64; do
     swiftc -O -swift-version 5 \
         -target "$arch-apple-macos14.0" \
-        -framework IOBluetooth -framework SwiftUI -framework Carbon -framework ServiceManagement -framework UserNotifications \
+        -framework IOBluetooth -framework SwiftUI -framework Carbon -framework ServiceManagement -framework UserNotifications -framework CoreAudio \
         Sources/*.swift -o "build/BudsControl-$arch" 2>&1 | grep -v "^$" || true
     [[ -x "build/BudsControl-$arch" ]] || { echo "build failed ($arch)"; exit 1; }
 done

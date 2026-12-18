@@ -1,12 +1,12 @@
 import Foundation
 import UserNotifications
 
-/// macOS notifications for low battery. Each kind can be turned off in Settings.
+/// macOS notifications for device switches and low battery. Each kind can be turned off in Settings.
 final class Notifier {
     static let shared = Notifier()
     private var authorized: Bool?
 
-    enum Kind: String { case lowBattery }
+    enum Kind: String { case switched, lowBattery }
 
     func enabled(_ kind: Kind) -> Bool {
         UserDefaults.standard.object(forKey: "notify." + kind.rawValue) as? Bool ?? true
