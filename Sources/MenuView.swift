@@ -159,15 +159,23 @@ struct MenuView: View {
 
     // MARK: Battery — one compact line
 
+    /// Inset like a card's content: the left bud's % starts where the card titles start and the
+    /// right bud ends where the card buttons end, with the case in the middle. The buds only report
+    /// the case while they're in it, so otherwise it's left out rather than shown as a dash.
     private var batteries: some View {
         HStack(spacing: 0) {
             BatteryLabel(symbol: "airpod.left", battery: buds.left)
-            Spacer(minLength: 0)
+                .frame(maxWidth: .infinity, alignment: .leading)
+            if let caseBattery = buds.caseBattery {
+                BatteryLabel(symbol: "airpods.chargingcase", battery: caseBattery)
+                    .frame(maxWidth: .infinity, alignment: .center)
+                    .transition(.opacity)
+            }
             BatteryLabel(symbol: "airpod.right", battery: buds.right)
-            Spacer(minLength: 0)
-            BatteryLabel(symbol: "airpods.chargingcase", battery: buds.caseBattery)
+                .frame(maxWidth: .infinity, alignment: .trailing)
         }
-        .padding(.horizontal, 6)
+        .padding(.horizontal, 10)
+        .animation(.easeOut(duration: 0.2), value: buds.caseBattery == nil)
     }
 
     // MARK: Disconnected
@@ -223,8 +231,9 @@ private struct BatteryLabel: View {
     let battery: BudsController.Battery?
 
     var body: some View {
-        HStack(spacing: 3) {
-            Image(systemName: symbol).font(.system(size: 10)).foregroundStyle(.secondary)
+        // The icon sits in an 18 pt column with 8 pt after it, like the cards' icons.
+        HStack(spacing: 8) {
+            Image(systemName: symbol).font(.system(size: 11)).foregroundStyle(.secondary).frame(width: 18)
             if battery?.charging == true {
                 Image(systemName: "bolt.fill").font(.system(size: 8)).foregroundStyle(.green)
             }

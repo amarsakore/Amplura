@@ -71,7 +71,7 @@ struct MoreControls: View {
                     .textFieldStyle(.plain)
                     .font(.popoverBody)
                     .padding(.horizontal, 10)
-                    .frame(height: 24)
+                    .frame(height: CardIconButton.size)
                     .background(Capsule().fill(Color.primary.opacity(0.07)))
                     .overlay(Capsule().strokeBorder(Color.primary.opacity(0.08), lineWidth: 0.5))
                     .onSubmit(commitName)

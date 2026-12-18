@@ -146,6 +146,10 @@ private final class Hovering: ObservableObject {
 /// selectors' track rather than a glass lens, which looks heavy on a card. It brightens under the
 /// pointer like the header buttons.
 struct CardIconButton: View {
+    /// The height of the small pill buttons beside it (Play, Stop, Release), so a card's
+    /// controls share one height.
+    static let size: CGFloat = 20
+
     let symbol: String
     let help: String
     var tint: Color? = nil
@@ -155,9 +159,9 @@ struct CardIconButton: View {
     var body: some View {
         Button(action: action) {
             Image(systemName: symbol)
-                .font(.system(size: 11, weight: .semibold))
+                .font(.system(size: 10, weight: .semibold))
                 .foregroundStyle(tint.map { AnyShapeStyle($0) } ?? AnyShapeStyle(.secondary))
-                .frame(width: 24, height: 24)
+                .frame(width: Self.size, height: Self.size)
                 .background(Circle().fill(Color.primary.opacity(0.07)))
                 .overlay(Circle().strokeBorder(Color.primary.opacity(0.08), lineWidth: 0.5))
                 .contentShape(Circle())
