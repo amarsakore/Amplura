@@ -23,6 +23,11 @@ enum Command {
     static let gestureQuery: UInt16 = 0x0108
     static let setGesture: UInt16 = 0x0401
     static let switchQuery: UInt16 = 0x010D
+    /// Which 0x0204 push types the buds can send: 00 <count> <types>.
+    static let eventsOffered: UInt16 = 0x0200
+    static let fitTest: UInt16 = 0x0405
+    /// The Golden Sound hearing profile stored on the buds.
+    static let hearingProfile: UInt16 = 0x0115
     static let eqQuery: UInt16 = 0x010F
     static let eqListQuery: UInt16 = 0x0122
     static let setEQ: UInt16 = 0x0406
@@ -33,6 +38,30 @@ enum Command {
 /// On/off features set with 0x0403 [id, on] and read with 0x010D [count, ids...].
 enum Feature {
     static let lowLatency: UInt8 = 6  // HeyMelody "game mode"
+    static let goldenSound: UInt8 = 0x0B  // applies the hearing profile stored on the buds
+}
+
+/// How well an ear tip seals, from the fit check: 1 good, 0 average, 6 poor.
+enum FitResult: Equatable {
+    case good, average, poor, notMeasured
+
+    init(code: UInt8) {
+        switch code {
+        case 1: self = .good
+        case 0: self = .average
+        case 6: self = .poor
+        default: self = .notMeasured
+        }
+    }
+
+    var title: String {
+        switch self {
+        case .good: "Good seal"
+        case .average: "Average seal"
+        case .poor: "Poor seal"
+        case .notMeasured: "Not measured"
+        }
+    }
 }
 
 struct Frame {

@@ -66,9 +66,9 @@ struct MenuView: View {
                         charging: buds.left?.charging == true || buds.right?.charging == true,
                         size: 34)
             VStack(alignment: .leading, spacing: 0) {
-                Text(buds.deviceName).font(.subheadline.weight(.semibold)).lineLimit(1)
+                Text(buds.deviceName).font(.popoverHeading).lineLimit(1)
                     .minimumScaleFactor(0.85)  // long custom Bluetooth names
-                Text(subtitle).font(.caption).foregroundStyle(.secondary).lineLimit(1)
+                Text(subtitle).font(.popoverBody).foregroundStyle(.secondary).lineLimit(1)
                     .minimumScaleFactor(0.85)
                     .contentTransition(.opacity)
             }
@@ -134,7 +134,7 @@ struct MenuView: View {
                     .symbolEffect(.bounce, value: selected)
                 if selected {
                     Text(mode.shortTitle)
-                        .font(.caption.weight(.semibold))
+                        .font(.popoverBody.weight(.semibold))
                         .lineLimit(1)
                         .fixedSize()
                         .transition(.scale(scale: 0.6).combined(with: .opacity))
@@ -150,7 +150,7 @@ struct MenuView: View {
         LiquidSegmented(items: buds.availableLevels, selection: buds.level, height: 22,
                         onSelect: { buds.setMode(.anc, level: $0) }, label: { level, selected in
             Text(level.title)
-                .font(.caption2.weight(selected ? .semibold : .medium))
+                .font(.popoverBody.weight(selected ? .semibold : .medium))
                 .foregroundStyle(selected ? Color.primary : Color.secondary)
                 .lineLimit(1)
                 .minimumScaleFactor(0.8)  // five levels (with Adaptive) are a tight fit
@@ -159,15 +159,23 @@ struct MenuView: View {
 
     // MARK: Battery — one compact line
 
+    /// Inset like a card's content: the left bud's % starts where the card titles start and the
+    /// right bud ends where the card buttons end, with the case in the middle. The buds only report
+    /// the case while they're in it, so otherwise it's left out rather than shown as a dash.
     private var batteries: some View {
         HStack(spacing: 0) {
             BatteryLabel(symbol: "airpod.left", battery: buds.left)
-            Spacer(minLength: 0)
+                .frame(maxWidth: .infinity, alignment: .leading)
+            if let caseBattery = buds.caseBattery {
+                BatteryLabel(symbol: "airpods.chargingcase", battery: caseBattery)
+                    .frame(maxWidth: .infinity, alignment: .center)
+                    .transition(.opacity)
+            }
             BatteryLabel(symbol: "airpod.right", battery: buds.right)
-            Spacer(minLength: 0)
-            BatteryLabel(symbol: "airpods.chargingcase", battery: buds.caseBattery)
+                .frame(maxWidth: .infinity, alignment: .trailing)
         }
-        .padding(.horizontal, 6)
+        .padding(.horizontal, 10)
+        .animation(.easeOut(duration: 0.2), value: buds.caseBattery == nil)
     }
 
     // MARK: Disconnected
@@ -177,7 +185,7 @@ struct MenuView: View {
         HStack(spacing: 8) {
             if connecting { ProgressView().controlSize(.small) }
             Text(connecting ? "Connecting…" : buds.released ? "Buds are with \(phoneName)" : "Buds not connected to this Mac")
-                .font(.caption)
+                .font(.popoverBody)
                 .foregroundStyle(.secondary)
             Spacer(minLength: 0)
             if !connecting {
@@ -186,6 +194,7 @@ struct MenuView: View {
                 }
                 .buttonStyle(.glass)
                 .controlSize(.small)
+                .font(.popoverBody.weight(.medium))
             }
         }
         .padding(.horizontal, 10)
@@ -222,13 +231,14 @@ private struct BatteryLabel: View {
     let battery: BudsController.Battery?
 
     var body: some View {
-        HStack(spacing: 3) {
-            Image(systemName: symbol).font(.system(size: 10)).foregroundStyle(.secondary)
+        // The icon sits in an 18 pt column with 8 pt after it, like the cards' icons.
+        HStack(spacing: 8) {
+            Image(systemName: symbol).font(.system(size: 11)).foregroundStyle(.secondary).frame(width: 18)
             if battery?.charging == true {
                 Image(systemName: "bolt.fill").font(.system(size: 8)).foregroundStyle(.green)
             }
             Text(battery.map { "\($0.level)%" } ?? "—")
-                .font(.caption.monospacedDigit())
+                .font(.popoverBody.monospacedDigit())
                 .foregroundStyle(battery.map { $0.level <= 20 && !$0.charging } == true ? .red : .primary)
         }
     }
@@ -255,40 +265,4 @@ private struct Collapsible<Content: View>: View {
 
 private final class MeasuredHeight: ObservableObject {
     @Published var height: CGFloat = 0
-}
-
-// MARK: - Round header buttons
-
-/// The chevron's style: the hover glow, a little brighter while the button is held down.
-private struct GlowButtonStyle: ButtonStyle {
-    func makeBody(configuration: Configuration) -> some View {
-        configuration.label.hoverGlow(pressed: configuration.isPressed)
-    }
-}
-
-private extension View {
-    /// Lights a round header button under the pointer, like the mode buttons do, since the
-    /// glass circle alone doesn't react to hover.
-    func hoverGlow(pressed: Bool = false) -> some View { modifier(HoverGlow(pressed: pressed)) }
-}
-
-private struct HoverGlow: ViewModifier {
-    let pressed: Bool
-    @StateObject private var hover = Hovering()
-
-    func body(content: Content) -> some View {
-        content
-            .overlay {
-                Circle()
-                    .fill(Color.primary.opacity(pressed ? 0.18 : hover.inside ? 0.1 : 0))
-                    .allowsHitTesting(false)
-            }
-            .onHover { hover.inside = $0 }
-            .animation(.easeOut(duration: 0.15), value: hover.inside)
-            .animation(.easeOut(duration: 0.08), value: pressed)
-    }
-}
-
-private final class Hovering: ObservableObject {
-    @Published var inside = false
 }

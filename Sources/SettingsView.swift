@@ -12,6 +12,12 @@ struct SettingsView: View {
                 }
                 .tag("general")
 
+            SetupSettings(buds: model.buds)
+                .tabItem {
+                    Label("Setup", systemImage: "earbuds")
+                }
+                .tag("setup")
+
             ShortcutSettings(model: model)
                 .tabItem {
                     Label("Shortcuts", systemImage: "keyboard")
@@ -26,6 +32,9 @@ struct SettingsView: View {
                     .tag("developer")
             }
         }
+        // A tab added while the window is open (Developer) left the tab bar at its old width,
+        // cutting every name short; building it again sizes it for the tabs it has.
+        .id(model.developerMode)
         .frame(width: 560)
         .frame(minHeight: 480)
         .onChange(of: model.developerMode) { _, on in if !on && ui.tab == "developer" { ui.tab = "general" } }
@@ -37,6 +46,105 @@ struct SettingsView: View {
                     window.orderFrontRegardless()
                 }
             }
+        }
+    }
+}
+
+// MARK: - Setup
+
+/// Golden Sound, the fit check and gestures: setting the buds up for your ears.
+private struct SetupSettings: View {
+    @ObservedObject var buds: BudsController
+
+    var body: some View {
+        Form {
+            if buds.link != .connected {
+                Section {
+                    Text("Connect your buds to set them up.").foregroundStyle(.secondary)
+                }
+            } else {
+                if buds.goldenSound != nil { goldenSound }
+                if buds.supportsFitTest { fitCheck }
+                if buds.supports(.gestures) { GestureSettings(buds: buds) }
+            }
+        }
+        .formStyle(.grouped)
+        .onDisappear { buds.stopFitTest() }
+    }
+
+    private var goldenSound: some View {
+        Section {
+            Toggle(isOn: Binding(get: { buds.goldenSound ?? false }, set: { buds.setGoldenSound($0) })) {
+                Text("Golden Sound")
+                Text(buds.hearingProfile.map { "Tunes the sound to your hearing, using the profile from \($0)." }
+                     ?? "Tunes the sound to your hearing profile.")
+            }
+            .disabled(buds.hearingProfile == nil && buds.goldenSound != true)
+            if buds.hearingProfile == nil {
+                Text("There's no hearing profile on the buds yet. Take the hearing test once in the HeyMelody app on your phone; the buds keep the result.")
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+            }
+        } header: {
+            Text("Golden Sound")
+        }
+    }
+
+    private var fitCheck: some View {
+        Section {
+            HStack(alignment: .center, spacing: 12) {
+                VStack(alignment: .leading, spacing: 2) {
+                    Text("Ear tip fit")
+                    Text("Wear both buds and keep still. A short sound plays for about 10 seconds while the buds check the seal.")
+                        .font(.caption)
+                        .foregroundStyle(.secondary)
+                }
+                Spacer()
+                if buds.fitTestRunning {
+                    ProgressView().controlSize(.small)
+                    Button("Stop") { buds.stopFitTest() }
+                } else {
+                    Button(buds.fitResult.isEmpty ? "Check fit" : "Check again") { buds.startFitTest() }
+                }
+            }
+            if !buds.fitResult.isEmpty {
+                HStack(spacing: 20) {
+                    ForEach(EarSide.allCases) { side in
+                        if let result = buds.fitResult[side] {
+                            Label("\(side.title): \(result.title)", systemImage: Self.symbol(result))
+                                .foregroundStyle(Self.color(result))
+                        }
+                    }
+                }
+                if buds.fitResult.values.contains(where: { $0 == .poor || $0 == .average }) {
+                    Text("Try another ear tip size or push the buds in a little further, then check again.")
+                        .font(.caption)
+                        .foregroundStyle(.secondary)
+                }
+            }
+            if let error = buds.fitTestError {
+                Text(error).font(.caption).foregroundStyle(.orange)
+            }
+        } header: {
+            Text("Fit check")
+        }
+    }
+
+    private static func symbol(_ result: FitResult) -> String {
+        switch result {
+        case .good: "checkmark.circle.fill"
+        case .average: "exclamationmark.circle.fill"
+        case .poor: "xmark.circle.fill"
+        case .notMeasured: "questionmark.circle"
+        }
+    }
+
+    private static func color(_ result: FitResult) -> Color {
+        switch result {
+        case .good: .green
+        case .average: .yellow
+        case .poor: .red
+        case .notMeasured: .secondary
         }
     }
 }
@@ -115,34 +223,63 @@ private struct GeneralSettings: View {
                 .padding(.vertical, 4)
             }
 
-            if buds.link == .connected, buds.supports(.gestures) {
-                GestureSettings(buds: buds)
-            }
-
             Section {
                 Toggle("Launch at login", isOn: Binding(get: { model.launchAtLogin },
                                                          set: { model.launchAtLogin = $0 }))
                 Toggle(isOn: $autoConnect) {
-                    Text("Reconnect buds to this Mac automatically")
-                    Text("When the buds come out of the case and only join your phone, bring them back here too.")
+                    Text("Reconnect automatically")
+                    Text("Bring the buds back to this Mac when they come out of the case.")
                 }
                 Toggle(isOn: $rememberSettings) {
-                    Text("Remember settings between connections")
-                    Text("When the buds connect, put back the noise mode and low latency you last picked in Buds Control.")
+                    Text("Remember noise mode and low latency")
+                    Text("Put back what you last picked each time the buds connect.")
                 }
-                Toggle("Show HUD when a shortcut changes mode", isOn: $showHUD)
-                Picker("Battery % in the menu bar", selection: $menuBarBattery) {
-                    ForEach(MenuBarBattery.allCases) { Text($0.title).tag($0) }
-                }
-                Toggle("Notify when a bud's battery is low", isOn: $notifyLowBattery)
+            } header: {
+                Text("Connection")
             }
 
             Section {
-                Toggle(isOn: $autoCheckUpdates) {
-                    Text("Check for updates automatically")
-                    Text("Once a day, Buds Control asks GitHub (api.github.com) for the latest release. Off by default; nothing is sent until you turn it on or press Check now.")
+                LabeledContent(buds.released ? "With your phone" : "On this Mac") {
+                    if buds.released {
+                        Button("Use on this Mac") { buds.useOnThisMac() }.buttonStyle(.glassProminent)
+                    } else {
+                        Button("Release to phone") { buds.releaseToOtherDevice() }
+                            .buttonStyle(.glass)
+                            .disabled(buds.link != .connected)
+                    }
                 }
-                .onChange(of: autoCheckUpdates) { _, on in if on { updates.check() } }
+                Toggle(isOn: $autoRelease) {
+                    Text("Hand the buds to your phone when this Mac is silent")
+                    Text("A countdown shows first, so you can keep them here.")
+                }
+                if autoRelease {
+                    Picker("After", selection: $autoReleaseDelay) {
+                        Text("30 seconds").tag(30.0)
+                        Text("1 minute").tag(60.0)
+                        Text("2 minutes").tag(120.0)
+                        Text("5 minutes").tag(300.0)
+                    }
+                }
+                Toggle(isOn: $autoTakeBack) {
+                    Text("Bring them back when this Mac plays audio")
+                    Text("While they're with your phone.")
+                }
+            } header: {
+                Text("Switching devices")
+            }
+
+            Section {
+                Picker("Battery % in the menu bar", selection: $menuBarBattery) {
+                    ForEach(MenuBarBattery.allCases) { Text($0.title).tag($0) }
+                }
+                Toggle("Show a HUD when a shortcut changes mode", isOn: $showHUD)
+                Toggle("Notify when a bud's battery is low", isOn: $notifyLowBattery)
+                Toggle("Notify when the buds switch devices", isOn: $notifySwitched)
+            } header: {
+                Text("Menu bar and notifications")
+            }
+
+            Section {
                 LabeledContent("Version \(UpdateChecker.currentVersion)") {
                     if let update = updates.available {
                         switch updates.install {
@@ -161,46 +298,22 @@ private struct GeneralSettings: View {
                 if let result = updates.lastResult {
                     Text(result).font(.caption).foregroundStyle(.secondary)
                 }
+                Toggle(isOn: $autoCheckUpdates) {
+                    Text("Check automatically")
+                    Text("Once a day, from GitHub (api.github.com). Nothing is sent while this is off.")
+                }
+                .onChange(of: autoCheckUpdates) { _, on in if on { updates.check() } }
             } header: {
                 Text("Updates")
             }
 
             Section {
-                Toggle(isOn: $autoRelease) {
-                    Text("Hand the buds to your phone when this Mac is silent")
-                    Text("If your phone is connected to the buds and nothing here has played for a while, let go of them so the phone's audio takes over. A countdown with Keep on Mac shows first.")
-                }
-                if autoRelease {
-                    Picker("After", selection: $autoReleaseDelay) {
-                        Text("30 seconds").tag(30.0)
-                        Text("1 minute").tag(60.0)
-                        Text("2 minutes").tag(120.0)
-                        Text("5 minutes").tag(300.0)
-                    }
-                }
-                Toggle(isOn: $autoTakeBack) {
-                    Text("Bring the buds back when this Mac plays audio")
-                    Text("While they're with your phone, start playing something here and they reconnect to this Mac.")
-                }
-                Toggle("Notify when the buds switch between this Mac and your phone", isOn: $notifySwitched)
-                LabeledContent("This Mac") {
-                    if buds.released {
-                        Button("Use on this Mac") { buds.useOnThisMac() }.buttonStyle(.glassProminent)
-                    } else {
-                        Button("Release to phone") { buds.releaseToOtherDevice() }
-                            .buttonStyle(.glass)
-                            .disabled(buds.link != .connected)
-                    }
-                }
-            } header: {
-                Text("Switching devices")
-            }
-
-            Section {
                 Toggle(isOn: $model.developerMode) {
                     Text("Show developer options")
-                    Text("In-memory packet log, raw commands and undocumented modes.")
+                    Text("Packet log, raw commands and undocumented modes.")
                 }
+            } header: {
+                Text("Advanced")
             }
         }
         .formStyle(.grouped)
