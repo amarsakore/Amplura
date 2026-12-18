@@ -43,7 +43,7 @@ struct MoreControls: View {
         if Self.namesFitAsButtons(choices.map(\.name)) {
             LiquidSegmented(items: choices, selection: current, height: 22, onSelect: onSelect, label: { preset, selected in
                 Text(preset.name)
-                    .font(.caption2.weight(selected ? .semibold : .medium))
+                    .font(.popoverBody.weight(selected ? .semibold : .medium))
                     .foregroundStyle(selected ? Color.primary : Color.secondary)
                     .lineLimit(1)
                     .minimumScaleFactor(0.8)  // last resort if the labels can't all fit
@@ -69,7 +69,7 @@ struct MoreControls: View {
                 // A pill like the selectors, the same height as the round buttons beside it.
                 TextField("Preset name", text: $eqEdit.name)
                     .textFieldStyle(.plain)
-                    .font(.caption)
+                    .font(.popoverBody)
                     .padding(.horizontal, 10)
                     .frame(height: 24)
                     .background(Capsule().fill(Color.primary.opacity(0.07)))
@@ -124,7 +124,7 @@ struct MoreControls: View {
         if names.count > 4 {
             fits = false
         } else {
-            let size = NSFont.preferredFont(forTextStyle: .caption2).pointSize
+            let size = NSFont.preferredFont(forTextStyle: .caption1).pointSize
             let font = NSFont.systemFont(ofSize: size, weight: .semibold)
             fits = names.reduce(0) { $0 + ($1 as NSString).size(withAttributes: [.font: font]).width + 16 } <= 206
         }
@@ -220,7 +220,7 @@ private struct Card<Content: View>: View {
                             .foregroundStyle(.secondary)
                             .frame(width: 18)
                     }
-                    Text(title).font(.caption.weight(.semibold))
+                    Text(title).font(.popoverHeading)
                     if let action {
                         Spacer(minLength: 4)
                         CardIconButton(symbol: action.symbol, help: action.help,
@@ -250,9 +250,9 @@ private struct Row<Accessory: View>: View {
                 .foregroundStyle(.secondary)
                 .frame(width: 18)
             VStack(alignment: .leading, spacing: 0) {
-                Text(title).font(.caption.weight(.semibold))
+                Text(title).font(.popoverHeading)
                 // One line, so every card is the same height.
-                Text(subtitle).font(.caption2).foregroundStyle(.secondary)
+                Text(subtitle).font(.popoverBody).foregroundStyle(.secondary)
                     .lineLimit(1)
                     .truncationMode(.tail)
             }
@@ -270,7 +270,7 @@ private struct RowButton: View {
 
     var body: some View {
         Button(action: action) {
-            Text(title).frame(minWidth: 42)
+            Text(title).font(.popoverBody.weight(.medium)).frame(minWidth: 42)
         }
         .buttonStyle(.glass)
         .controlSize(.small)
@@ -287,7 +287,7 @@ private struct PickerRow: View {
 
     var body: some View {
         HStack {
-            Text(title).font(.caption)
+            Text(title).font(.popoverBody)
             Spacer(minLength: 4)
             Menu {
                 ForEach(options.indices, id: \.self) { index in
@@ -303,7 +303,7 @@ private struct PickerRow: View {
                 }
             } label: {
                 HStack(spacing: 4) {
-                    Text(value).font(.caption.weight(.medium))
+                    Text(value).font(.popoverBody.weight(.medium))
                     Image(systemName: "chevron.up.chevron.down").font(.system(size: 7, weight: .bold))
                 }
                 .foregroundStyle(.secondary)
@@ -334,7 +334,7 @@ private struct EQBands: View {
             ForEach(eq.bands.indices, id: \.self) { i in
                 VStack(spacing: 3) {
                     Text(gains[i] > 0 ? "+\(gains[i])" : "\(gains[i])")
-                        .font(.system(size: 9, weight: .medium).monospacedDigit())
+                        .font(.popoverBody.weight(.medium).monospacedDigit())
                         .foregroundStyle(gains[i] == 0 ? .secondary : .primary)
                     BandSlider(value: gains[i], range: eq.minGain...eq.maxGain) { value in
                         if draft.gains.count != eq.bands.count { draft.gains = eq.bands.map(\.gain) }
@@ -353,7 +353,7 @@ private struct EQBands: View {
                         onCommit(new)
                     }
                     Text(Self.label(eq.bands[i].hz))
-                        .font(.system(size: 9))
+                        .font(.popoverBody)
                         .foregroundStyle(.secondary)
                 }
                 .frame(maxWidth: .infinity)

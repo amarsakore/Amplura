@@ -66,9 +66,9 @@ struct MenuView: View {
                         charging: buds.left?.charging == true || buds.right?.charging == true,
                         size: 34)
             VStack(alignment: .leading, spacing: 0) {
-                Text(buds.deviceName).font(.subheadline.weight(.semibold)).lineLimit(1)
+                Text(buds.deviceName).font(.popoverHeading).lineLimit(1)
                     .minimumScaleFactor(0.85)  // long custom Bluetooth names
-                Text(subtitle).font(.caption).foregroundStyle(.secondary).lineLimit(1)
+                Text(subtitle).font(.popoverBody).foregroundStyle(.secondary).lineLimit(1)
                     .minimumScaleFactor(0.85)
                     .contentTransition(.opacity)
             }
@@ -134,7 +134,7 @@ struct MenuView: View {
                     .symbolEffect(.bounce, value: selected)
                 if selected {
                     Text(mode.shortTitle)
-                        .font(.caption.weight(.semibold))
+                        .font(.popoverBody.weight(.semibold))
                         .lineLimit(1)
                         .fixedSize()
                         .transition(.scale(scale: 0.6).combined(with: .opacity))
@@ -150,7 +150,7 @@ struct MenuView: View {
         LiquidSegmented(items: buds.availableLevels, selection: buds.level, height: 22,
                         onSelect: { buds.setMode(.anc, level: $0) }, label: { level, selected in
             Text(level.title)
-                .font(.caption2.weight(selected ? .semibold : .medium))
+                .font(.popoverBody.weight(selected ? .semibold : .medium))
                 .foregroundStyle(selected ? Color.primary : Color.secondary)
                 .lineLimit(1)
                 .minimumScaleFactor(0.8)  // five levels (with Adaptive) are a tight fit
@@ -177,7 +177,7 @@ struct MenuView: View {
         HStack(spacing: 8) {
             if connecting { ProgressView().controlSize(.small) }
             Text(connecting ? "Connecting…" : buds.released ? "Buds are with \(phoneName)" : "Buds not connected to this Mac")
-                .font(.caption)
+                .font(.popoverBody)
                 .foregroundStyle(.secondary)
             Spacer(minLength: 0)
             if !connecting {
@@ -186,6 +186,7 @@ struct MenuView: View {
                 }
                 .buttonStyle(.glass)
                 .controlSize(.small)
+                .font(.popoverBody.weight(.medium))
             }
         }
         .padding(.horizontal, 10)
@@ -228,7 +229,7 @@ private struct BatteryLabel: View {
                 Image(systemName: "bolt.fill").font(.system(size: 8)).foregroundStyle(.green)
             }
             Text(battery.map { "\($0.level)%" } ?? "—")
-                .font(.caption.monospacedDigit())
+                .font(.popoverBody.monospacedDigit())
                 .foregroundStyle(battery.map { $0.level <= 20 && !$0.charging } == true ? .red : .primary)
         }
     }

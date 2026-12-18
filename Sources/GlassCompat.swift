@@ -168,3 +168,11 @@ struct CardIconButton: View {
         .accessibilityLabel(help)
     }
 }
+
+// MARK: - Type
+
+extension Font {
+    /// The popover's two text sizes: headings (the buds' name, card titles) and everything else.
+    static let popoverHeading = Font.subheadline.weight(.semibold)
+    static let popoverBody = Font.caption
+}
