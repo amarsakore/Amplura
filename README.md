@@ -2,8 +2,10 @@
 
 <h1 align="center">Buds Control</h1>
 
-<p align="center">A native macOS menu bar app for switching <b>Noise Cancellation</b>, <b>Transparency</b> and <b>Off</b>
-on OnePlus, Oppo, Realme buds without the phone app.</p>
+<p align="center">A native macOS menu bar app for OnePlus, OPPO and realme earbuds: <b>noise control</b>, <b>battery</b>,
+<b>equalizer</b>, <b>gestures</b> and more, without the phone app.</p>
+
+<p align="center">128 models · macOS 14 or later · Apple silicon and Intel · free and open source (MIT)</p>
 
 ---
 
@@ -35,11 +37,15 @@ on OnePlus, Oppo, Realme buds without the phone app.</p>
     slide and the call gestures stay on, so calls can still be answered from the buds.
   - **Release to phone:** hand the buds to your phone
 - **Setup** (in Settings), on buds that have them:
+  - **Sound:** **3D audio**, and **bass boost** with its level (−5 to +5)
   - **Golden Sound:** turn on or off the hearing profile stored on the buds (made once with the hearing
     test in HeyMelody)
   - **Fit check:** plays a short sound and reports how well each ear tip seals (good, average or poor)
   - **Gestures:** what single, double and triple tap, touch & hold and slide do on each bud, what double
     tap and touch & hold do during a call, and a switch to stop the taps
+  - **Buds:** **auto play and pause** when you take a bud out and put it back, **smart volume**, **clear
+    voices** and the **prompt volume** of the buds' own sounds
+  - **These buds:** the model and its firmware version
 - **Global keyboard shortcuts:** cycle modes or jump straight to one from any app, with an on-screen HUD.
   No Accessibility permission needed.
 - **Connects on its own:** as soon as macOS connects the buds (out of the case, back in range), Buds
@@ -58,14 +64,16 @@ on OnePlus, Oppo, Realme buds without the phone app.</p>
 ### Supported earbuds
 
 Buds Control works with earbuds that use OnePlus/OPPO's HeyMelody app or realme Link: OnePlus Buds and
-Nord Buds, OPPO Enco, and realme Buds. It knows **105 models** by product ID and shows **only the settings
-each model has**, such as which noise modes and ANC levels exist, its EQ presets, low latency, find my
-earbuds and gestures. Each setting also has to be confirmed by the buds themselves (their capability
-reply and an answer to the setting's query) before it appears, so nothing shows up that the buds can't do.
+Nord Buds, OPPO Enco, and realme Buds. It knows **128 models** by product ID and Bluetooth name, and shows
+**only the settings each model has**, such as which noise modes and ANC levels exist, its EQ presets, low
+latency, find my earbuds and gestures. Each setting also has to be confirmed by the buds themselves (their
+command list and an answer to the setting's query) before it appears, so nothing shows up that the buds
+can't do. Buds Control only sends commands the buds list as supported, and answers the requests some
+models make on their own (without an answer, the Nord Buds 3 Pro drop the link a few seconds in).
 
 - **Tested:** OnePlus Buds 4; OnePlus Buds Pro 3 (contributed)
-- **realme:** uses realme's own noise-mode numbering and gesture codes. EQ presets aren't known for
-  realme models, so only a custom EQ the buds report is shown.
+- **realme:** uses realme's own noise-mode numbering and gesture codes, and realme Link's four EQ
+  presets where they're known.
 - **Models not in the catalog** get the basics only: Off / Transparency / ANC (no levels), plus whatever
   the buds confirm they support.
 
@@ -96,9 +104,9 @@ To start it at login, turn on **Launch at login** in Buds Control's settings.
 
 ## Usage
 
-Click the earbuds icon in the menu bar. The ••• menu has **Settings…**, where you can set shortcuts,
-launch at login, automatic reconnect, remembering settings between connections, the HUD, and developer
-options.
+Click the earbuds icon in the menu bar. The ••• menu has **Settings…**: **General** has launch at login,
+switching between this Mac and your phone, the menu bar and notifications, updates and developer options;
+**Shortcuts** has the global shortcuts; **Setup** has the buds' own settings.
 
 ### Command line
 
@@ -106,6 +114,7 @@ The app binary also works as a small CLI, handy for scripts and debugging:
 
 ```bash
 open build/BudsControl.app --args --cli anc       # or: transparency, off, smart, max, moderate, mild, status
+open build/BudsControl.app --args --cli bass=3    # also: eq=<id>, lowlatency=on, switch=bassBoost,off, prompt=5
 open build/BudsControl.app --args --watch 30      # log everything the buds send for 30 s
 ```
 
@@ -127,16 +136,21 @@ such as the multipoint device list. Replies use the request command with the hig
 
 | Command | Purpose |
 |---|---|
-| `0x0100` | hello |
+| `0x0100` | hello; the reply is the buds' command list, a bitmap (bit 3 gestures, 8 noise control, 57 prompt volume…) |
 | `0x0103` | product ID (Buds 4 = `065414`) |
+| `0x0105` | firmware: `deviceType,versionType,version` triples (Buds 4: `126.126.105`) |
 | `0x0106` | battery: `(id, level \| 0x80 if charging)` pairs; 1 left, 2 right, 3 case |
 | `0x0109` | wear status |
 | `0x010C [01 01]` | noise mode → bitmask |
 | `0x0112` | paired devices (multipoint) |
-| `0x0205 [count, ids…]` | subscribe to pushes (battery, wear, noise mode and paired devices) |
+| `0x0205 [count, ids…]` | subscribe to pushes (battery, wear, noise mode and paired devices), kept to the ones `0x0200` offers |
 | `0x0204` | push from the buds; first byte is the subscription type |
 | `0x0108` / `0x0401 [count (side context gesture action)…]` | read / set touch gestures (several in one message); context `01` music, `06` during a call |
-| `0x010D [n ids…]` / `0x0403 [id on]` | read / set on-off features (`06` = low latency, `0B` = Golden Sound) |
+| `0x010D [n ids…]` / `0x0403 [id on]` | read / set on-off features: `04` auto play/pause, `06` low latency, `09` clear voices, `0B` Golden Sound, `1B` 3D audio, `1C` smart volume, `1D` bass boost |
+| `0x0503 [n (id value)…]` | push from the buds when a feature switch changes |
+| `0x0124` / `0x041B [FB 05 level]` | read / set the bass boost level (−5…+5) |
+| `0x0130` / `0x0427 [level]` | read / set the prompt volume (1…10) |
+| `0x0500`, `0x050C`, `0x051C`, `0x051D` | requests from the buds (time, and three about the phone app), answered as HeyMelody does |
 | `0x0200` | which push types the buds offer (`04` = fit check result) |
 | `0x0405 [01 \| 00]` | start / stop the fit check; result pushed as `04 (side result)…`: 1 good, 0 average, 6 poor |
 | `0x0115` | the Golden Sound hearing profile stored on the buds (12 values, id and name) |
@@ -187,12 +201,33 @@ Pull requests are welcome, especially support for more OnePlus and OPPO models.
   [Gadgetbridge](https://codeberg.org/Freeyourgadget/Gadgetbridge).
 - EQ, feature-switch and gesture command details come from the HeyMelody RFCOMM port in
   [RawS-Music](https://github.com/QFDY-GZC/RawS-Music) (Apache License 2.0).
-- The fit check, Golden Sound and push-type commands are described in the protocol notes of
-  [QuickBuds](https://github.com/NazimFilzer/QuickBuds) and in [kusznier/buds4](https://github.com/kusznier/buds4).
+- The [QuickBuds](https://github.com/spizganed/QuickBuds) protocol notes by spizganed (`docs/OPPO-PROTOCOL.md`)
+  describe the fit check, Golden Sound, the push types the buds offer, the command list bitmap, the requests
+  the buds make, the feature switches (3D audio, bass boost, auto play/pause, smart volume, clear voices),
+  the bass level, prompt volume, firmware version, the product-ID colour ranges and looking a model up by its
+  name first. The names and EQ presets of 23 models (`Sources/DeviceCatalogExtra.swift`) come from its
+  model list. QuickBuds is GPL-3.0; Buds Control uses these facts only, none of its code.
+- [kusznier/buds4](https://github.com/kusznier/buds4) and [OpenBuds](https://github.com/Yashasewi/openbuds)
+  confirmed the Buds 4 commands.
 
 No code was copied from any of these projects; Buds Control is an independent Swift implementation.
 The device catalog (`Sources/DeviceCatalog.swift`, generated by `tools/generate_catalog.py`) is
 derived from the RawS-Music and oppo-pods data; see [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md).
+
+## Related projects
+
+Other open-source apps for these earbuds, and for other brands:
+
+- [QuickBuds](https://github.com/spizganed/QuickBuds): OnePlus, OPPO, realme, DIZO and Soundcore earbuds on
+  Android, Windows, Linux and macOS, with the most complete protocol write-up
+- [BudsControl for Windows and Linux](https://github.com/pacceka-buddha/BudsControl): a cross-platform port of
+  this app
+- [OpenBuds](https://github.com/Yashasewi/openbuds): a macOS menu bar app and Chrome web app for the OnePlus Buds 4
+- [MacMelody](https://github.com/Omraj09/MacMelody): another macOS menu bar app for OnePlus, OPPO and realme
+- [EncoDeck](https://github.com/TIANLI0/EncoDeck): a Windows control centre for several brands
+- [OpenSCQ30](https://github.com/Oppzippy/OpenSCQ30) (Soundcore), [GalaxyBudsClient](https://github.com/timschneeb/GalaxyBudsClient)
+  (Samsung), [LibrePods](https://github.com/librepods-org/librepods) (AirPods) and
+  [Gadgetbridge](https://codeberg.org/Freeyourgadget/Gadgetbridge) (many wearables, Android)
 
 ## Disclaimer
 

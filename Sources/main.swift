@@ -134,12 +134,21 @@ if args.contains("--sdp") {
         var done = false
         Timer.scheduledTimer(withTimeInterval: 0.25, repeats: true) { _ in
             guard !done, buds.link == .connected, buds.eqID != nil, !buds.gestures.isEmpty else { return }
+            // Settings that change a value need it read first.
+            if parts[0] == "bass", buds.bassLevel == nil { return }
+            if parts[0] == "prompt", buds.promptVolume == nil { return }
+            if parts[0] == "switch", buds.switches.isEmpty { return }
             done = true
             let value = parts[1]
             switch parts[0] {
             case "eq": UInt8(value).map(buds.setEQ)
             case "custom": buds.setCustomEQ(gains: value.split(separator: ",").compactMap { Int($0) })
             case "lowlatency": buds.setGameMode(value == "on")
+            case "switch":
+                let g = value.split(separator: ",").map(String.init)
+                if g.count == 2, let s = BudsSwitch.allCases.first(where: { "\($0)" == g[0] }) { buds.setSwitch(s, g[1] == "on") }
+            case "prompt": Int(value).map(buds.setPromptVolume)
+            case "bass": Int(value).map(buds.setBassLevel)
             case "find": buds.findBuds(value == "on")
             case "gesture":
                 let g = value.split(separator: ",").map(String.init)
@@ -175,6 +184,10 @@ if args.contains("--sdp") {
         print("eq:      \(buds.eqID.map(String.init) ?? "?") \(buds.currentEQ?.name ?? "")"
               + (buds.activeCustomEQ.map { " " + $0.bands.map { "\($0.hz)Hz:\($0.gain)" }.joined(separator: " ") } ?? ""))
         print("lowlat:  \(buds.gameMode.map { $0 ? "on" : "off" } ?? "?")")
+        print("switches: " + BudsSwitch.allCases.map { "\($0)=\(buds.switches[$0].map { $0 ? "on" : "off" } ?? "-")" }
+              .joined(separator: " "))
+        print("prompt:  \(buds.promptVolume.map(String.init) ?? "-")  bass level: \(buds.bassLevel.map(String.init) ?? "-")"
+              + "  firmware: \(buds.firmware ?? "-")  events: " + buds.offeredEvents.sorted().map { String(format: "%02X", $0) }.joined(separator: " "))
         print("model:   \(buds.model.name.isEmpty ? "not in catalog" : buds.model.name), capability bits: "
               + (buds.capabilities.map { "\($0.count)" } ?? "none"))
         print("modes:   \(buds.availableModes.map(\.rawValue)) levels: \(buds.availableLevels.map(\.rawValue))")

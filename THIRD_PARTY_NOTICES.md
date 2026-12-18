@@ -4,6 +4,11 @@
 IDs, names, noise-mode bit numbers, EQ preset numbers and feature flags) derived from the projects below.
 No source code from them is included in Buds Control.
 
+`Sources/DeviceCatalogExtra.swift` adds the product IDs, names and built-in EQ preset numbers of 23 more
+models, taken as facts from the model list (`app/src/main/assets/models.json`) of
+[QuickBuds](https://github.com/spizganed/QuickBuds) by spizganed, which records them from HeyMelody and
+realme Link. QuickBuds is licensed under the GNU GPL v3.0; no QuickBuds code is included.
+
 ## RawS-Music
 
 HeyMelody device profiles from `BluetoothOpoDeviceProfile.kt` and EQ preset titles from

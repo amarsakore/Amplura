@@ -77,10 +77,35 @@ enum DeviceCatalog {
         if productID == "062012" || (isAir5 && (productID == nil || productID == "062414")) {
             return realmeAir5
         }
-        if let productID, let model = models[productID] { return model }
+        // The Bluetooth name first, as HeyMelody does: OPPO Enco Buds2 report the realme Buds Q2s'
+        // product ID. A model matching both name and ID wins; renamed buds fall back to the ID.
+        if let deviceName, let named = byName[deviceName] {
+            if let productID, named.contains(productID), let model = allModels[productID] { return model }
+            if let model = named.first.flatMap({ allModels[$0] }) { return model }
+        }
+        if let productID, let model = allModels[productID] { return model }
         // realme product IDs end in 12 or 52 (OnePlus 14/54, OPPO 10/50).
         let realme = deviceName?.lowercased().contains("realme") == true
             || productID.map { $0.hasSuffix("12") || $0.hasSuffix("52") } == true
         return realme ? genericRealme : generic
+    }
+
+    /// The generated catalog plus the models it lacks.
+    static let allModels = models.merging(extraModels) { generated, _ in generated }
+
+    /// Product IDs by exact model name, lowest ID first.
+    private static let byName: [String: [String]] = Dictionary(
+        grouping: allModels.keys.sorted().filter { !allModels[$0]!.name.isEmpty },
+        by: { allModels[$0]!.name })
+
+    /// Some colours of one model report their own product ID; HeyMelody folds them into one.
+    static func normalised(productID id: String) -> String {
+        switch id {
+        case "100100", "100101", "100102": "060414"
+        case "100200", "100201", "100202": "060814"
+        case "108100", "108101", "108102": "068414"
+        case "108200", "108201", "108202": "068814"
+        default: id
+        }
     }
 }
