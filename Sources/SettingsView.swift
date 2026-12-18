@@ -63,13 +63,58 @@ private struct SetupSettings: View {
                     Text("Connect your buds to set them up.").foregroundStyle(.secondary)
                 }
             } else {
+                if !shown(Self.soundSwitches).isEmpty { sound }
                 if buds.goldenSound != nil { goldenSound }
                 if buds.supportsFitTest { fitCheck }
                 if buds.supports(.gestures) { GestureSettings(buds: buds) }
+                if !shown(Self.budsSwitches).isEmpty || buds.promptVolume != nil { budsSettings }
+                about
             }
         }
         .formStyle(.grouped)
         .onDisappear { buds.stopFitTest() }
+    }
+
+    private static let soundSwitches: [BudsSwitch] = [.spatialAudio, .bassBoost]
+    private static let budsSwitches: [BudsSwitch] = [.wearDetection, .smartVolume, .vocalEnhance]
+
+    /// The switches these buds reported, in display order.
+    private func shown(_ list: [BudsSwitch]) -> [BudsSwitch] { list.filter { buds.switches[$0] != nil } }
+
+    private func toggle(_ setting: BudsSwitch) -> some View {
+        Toggle(isOn: Binding(get: { buds.switches[setting] ?? false }, set: { buds.setSwitch(setting, $0) })) {
+            Text(setting.title)
+            Text(setting.detail)
+        }
+    }
+
+    private var sound: some View {
+        Section("Sound") {
+            ForEach(shown(Self.soundSwitches)) { setting in
+                toggle(setting)
+                if setting == .bassBoost, buds.switches[.bassBoost] == true, let level = buds.bassLevel {
+                    StepSlider(title: "Bass level", range: -5...5, value: level,
+                               label: { $0 > 0 ? "+\($0)" : "\($0)" }, commit: buds.setBassLevel)
+                }
+            }
+        }
+    }
+
+    private var budsSettings: some View {
+        Section("Buds") {
+            ForEach(shown(Self.budsSwitches)) { toggle($0) }
+            if let volume = buds.promptVolume {
+                StepSlider(title: "Prompt volume", detail: "The buds' own sounds, such as the connect tone.",
+                           range: 1...10, value: volume, label: { "\($0)" }, commit: buds.setPromptVolume)
+            }
+        }
+    }
+
+    private var about: some View {
+        Section("These buds") {
+            LabeledContent("Model", value: buds.model.name.isEmpty ? buds.deviceName : buds.model.name)
+            if let firmware = buds.firmware { LabeledContent("Firmware", value: firmware) }
+        }
     }
 
     private var goldenSound: some View {
@@ -553,4 +598,40 @@ private final class SettingsUIState: ObservableObject {
     @Published var tab = "general"
     @Published var commandHex = "0106"
     @Published var payloadHex = ""
+}
+
+/// A whole-step slider that sends its value only when let go, since each change reaches the buds.
+private struct StepSlider: View {
+    let title: String
+    var detail: String?
+    let range: ClosedRange<Int>
+    let value: Int
+    let label: (Int) -> String
+    let commit: (Int) -> Void
+    @StateObject private var drag = SliderDrag()
+
+    var body: some View {
+        LabeledContent {
+            HStack(spacing: 10) {
+                Slider(value: Binding(get: { drag.value ?? Double(value) }, set: { drag.value = $0 }),
+                       in: Double(range.lowerBound)...Double(range.upperBound), step: 1) { editing in
+                    guard !editing, let dragged = drag.value else { return }
+                    drag.value = nil
+                    if Int(dragged.rounded()) != value { commit(Int(dragged.rounded())) }
+                }
+                .frame(width: 170)
+                Text(label(Int((drag.value ?? Double(value)).rounded())))
+                    .monospacedDigit()
+                    .frame(width: 26, alignment: .trailing)
+            }
+        } label: {
+            Text(title)
+            if let detail { Text(detail) }
+        }
+    }
+}
+
+/// The slider's position while it's held; nil shows the buds' value.
+private final class SliderDrag: ObservableObject {
+    @Published var value: Double?
 }

@@ -14,6 +14,8 @@ enum Command {
     static let setNoise: UInt16 = 0x0404
     static let setSwitch: UInt16 = 0x0403
     static let subscribe: UInt16 = 0x0205
+    /// Subscribes to one push type, for buds whose command list lacks 0x0205.
+    static let subscribeOne: UInt16 = 0x0201
     static let wearStatus: UInt16 = 0x0109
     static let multipointQuery: UInt16 = 0x0112
     static let multipointSet: UInt16 = 0x040B
@@ -33,12 +35,56 @@ enum Command {
     static let setEQ: UInt16 = 0x0406
     static let setCustomEQ: UInt16 = 0x0418
     static let eqPush: UInt16 = 0x0504
+    static let firmware: UInt16 = 0x0105
+    static let promptVolumeQuery: UInt16 = 0x0130
+    static let setPromptVolume: UInt16 = 0x0427
+    static let bassLevelQuery: UInt16 = 0x0124
+    static let setBassLevel: UInt16 = 0x041B
+    /// The buds report switches that changed: <count> (<id> <value>)*, no status byte.
+    static let switchPush: UInt16 = 0x0503
+    /// Requests the buds send on their own. Some firmwares reset the link when one goes unanswered.
+    static let timeRequest: UInt16 = 0x0500
+    static let appListRequest: UInt16 = 0x050C
+    static let appCapabilityRequest: UInt16 = 0x051C
+    static let spatialModeRequest: UInt16 = 0x051D
 }
 
 /// On/off features set with 0x0403 [id, on] and read with 0x010D [count, ids...].
 enum Feature {
     static let lowLatency: UInt8 = 6  // HeyMelody "game mode"
     static let goldenSound: UInt8 = 0x0B  // applies the hearing profile stored on the buds
+    static let wearDetection: UInt8 = 0x04  // pause when a bud comes out, play when it goes back in
+    static let vocalEnhance: UInt8 = 0x09
+    static let spatialAudio: UInt8 = 0x1B  // 3D audio made by the buds
+    static let smartVolume: UInt8 = 0x1C
+    static let bassBoost: UInt8 = 0x1D  // HeyMelody's BassWave
+}
+
+/// On/off settings beyond low latency and Golden Sound, shown only when the buds report them.
+enum BudsSwitch: UInt8, CaseIterable, Identifiable {
+    case spatialAudio = 0x1B, bassBoost = 0x1D, wearDetection = 0x04, smartVolume = 0x1C, vocalEnhance = 0x09
+
+    var id: UInt8 { rawValue }
+
+    var title: String {
+        switch self {
+        case .spatialAudio: "3D audio"
+        case .bassBoost: "Bass boost"
+        case .wearDetection: "Auto play and pause"
+        case .smartVolume: "Smart volume"
+        case .vocalEnhance: "Clear voices"
+        }
+    }
+
+    var detail: String {
+        switch self {
+        case .spatialAudio: "Spatial sound made by the buds."
+        case .bassBoost: "Deeper bass, at a level you pick."
+        case .wearDetection: "Pauses when you take a bud out and plays when you put it back."
+        case .smartVolume: "Adjusts the volume to the noise around you."
+        case .vocalEnhance: "Brings voices forward in calls and videos."
+        }
+    }
 }
 
 /// How well an ear tip seals, from the fit check: 1 good, 0 average, 6 poor.
