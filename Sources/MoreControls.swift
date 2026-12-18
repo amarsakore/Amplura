@@ -1,18 +1,17 @@
 import AppKit
 import SwiftUI
 
-/// The expandable "More" part of the popover: equalizer, low latency, find my earbuds, gestures
-/// and Release to phone.
+/// The expandable "More" part of the popover: equalizer, low latency, find my earbuds, stopping
+/// gestures and Release to phone. Which gesture does what is set in Settings.
 struct MoreControls: View {
     @ObservedObject var buds: BudsController
-    @AppStorage("gestureSide") private var gestureSide = Int(EarSide.left.rawValue)
 
     var body: some View {
         VStack(spacing: 8) {
             equalizer
             lowLatency
             findBuds
-            gestureSection
+            gestureCard
             releaseCard
         }
     }
@@ -119,24 +118,16 @@ struct MoreControls: View {
 
     // MARK: Gestures
 
-    @ViewBuilder private var gestureSection: some View {
+    @ViewBuilder private var gestureCard: some View {
         if buds.supports(.gestures) {
-            let sides = EarSide.allCases.filter { buds.gestures[$0] != nil }
-            let side = sides.first { $0.rawValue == UInt8(gestureSide) } ?? sides.first ?? .left
-            Card(title: "Gestures", symbol: "hand.tap") {
-                LiquidSegmented(items: sides, selection: side, height: 22,
-                                onSelect: { gestureSide = Int($0.rawValue) }) { side, selected in
-                    Text(side.title)
-                        .font(.caption2.weight(selected ? .semibold : .medium))
-                        .foregroundStyle(selected ? Color.primary : Color.secondary)
-                }
-                // Only the gestures these buds report, with the actions their brand accepts.
-                ForEach(Gesture.allCases.filter { buds.gestures[side]?[$0] != nil }) { gesture in
-                    let current = buds.gestures[side]?[gesture]
-                    PickerRow(title: gesture.title, value: current?.title ?? "—",
-                              options: buds.gestureActions(current: current).map { ($0.title, $0.symbol) }) { index in
-                        buds.setGesture(buds.gestureActions(current: current)[index], for: gesture, side: side)
-                    }
+            let paused = buds.gesturesPaused
+            Card {
+                Row(title: "Gestures",
+                    subtitle: paused ? "Stopped — taps and holds do nothing" : "Change what taps do in Settings",
+                    symbol: paused ? "hand.raised.slash" : "hand.tap") {
+                    Button(paused ? "Resume" : "Stop") { paused ? buds.resumeGestures() : buds.pauseGestures() }
+                        .buttonStyle(.glass)
+                        .controlSize(.small)
                 }
             }
         }

@@ -50,6 +50,8 @@ final class BudsController: NSObject, ObservableObject, IOBluetoothRFCOMMChannel
     @Published private(set) var eqID: UInt8?
     @Published private(set) var customEQs: [CustomEQ] = []
     @Published private(set) var gestures: [EarSide: [Gesture: GestureAction]] = [:]
+    /// Taps and holds are switched off on these buds by Stop gestures, with their own settings kept.
+    @Published private(set) var gesturesPaused = false
     @Published private(set) var findingBuds = false
     @Published private(set) var hosts: [Host] = []
     @Published private(set) var wear: [Int: Wear] = [:]  // 1 left, 2 right
@@ -370,11 +372,91 @@ final class BudsController: NSObject, ObservableObject, IOBluetoothRFCOMMChannel
         }
     }
 
-    /// Payload: 01 <side> <context 01 = music> <gesture> <action>
     func setGesture(_ action: GestureAction, for gesture: Gesture, side: EarSide) {
         gestures[side, default: [:]][gesture] = action
-        send(Command.setGesture, [0x01, side.rawValue, 0x01, gesture.rawValue, action.rawValue])
+        writeGestures([[side.rawValue, 0x01, gesture.rawValue, action.rawValue]])
+    }
+
+    /// Payload: <count> (<side> <context 01 = music> <gesture> <action>)*. The buds take several
+    /// at once and answer once; the reply asks for the list again.
+    private func writeGestures(_ entries: [[UInt8]]) {
+        guard !entries.isEmpty else { return }
+        gestureWriteAt = Date()
+        send(Command.setGesture, [UInt8(entries.count)] + entries.flatMap { $0 })
         expectReply()
+    }
+
+    // MARK: - Stopping gestures
+
+    /// Every music-context gesture the buds report, single tap included (the pickers don't show
+    /// it), as side → gesture code → action code.
+    private var musicGestures: [EarSide: [UInt8: UInt8]] = [:]
+    private var gestureWriteAt = Date.distantPast
+    /// Single tap, double tap, triple tap and touch & hold. The buds also report a swipe-like
+    /// gesture (05), but setting that one to None makes them report odd entries, so it's left alone.
+    private static let stoppableGestures: ClosedRange<UInt8> = 1...4
+    /// Saved gestures per pair of buds, "side-gesture" → action, while they're stopped.
+    private static let pausedGesturesKey = "pausedGestures"
+
+    /// Sets every tap and hold to None, keeping what they did so Resume can put it back, even
+    /// after the app or the Mac restarts.
+    func pauseGestures() {
+        guard link == .connected, !gesturesPaused, let key = device?.addressString else { return }
+        var saved: [String: Int] = [:]
+        var entries: [[UInt8]] = []
+        for side in EarSide.allCases {
+            for (code, action) in (musicGestures[side] ?? [:]).sorted(by: { $0.key < $1.key })
+            where Self.stoppableGestures.contains(code) && action != 0 {
+                saved["\(side.rawValue)-\(code)"] = Int(action)
+                entries.append([side.rawValue, 0x01, code, 0x00])
+            }
+        }
+        guard !entries.isEmpty else { return }
+        Self.setPausedGestures(saved, for: key)
+        log?(.info, "stopping \(entries.count) gestures")
+        gesturesPaused = true
+        writeGestures(entries)
+    }
+
+    func resumeGestures() {
+        guard link == .connected, let key = device?.addressString else { return }
+        let saved = Self.pausedGestures()[key] ?? [:]
+        Self.setPausedGestures(nil, for: key)
+        gesturesPaused = false
+        let entries = saved.keys.sorted().compactMap { name -> [UInt8]? in
+            let parts = name.split(separator: "-").compactMap { UInt8($0) }
+            guard parts.count == 2, let action = saved[name] else { return nil }
+            return [parts[0], 0x01, parts[1], UInt8(truncatingIfNeeded: action)]
+        }
+        log?(.info, "resuming \(entries.count) gestures")
+        writeGestures(entries)
+    }
+
+    /// Stopped means gestures were saved here and the buds still have every tap and hold off. If
+    /// one is back on (set in the phone app, say), the stop is over and the saved copy goes.
+    private func syncGesturePause() {
+        guard let key = device?.addressString, Self.pausedGestures()[key] != nil else {
+            if gesturesPaused { gesturesPaused = false }
+            return
+        }
+        let anyOn = musicGestures.values.contains { $0.contains { Self.stoppableGestures.contains($0.key) && $0.value != 0 } }
+        if !anyOn {
+            if !gesturesPaused { gesturesPaused = true }
+        } else if Date().timeIntervalSince(gestureWriteAt) > 2 {
+            // Not a reply racing our own write: they really were turned back on elsewhere.
+            Self.setPausedGestures(nil, for: key)
+            if gesturesPaused { gesturesPaused = false }
+        }
+    }
+
+    private static func pausedGestures() -> [String: [String: Int]] {
+        UserDefaults.standard.dictionary(forKey: pausedGesturesKey) as? [String: [String: Int]] ?? [:]
+    }
+
+    private static func setPausedGestures(_ saved: [String: Int]?, for key: String) {
+        var all = pausedGestures()
+        all[key] = saved
+        UserDefaults.standard.set(all, forKey: pausedGesturesKey)
     }
 
     func queryHosts() { send(Command.multipointQuery) }
@@ -1126,6 +1208,8 @@ final class BudsController: NSObject, ObservableObject, IOBluetoothRFCOMMChannel
         eqWatchdog?.cancel()
         customEQs = []
         gestures = [:]
+        musicGestures = [:]
+        gesturesPaused = false
         hosts = []
     }
 
@@ -1231,15 +1315,20 @@ final class BudsController: NSObject, ObservableObject, IOBluetoothRFCOMMChannel
     private func parseGestures(_ p: [UInt8]) {
         guard p.count >= 2, p[0] == 0 else { return }
         var result: [EarSide: [Gesture: GestureAction]] = [:]
+        var music: [EarSide: [UInt8: UInt8]] = [:]
         var i = 2
         for _ in 0..<Int(p[1]) where i + 3 < p.count {
-            if let side = EarSide(rawValue: p[i]), p[i + 1] == 0x01, let gesture = Gesture(rawValue: p[i + 2]),
-               let action = GestureAction(rawValue: p[i + 3]) {
-                result[side, default: [:]][gesture] = action
+            if let side = EarSide(rawValue: p[i]), p[i + 1] == 0x01 {
+                music[side, default: [:]][p[i + 2]] = p[i + 3]
+                if let gesture = Gesture(rawValue: p[i + 2]), let action = GestureAction(rawValue: p[i + 3]) {
+                    result[side, default: [:]][gesture] = action
+                }
             }
             i += 4
         }
-        gestures = result
+        musicGestures = music
+        if result != gestures { gestures = result }
+        syncGesturePause()
     }
 
     /// Payload: <status> <count> (<side> <0 in case | 1 out of ear | 3 in ear>)*
