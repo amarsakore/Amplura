@@ -200,9 +200,18 @@ enum ModeType {
 
 // MARK: - Equalizer
 
+/// One choice in the equalizer row: a preset on the buds, or one of the app's saved EQs.
 struct EQPreset: Identifiable, Hashable {
-    let id: UInt8
+    enum Source: Hashable { case buds(UInt8), saved(Int) }
+    let id: Source
     let name: String
+}
+
+/// A custom EQ kept in the app. The buds have one custom slot; choosing a saved EQ loads its
+/// name and band gains into it.
+struct SavedEQ: Codable, Equatable {
+    var name: String
+    var gains: [Int]
 }
 
 /// A user EQ stored on the buds: bands of (frequency in Hz, gain in dB) within min...max dB.

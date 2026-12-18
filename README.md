@@ -26,7 +26,9 @@ on OnePlus, Oppo, Realme buds without the phone app.</p>
   it never contacts anything otherwise. The app is ad-hoc signed, so an update is only checked for the
   right bundle ID and a newer version, not for a signature.
 - **More controls** behind the ⌄ button next to •••:
-  - **Equalizer:** the built-in presets (Balanced, Vocal, Bass) and your custom EQ, with six band sliders
+  - **Equalizer:** the built-in presets (Balanced, Vocal, Bass) and your own. **Edit** opens the six band
+    sliders, where you can rename a preset, add more or delete one. Your presets are kept in the app; the
+    buds have one custom slot, and picking a preset loads its name and bands into it.
   - **Low latency** mode for games and video
   - **Find my earbuds:** play a loud sound to locate them
   - **Stop gestures:** switch every tap and hold off, and **Resume** puts back what each one did. Which

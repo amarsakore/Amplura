@@ -49,6 +49,8 @@ final class BudsController: NSObject, ObservableObject, IOBluetoothRFCOMMChannel
     @Published private(set) var gameMode: Bool?
     @Published private(set) var eqID: UInt8?
     @Published private(set) var customEQs: [CustomEQ] = []
+    /// The app's own custom EQs for these buds; the one playing sits in the buds' custom slot.
+    @Published private(set) var savedEQs: [SavedEQ] = []
     @Published private(set) var gestures: [EarSide: [Gesture: GestureAction]] = [:]
     /// Taps and holds are switched off on these buds by Stop gestures, with their own settings kept.
     @Published private(set) var gesturesPaused = false
@@ -87,10 +89,35 @@ final class BudsController: NSObject, ObservableObject, IOBluetoothRFCOMMChannel
     }
 
 
-    /// Built-in presets for this model followed by the custom EQs stored on the buds.
+    /// Built-in presets for this model, then the saved EQs (or, until those are known, the custom
+    /// EQs as the buds report them).
     var eqChoices: [EQPreset] {
-        model.eqPresets.map { EQPreset(id: $0.0, name: EQPresets.name(forModeType: $0.1)) }
-            + customEQs.map { EQPreset(id: $0.id, name: $0.name) }
+        model.eqPresets.map { EQPreset(id: .buds($0.0), name: EQPresets.name(forModeType: $0.1)) }
+            + (savedEQs.isEmpty
+                ? customEQs.map { EQPreset(id: .buds($0.id), name: $0.name) }
+                : savedEQs.indices.map { EQPreset(id: .saved($0), name: savedEQs[$0].name) })
+    }
+
+    /// The choice that's playing, if the row has it.
+    var currentEQ: EQPreset? {
+        if activeCustomEQ != nil, !savedEQs.isEmpty {
+            return activeSavedEQ.map { EQPreset(id: .saved($0), name: savedEQs[$0].name) }
+        }
+        guard let eqID else { return nil }
+        return eqChoices.first { $0.id == .buds(eqID) }
+    }
+
+    /// The saved EQ in the custom slot, when the slot is what's playing.
+    var activeSavedEQ: Int? {
+        guard let slot = activeCustomEQ else { return nil }
+        return savedEQs.firstIndex { $0.name == slot.name }
+    }
+
+    func selectEQ(_ choice: EQPreset) {
+        switch choice.id {
+        case .buds(let id): setEQ(id)
+        case .saved(let index): loadSavedEQ(index)
+        }
     }
 
     /// Gesture actions for this brand (realme has its own assistant code and no noise-control
@@ -339,16 +366,29 @@ final class BudsController: NSObject, ObservableObject, IOBluetoothRFCOMMChannel
         expectReply()
     }
 
-    /// Rewrites the active custom EQ's band gains (HeyMelody setEqInfo, action 2 = apply existing).
-    /// Payload: 02 <min> <max> <id> <name len> <name> <band count> (<Hz lo> <Hz hi> <gain>)*
+    /// Band gains from the sliders, for the custom EQ that's playing and the saved EQ it holds.
     func setCustomEQ(gains: [Int]) {
+        let active = activeSavedEQ
+        writeCustomSlot(gains: gains)
+        if let active, let slot = activeCustomEQ {
+            savedEQs[active].gains = slot.bands.map(\.gain)
+            storeSavedEQs()
+        }
+    }
+
+    /// Loads a name and band gains into the buds' custom slot, which also makes it the active EQ
+    /// (HeyMelody setEqInfo, action 2 = apply existing).
+    /// Payload: 02 <min> <max> <id> <name len> <name> <band count> (<Hz lo> <Hz hi> <gain>)*
+    private func writeCustomSlot(name: String? = nil, gains: [Int]) {
         guard var eq = activeCustomEQ ?? customEQs.first,
               let index = customEQs.firstIndex(where: { $0.id == eq.id }) else { return }
+        if let name { eq.name = name }
         for i in eq.bands.indices where i < gains.count {
             eq.bands[i].gain = min(max(gains[i], eq.minGain), eq.maxGain)
         }
         customEQs[index] = eq
         eqID = eq.id
+        eqWriteAt = Date()
         expectEQ(eq.id, list: true)
         let name = Array(eq.name.utf8.prefix(255))
         var payload: [UInt8] = [0x02, UInt8(bitPattern: Int8(eq.minGain)), UInt8(bitPattern: Int8(eq.maxGain)), eq.id,
@@ -360,6 +400,88 @@ final class BudsController: NSObject, ObservableObject, IOBluetoothRFCOMMChannel
         }
         send(Command.setCustomEQ, payload)
         expectReply()
+    }
+
+    // MARK: - Saved EQs
+
+    static let maxEQNameLength = 24
+    /// Saved EQs per pair of buds, as JSON: address → [SavedEQ].
+    private static let savedEQsKey = "savedEQs"
+    private var eqWriteAt = Date.distantPast
+
+    func loadSavedEQ(_ index: Int) {
+        guard savedEQs.indices.contains(index) else { return }
+        writeCustomSlot(name: savedEQs[index].name, gains: savedEQs[index].gains)
+    }
+
+    /// Renames the saved EQ that's playing, on the buds too, and returns the name it ended up
+    /// with: trimmed, at most 24 characters and not a name another saved EQ has.
+    @discardableResult
+    func renameActiveEQ(_ name: String) -> String? {
+        guard let index = activeSavedEQ, let slot = activeCustomEQ else { return nil }
+        let trimmed = String(name.trimmingCharacters(in: .whitespacesAndNewlines).prefix(Self.maxEQNameLength))
+        guard !trimmed.isEmpty, trimmed != savedEQs[index].name else { return savedEQs[index].name }
+        var unique = trimmed
+        var n = 2
+        while savedEQs.indices.contains(where: { $0 != index && savedEQs[$0].name.lowercased() == unique.lowercased() }) {
+            unique = "\(trimmed.prefix(Self.maxEQNameLength - 3)) \(n)"
+            n += 1
+        }
+        savedEQs[index].name = unique
+        storeSavedEQs()
+        writeCustomSlot(name: unique, gains: slot.bands.map(\.gain))
+        return unique
+    }
+
+    /// Adds a saved EQ with the bands in the custom slot and switches to it.
+    func addSavedEQ() {
+        guard let slot = activeCustomEQ ?? customEQs.first else { return }
+        let taken = Set(savedEQs.map { $0.name.lowercased() })
+        var n = savedEQs.count + 1
+        while taken.contains("preset \(n)") { n += 1 }
+        savedEQs.append(SavedEQ(name: "Preset \(n)", gains: slot.bands.map(\.gain)))
+        storeSavedEQs()
+        loadSavedEQ(savedEQs.count - 1)
+    }
+
+    /// Deletes the saved EQ that's playing and switches to the one before it. The last one stays.
+    func deleteActiveEQ() {
+        guard savedEQs.count > 1, let index = activeSavedEQ else { return }
+        savedEQs.remove(at: index)
+        storeSavedEQs()
+        loadSavedEQ(max(index - 1, 0))
+    }
+
+    /// Keeps the saved EQs in step with the buds' custom slot. The first time, the slot becomes the
+    /// first saved EQ. Later, bands changed elsewhere (the phone app) update the saved EQ with the
+    /// slot's name, and a slot name the list doesn't have is added. Replies that may predate our
+    /// own last write are left out.
+    private func syncSavedEQs() {
+        guard let slot = customEQs.first, let key = device?.addressString else { return }
+        var list = savedEQs.isEmpty ? (Self.loadSavedEQs()[key] ?? []) : savedEQs
+        let gains = slot.bands.map(\.gain)
+        let settled = Date().timeIntervalSince(eqWriteAt) > 2
+        if let i = list.firstIndex(where: { $0.name == slot.name }) {
+            if settled, list[i].gains != gains { list[i].gains = gains }
+        } else if settled || list.isEmpty {
+            list.append(SavedEQ(name: slot.name, gains: gains))
+        }
+        if list != savedEQs {
+            savedEQs = list
+            storeSavedEQs()
+        }
+    }
+
+    private func storeSavedEQs() {
+        guard let key = device?.addressString else { return }
+        var all = Self.loadSavedEQs()
+        all[key] = savedEQs
+        UserDefaults.standard.set(try? JSONEncoder().encode(all), forKey: Self.savedEQsKey)
+    }
+
+    private static func loadSavedEQs() -> [String: [SavedEQ]] {
+        UserDefaults.standard.data(forKey: savedEQsKey)
+            .flatMap { try? JSONDecoder().decode([String: [SavedEQ]].self, from: $0) } ?? [:]
     }
 
     /// Plays the buds' locator sound. It's loud; it stops by itself after 30 s.
@@ -1207,6 +1329,7 @@ final class BudsController: NSObject, ObservableObject, IOBluetoothRFCOMMChannel
         eqGeneration &+= 1
         eqWatchdog?.cancel()
         customEQs = []
+        savedEQs = []
         gestures = [:]
         musicGestures = [:]
         gesturesPaused = false
@@ -1308,6 +1431,7 @@ final class BudsController: NSObject, ObservableObject, IOBluetoothRFCOMMChannel
                                    bands: bands))
         }
         if result != customEQs { customEQs = result }
+        syncSavedEQs()
     }
 
     /// Payload: <status> <count> (<side> <context> <gesture> <action>)*. Only music-context

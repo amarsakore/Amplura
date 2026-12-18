@@ -157,7 +157,7 @@ if args.contains("--sdp") {
         print("mode:    \(buds.mode?.rawValue ?? "unknown")\(buds.level.map { " (\($0.rawValue))" } ?? "")"
               + (buds.noiseBit.map { " [bit \($0)]" } ?? ""))
         print("battery: L \(buds.left?.level ?? -1)%  R \(buds.right?.level ?? -1)%  case \(buds.caseBattery?.level ?? -1)%")
-        print("eq:      \(buds.eqID.map(String.init) ?? "?") \(buds.eqChoices.first { $0.id == buds.eqID }?.name ?? "")"
+        print("eq:      \(buds.eqID.map(String.init) ?? "?") \(buds.currentEQ?.name ?? "")"
               + (buds.activeCustomEQ.map { " " + $0.bands.map { "\($0.hz)Hz:\($0.gain)" }.joined(separator: " ") } ?? ""))
         print("lowlat:  \(buds.gameMode.map { $0 ? "on" : "off" } ?? "?")")
         print("model:   \(buds.model.name.isEmpty ? "not in catalog" : buds.model.name), capability bits: "

@@ -5,44 +5,115 @@ import SwiftUI
 /// gestures and Release to phone. Which gesture does what is set in Settings.
 struct MoreControls: View {
     @ObservedObject var buds: BudsController
+    @StateObject private var eqEdit = EQEditState()
 
     var body: some View {
         VStack(spacing: 8) {
             equalizer
-            lowLatency
-            findBuds
-            gestureCard
-            releaseCard
+            // While the equalizer is being edited it has the panel to itself.
+            if !eqEdit.editing {
+                lowLatency
+                findBuds
+                gestureCard
+                releaseCard
+            }
         }
+        .onChange(of: buds.link) { _, link in if link != .connected { eqEdit.editing = false } }
     }
 
     // MARK: Equalizer
 
     @ViewBuilder private var equalizer: some View {
-        let choices = buds.eqChoices
-        let current = choices.first { $0.id == buds.eqID }
         if buds.supports(.equalizer) {
-            Card(title: "Equalizer", symbol: "slider.vertical.3") {
-                if Self.namesFitAsButtons(choices.map(\.name)) {
-                    LiquidSegmented(items: choices, selection: current, height: 22,
-                                    onSelect: { buds.setEQ($0.id) }, label: { preset, selected in
-                        Text(preset.name)
-                            .font(.caption2.weight(selected ? .semibold : .medium))
-                            .foregroundStyle(selected ? Color.primary : Color.secondary)
-                            .lineLimit(1)
-                            .minimumScaleFactor(0.8)  // last resort if the labels can't all fit
-                    }, fitToLabels: true)
-                } else {
-                    // Long names ("Pure vocals") or 5+ presets: a row of buttons would cut them off.
-                    PickerRow(title: "Preset", value: current?.name ?? "—",
-                              options: choices.map { ($0.name, nil) }) { index in buds.setEQ(choices[index].id) }
+            if eqEdit.editing, buds.supports(.customEQ) {
+                eqEditor.transition(.opacity)
+            } else {
+                Card(title: "Equalizer", symbol: "slider.vertical.3",
+                     action: buds.supports(.customEQ) ? ("Edit", startEditing) : nil) {
+                    presetRow(buds.eqChoices) { buds.selectEQ($0) }
                 }
-                if let custom = buds.activeCustomEQ {
-                    EQBands(eq: custom) { buds.setCustomEQ(gains: $0) }
-                        .transition(.opacity.combined(with: .move(edge: .top)))
-                }
+                .transition(.opacity)
             }
         }
+    }
+
+    /// The presets as a row of buttons when their names fit, otherwise a dropdown.
+    @ViewBuilder private func presetRow(_ choices: [EQPreset], onSelect: @escaping (EQPreset) -> Void) -> some View {
+        let current = buds.currentEQ
+        if Self.namesFitAsButtons(choices.map(\.name)) {
+            LiquidSegmented(items: choices, selection: current, height: 22, onSelect: onSelect, label: { preset, selected in
+                Text(preset.name)
+                    .font(.caption2.weight(selected ? .semibold : .medium))
+                    .foregroundStyle(selected ? Color.primary : Color.secondary)
+                    .lineLimit(1)
+                    .minimumScaleFactor(0.8)  // last resort if the labels can't all fit
+            }, fitToLabels: true)
+        } else {
+            // Long names ("Pure vocals") or 5+ presets: a row of buttons would cut them off.
+            PickerRow(title: "Preset", value: current?.name ?? "—",
+                      options: choices.map { ($0.name, nil) }) { onSelect(choices[$0]) }
+        }
+    }
+
+    /// Your own presets: pick one, rename it, add or delete one, and shape its bands.
+    private var eqEditor: some View {
+        let saved = buds.eqChoices.filter { if case .saved = $0.id { true } else { false } }
+        return Card(title: "Edit equalizer", symbol: "slider.vertical.3", action: ("Done", finishEditing)) {
+            if saved.count > 1 {
+                presetRow(saved) { choice in
+                    commitName()
+                    buds.selectEQ(choice)
+                }
+            }
+            HStack(spacing: 6) {
+                TextField("Preset name", text: $eqEdit.name)
+                    .textFieldStyle(.roundedBorder)
+                    .onSubmit(commitName)
+                Button {
+                    commitName()
+                    buds.addSavedEQ()
+                } label: {
+                    Image(systemName: "plus")
+                }
+                .help("New preset from these bands")
+                Button {
+                    buds.deleteActiveEQ()
+                } label: {
+                    Image(systemName: "trash")
+                }
+                .help("Delete this preset")
+                .disabled(saved.count < 2)
+            }
+            .buttonStyle(.glass)
+            .controlSize(.small)
+            if let custom = buds.activeCustomEQ {
+                EQBands(eq: custom) { buds.setCustomEQ(gains: $0) }
+            }
+        }
+        .onChange(of: buds.activeSavedEQ.map { buds.savedEQs[$0].name }, initial: true) { _, name in
+            eqEdit.name = name ?? ""
+        }
+    }
+
+    private func startEditing() {
+        // Editing works on a custom EQ, so switch to one if a built-in preset is playing.
+        if buds.activeSavedEQ == nil {
+            if buds.savedEQs.isEmpty {
+                if buds.activeCustomEQ == nil, let slot = buds.customEQs.first { buds.setEQ(slot.id) }
+            } else {
+                buds.loadSavedEQ(0)
+            }
+        }
+        withAnimation(.snappy(duration: 0.25)) { eqEdit.editing = true }
+    }
+
+    private func finishEditing() {
+        commitName()
+        withAnimation(.snappy(duration: 0.25)) { eqEdit.editing = false }
+    }
+
+    private func commitName() {
+        if let name = buds.renameActiveEQ(eqEdit.name) { eqEdit.name = name }
     }
 
     /// Buttons when every preset name fits on one row of the popover (Balanced / Vocal / Bass /
@@ -91,12 +162,12 @@ struct MoreControls: View {
     private var findBudsCard: some View {
         Card {
             Row(title: "Find earbuds",
-                subtitle: buds.findingBuds ? "Playing a sound…" : "Loud — take them out of your ears first",
+                subtitle: buds.findingBuds ? "Playing a sound…" : "Plays a loud sound",
                 symbol: "dot.radiowaves.left.and.right") {
-                Button(buds.findingBuds ? "Stop" : "Play") { buds.findBuds(!buds.findingBuds) }
-                    .buttonStyle(.glass)
-                    .controlSize(.small)
-                    .tint(buds.findingBuds ? .red : nil)
+                RowButton(title: buds.findingBuds ? "Stop" : "Play", tint: buds.findingBuds ? .red : nil) {
+                    buds.findBuds(!buds.findingBuds)
+                }
+                .help("It's loud: take them out of your ears first")
             }
         }
     }
@@ -107,11 +178,9 @@ struct MoreControls: View {
     private var releaseCard: some View {
         Card {
             Row(title: "Release to phone",
-                subtitle: "Let \(buds.otherHostName ?? "your phone") take over",
+                subtitle: buds.otherHostName ?? "Hand them to your phone",
                 symbol: "iphone.and.arrow.forward") {
-                Button("Release") { buds.releaseToOtherDevice() }
-                    .buttonStyle(.glass)
-                    .controlSize(.small)
+                RowButton(title: "Release") { buds.releaseToOtherDevice() }
             }
         }
     }
@@ -123,11 +192,11 @@ struct MoreControls: View {
             let paused = buds.gesturesPaused
             Card {
                 Row(title: "Gestures",
-                    subtitle: paused ? "Stopped — taps and holds do nothing" : "Change what taps do in Settings",
+                    subtitle: paused ? "Off until you resume" : "Taps and holds",
                     symbol: paused ? "hand.raised.slash" : "hand.tap") {
-                    Button(paused ? "Resume" : "Stop") { paused ? buds.resumeGestures() : buds.pauseGestures() }
-                        .buttonStyle(.glass)
-                        .controlSize(.small)
+                    RowButton(title: paused ? "Resume" : "Stop") {
+                        paused ? buds.resumeGestures() : buds.pauseGestures()
+                    }
                 }
             }
         }
@@ -140,16 +209,31 @@ struct MoreControls: View {
 private struct Card<Content: View>: View {
     var title: String? = nil
     var symbol: String? = nil
+    /// A small text button at the top right, such as Edit.
+    var action: (title: String, run: () -> Void)? = nil
     @ViewBuilder let content: () -> Content
 
     var body: some View {
         VStack(alignment: .leading, spacing: 8) {
             if let title {
-                HStack(spacing: 5) {
-                    if let symbol { Image(systemName: symbol).font(.system(size: 10, weight: .semibold)) }
+                // Same icon column and title style as a Row, so every card's title starts in one place.
+                HStack(spacing: 8) {
+                    if let symbol {
+                        Image(systemName: symbol)
+                            .font(.system(size: 12, weight: .semibold))
+                            .foregroundStyle(.secondary)
+                            .frame(width: 18)
+                    }
                     Text(title).font(.caption.weight(.semibold))
+                    if let action {
+                        Spacer(minLength: 4)
+                        Button(action.title, action: action.run)
+                            .buttonStyle(.plain)
+                            .font(.caption.weight(.semibold))
+                            .foregroundStyle(Color.accentColor)
+                            .contentShape(Rectangle())
+                    }
                 }
-                .foregroundStyle(.secondary)
             }
             content()
         }
@@ -174,13 +258,30 @@ private struct Row<Accessory: View>: View {
                 .frame(width: 18)
             VStack(alignment: .leading, spacing: 0) {
                 Text(title).font(.caption.weight(.semibold))
+                // One line, so every card is the same height.
                 Text(subtitle).font(.caption2).foregroundStyle(.secondary)
-                    .lineLimit(2)
-                    .fixedSize(horizontal: false, vertical: true)
+                    .lineLimit(1)
+                    .truncationMode(.tail)
             }
             Spacer(minLength: 4)
             accessory()
         }
+    }
+}
+
+/// The glass button at the end of a row. One width for all, so Play, Stop and Release line up.
+private struct RowButton: View {
+    let title: String
+    var tint: Color? = nil
+    let action: () -> Void
+
+    var body: some View {
+        Button(action: action) {
+            Text(title).frame(minWidth: 42)
+        }
+        .buttonStyle(.glass)
+        .controlSize(.small)
+        .tint(tint)
     }
 }
 
@@ -271,6 +372,11 @@ private struct EQBands: View {
     static func label(_ hz: Int) -> String {
         hz >= 1000 ? "\(hz / 1000)k" : "\(hz)"
     }
+}
+
+private final class EQEditState: ObservableObject {
+    @Published var editing = false
+    @Published var name = ""
 }
 
 private final class EQDraft: ObservableObject {
