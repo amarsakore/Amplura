@@ -7,9 +7,6 @@ struct BatteryRing: View {
     var charging = false
     var size: CGFloat = 32
     var lineWidth: CGFloat = 2.5
-    var symbol = "airpodspro"
-    /// A short label ("L", "R") drawn instead of the symbol; reads better than a tiny glyph.
-    var letter: String? = nil
 
     var body: some View {
         ZStack {
@@ -18,12 +15,8 @@ struct BatteryRing: View {
                 .trim(from: 0, to: CGFloat(level ?? 0) / 100)
                 .stroke(color, style: StrokeStyle(lineWidth: lineWidth, lineCap: .round))
                 .rotationEffect(.degrees(-90))
-            if let letter {
-                Text(letter).font(.system(size: size * 0.42, weight: .bold, design: .rounded))
-            } else {
-                Image(systemName: symbol)
-                    .font(.system(size: size * 0.42, weight: .medium))
-            }
+            Image(systemName: "airpodspro")
+                .font(.system(size: size * 0.42, weight: .medium))
         }
         .frame(width: size, height: size)
         .animation(.snappy, value: level)
@@ -44,7 +37,7 @@ enum MenuBarBattery: String, CaseIterable, Identifiable {
     var id: String { rawValue }
     var title: String {
         switch self {
-        case .off: "Icon only"
+        case .off: "Off"
         case .lowest: "Lowest bud (82%)"
         case .both: "Left and right (L82 R80)"
         }
@@ -69,7 +62,7 @@ enum MenuBarBattery: String, CaseIterable, Identifiable {
 enum MenuBarIcon {
     private static let font = NSFont.monospacedDigitSystemFont(ofSize: 11.5, weight: .medium)
 
-    static func image(level: Int?, connected: Bool, released: Bool = false, text: String? = nil) -> NSImage {
+    static func image(level: Int?, connected: Bool, text: String? = nil) -> NSImage {
         let text = connected ? text : nil
         let label = text.map { NSAttributedString(string: $0, attributes: [.font: font, .foregroundColor: NSColor.black]) }
         let textWidth = label.map { ceil($0.size().width) + 4 } ?? 0
@@ -80,18 +73,6 @@ enum MenuBarIcon {
                 label.draw(at: NSPoint(x: 21, y: (full.height - s.height) / 2))
             }
             let rect = NSRect(x: 0, y: 0, width: 20, height: full.height)
-            // Released to the phone: a phone glyph instead of the battery ring, so it's clear the
-            // Mac let go on purpose rather than lost the buds.
-            if released {
-                let config = NSImage.SymbolConfiguration(pointSize: 12, weight: .regular)
-                if let glyph = NSImage(systemSymbolName: "iphone.radiowaves.left.and.right", accessibilityDescription: nil)?
-                    .withSymbolConfiguration(config) {
-                    let g = glyph.size
-                    glyph.draw(in: NSRect(x: (rect.width - g.width) / 2, y: (rect.height - g.height) / 2,
-                                          width: g.width, height: g.height))
-                }
-                return true
-            }
             let diameter: CGFloat = 16.5
             let ringRect = NSRect(x: (rect.width - diameter) / 2, y: (rect.height - diameter) / 2,
                                   width: diameter, height: diameter).insetBy(dx: 0.9, dy: 0.9)
@@ -126,8 +107,7 @@ enum MenuBarIcon {
             return true
         }
         image.isTemplate = true
-        image.accessibilityDescription = released ? "Buds Control, buds with your phone"
-            : level.map { "Buds Control, battery \($0)%" } ?? "Buds Control"
+        image.accessibilityDescription = level.map { "Buds Control, battery \($0)%" } ?? "Buds Control"
         return image
     }
 }

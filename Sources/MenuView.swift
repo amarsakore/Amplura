@@ -2,19 +2,15 @@ import SwiftUI
 
 struct MenuView: View {
     @ObservedObject var buds: BudsController
-    @Environment(\.openWindow) private var openWindow
-    @ObservedObject var estimator: BatteryEstimator
     @ObservedObject var updates: UpdateChecker
+    @Environment(\.openWindow) private var openWindow
     @AppStorage("moreExpanded") private var moreExpanded = false
-    @AppStorage("showTips") private var showTips = true
-    @AppStorage("dismissedTips") private var dismissedTips = ""
 
     var body: some View {
         // Spacing 0: glass shapes only blend when they touch, so nothing nearby picks up the lens.
         GlassEffectContainer(spacing: 0) {
             VStack(spacing: 10) {
                 header
-                if showSwitcher { DeviceSwitcher(buds: buds).transition(.blurReplace) }
                 if buds.link == .connected {
                     // Only what this model has: no noise control at all on buds without ANC.
                     if buds.supports(.noiseControl) {
@@ -23,11 +19,10 @@ struct MenuView: View {
                             levels.transition(.blurReplace)
                         }
                     }
-                    tip
                     // Own stack with no spacing: the gap above the panel is part of the panel, so a
                     // folded panel leaves no extra space under the battery row.
                     VStack(spacing: 0) {
-                        BatteryCards(buds: buds)
+                        batteries
                         Collapsible(expanded: moreExpanded && buds.hasMoreControls) {
                             MoreControls(buds: buds).padding(.top, 10)
                         }
@@ -38,39 +33,11 @@ struct MenuView: View {
             }
         }
         .padding(12)
-        .frame(width: 280)
+        .frame(width: 256)
         .animation(.spring(response: 0.42, dampingFraction: 0.74), value: buds.mode)
         .animation(.snappy(duration: 0.22), value: buds.link)
         .animation(.snappy(duration: 0.22), value: buds.released)
-        .animation(.snappy(duration: 0.22), value: buds.takingBack)
-        .animation(.snappy(duration: 0.22), value: currentTip?.id)
         .animation(.spring(response: 0.38, dampingFraction: 0.82), value: moreExpanded)
-    }
-
-    private var showSwitcher: Bool {
-        buds.released || (buds.link == .connected && buds.hosts.contains { !$0.isThisMac && $0.connected })
-    }
-
-    // MARK: Tips
-
-    private var currentTip: Tip? {
-        guard showTips, buds.link == .connected else { return nil }
-        return Tips.pick(Tips.Inputs(
-            left: buds.left, right: buds.right, wear: buds.wear, remaining: estimator.remaining,
-            dismissed: Set(dismissedTips.split(separator: ",").map(String.init))))
-    }
-
-    @ViewBuilder private var tip: some View {
-        if let tip = currentTip {
-            TipCard(tip: tip) { dismiss(tip) }
-                .transition(.blurReplace)
-        }
-    }
-
-    private func dismiss(_ tip: Tip) {
-        var ids = Set(dismissedTips.split(separator: ",").map(String.init))
-        ids.insert(tip.id)
-        dismissedTips = ids.sorted().joined(separator: ",")
     }
 
     /// The down arrow that reveals equalizer, low latency, find my earbuds and gestures.
@@ -131,6 +98,7 @@ struct MenuView: View {
                     .disabled(updates.checking)
             }
             Button("Version \(UpdateChecker.currentVersion)") {}.disabled(true)
+            Divider()
             Button("Quit Buds Control") { NSApp.terminate(nil) }.keyboardShortcut("q")
         } label: {
             Image(systemName: "ellipsis")
@@ -151,15 +119,10 @@ struct MenuView: View {
             // "Noise Cancellation" doesn't fit there.
             var status = buds.mode?.shortTitle ?? "Connected"
             if buds.mode == .anc, let level = buds.level { status += " · \(level.title)" }
-            // Battery is in the cards below; the header carries the time left instead, once it's known.
-            if let left = estimator.remaining {
-                return status + " · " + BatteryDrain.format(left).replacingOccurrences(of: "About ", with: "~")
-                    .replacingOccurrences(of: " left", with: "")
-            }
-            return status
+            return buds.budsBattery.map { "\($0)% · \(status)" } ?? status
         case .connecting: return "Connecting…"
-        case .searching where buds.takingBack: return "Connecting to this Mac…"
-        case .searching: return buds.released ? "With \(buds.otherHostName ?? "your phone")" : "Not connected"
+        case .searching where buds.takingBack: return "Connecting…"
+        case .searching: return buds.released ? "With \(phoneName)" : "Not connected"
         }
     }
 
@@ -197,32 +160,45 @@ struct MenuView: View {
         }, fitToLabels: true)
     }
 
-    // MARK: Disconnected
+    // MARK: Battery — one compact line
 
-    @ViewBuilder private var disconnected: some View {
-        // Released: the switcher above already says where the buds are and how to bring them back.
-        if !buds.released { disconnectedRow }
+    private var batteries: some View {
+        HStack(spacing: 0) {
+            BatteryLabel(symbol: "airpod.left", battery: buds.left)
+            Spacer(minLength: 0)
+            BatteryLabel(symbol: "airpod.right", battery: buds.right)
+            Spacer(minLength: 0)
+            BatteryLabel(symbol: "airpods.chargingcase", battery: buds.caseBattery)
+        }
+        .padding(.horizontal, 6)
     }
 
-    private var connecting: Bool { buds.link == .connecting || buds.takingBack }
+    // MARK: Disconnected
 
-    private var disconnectedRow: some View {
+    /// Same row as before; after Release to phone it says where the buds are and offers to bring them back.
+    private var disconnected: some View {
         HStack(spacing: 8) {
             if connecting { ProgressView().controlSize(.small) }
-            Text(connecting ? "Connecting…" : "Buds not connected to this Mac")
+            Text(connecting ? "Connecting…" : buds.released ? "Buds are with \(phoneName)" : "Buds not connected to this Mac")
                 .font(.caption)
                 .foregroundStyle(.secondary)
             Spacer(minLength: 0)
             if !connecting {
-                Button("Retry") { buds.reconnect() }
-                    .buttonStyle(.glass)
-                    .controlSize(.small)
+                Button(buds.released ? "Use on this Mac" : "Retry") {
+                    buds.released ? buds.useOnThisMac() : buds.reconnect()
+                }
+                .buttonStyle(.glass)
+                .controlSize(.small)
             }
         }
         .padding(.horizontal, 10)
         .padding(.vertical, 8)
         .roundedRectGlass(cornerRadius: 14)
     }
+
+    private var connecting: Bool { buds.link == .connecting || buds.takingBack }
+
+    private var phoneName: String { buds.otherHostName ?? "your phone" }
 
     private func openSettings() {
         openWindow(id: "settings")
@@ -241,6 +217,23 @@ struct MenuView: View {
         DispatchQueue.main.async(execute: focus)
         DispatchQueue.main.asyncAfter(deadline: .now() + 0.1, execute: focus)
         DispatchQueue.main.asyncAfter(deadline: .now() + 0.25, execute: focus)
+    }
+}
+
+private struct BatteryLabel: View {
+    let symbol: String
+    let battery: BudsController.Battery?
+
+    var body: some View {
+        HStack(spacing: 3) {
+            Image(systemName: symbol).font(.system(size: 10)).foregroundStyle(.secondary)
+            if battery?.charging == true {
+                Image(systemName: "bolt.fill").font(.system(size: 8)).foregroundStyle(.green)
+            }
+            Text(battery.map { "\($0.level)%" } ?? "—")
+                .font(.caption.monospacedDigit())
+                .foregroundStyle(battery.map { $0.level <= 20 && !$0.charging } == true ? .red : .primary)
+        }
     }
 }
 
