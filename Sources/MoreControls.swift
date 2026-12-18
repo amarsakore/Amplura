@@ -29,7 +29,7 @@ struct MoreControls: View {
                 eqEditor.transition(.opacity)
             } else {
                 Card(title: "Equalizer", symbol: "slider.vertical.3",
-                     action: buds.supports(.customEQ) ? ("Edit", startEditing) : nil) {
+                     action: buds.supports(.customEQ) ? ("pencil", "Edit presets", startEditing) : nil) {
                     presetRow(buds.eqChoices) { buds.selectEQ($0) }
                 }
                 .transition(.opacity)
@@ -58,7 +58,7 @@ struct MoreControls: View {
     /// Your own presets: pick one, rename it, add or delete one, and shape its bands.
     private var eqEditor: some View {
         let saved = buds.eqChoices.filter { if case .saved = $0.id { true } else { false } }
-        return Card(title: "Edit equalizer", symbol: "slider.vertical.3", action: ("Done", finishEditing)) {
+        return Card(title: "Equalizer", symbol: "slider.vertical.3", action: ("checkmark", "Done", finishEditing)) {
             if saved.count > 1 {
                 presetRow(saved) { choice in
                     commitName()
@@ -66,26 +66,22 @@ struct MoreControls: View {
                 }
             }
             HStack(spacing: 6) {
+                // A pill like the selectors, the same height as the round buttons beside it.
                 TextField("Preset name", text: $eqEdit.name)
-                    .textFieldStyle(.roundedBorder)
+                    .textFieldStyle(.plain)
+                    .font(.caption)
+                    .padding(.horizontal, 10)
+                    .frame(height: 24)
+                    .background(Capsule().fill(Color.primary.opacity(0.07)))
+                    .overlay(Capsule().strokeBorder(Color.primary.opacity(0.08), lineWidth: 0.5))
                     .onSubmit(commitName)
-                Button {
+                CardIconButton(symbol: "plus", help: "New preset from these bands") {
                     commitName()
                     buds.addSavedEQ()
-                } label: {
-                    Image(systemName: "plus")
                 }
-                .help("New preset from these bands")
-                Button {
-                    buds.deleteActiveEQ()
-                } label: {
-                    Image(systemName: "trash")
-                }
-                .help("Delete this preset")
-                .disabled(saved.count < 2)
+                CardIconButton(symbol: "trash", help: "Delete this preset") { buds.deleteActiveEQ() }
+                    .disabled(saved.count < 2)
             }
-            .buttonStyle(.glass)
-            .controlSize(.small)
             if let custom = buds.activeCustomEQ {
                 EQBands(eq: custom) { buds.setCustomEQ(gains: $0) }
             }
@@ -209,8 +205,8 @@ struct MoreControls: View {
 private struct Card<Content: View>: View {
     var title: String? = nil
     var symbol: String? = nil
-    /// A small text button at the top right, such as Edit.
-    var action: (title: String, run: () -> Void)? = nil
+    /// A small round icon button at the top right, such as Edit (pencil).
+    var action: (symbol: String, help: String, run: () -> Void)? = nil
     @ViewBuilder let content: () -> Content
 
     var body: some View {
@@ -227,11 +223,8 @@ private struct Card<Content: View>: View {
                     Text(title).font(.caption.weight(.semibold))
                     if let action {
                         Spacer(minLength: 4)
-                        Button(action.title, action: action.run)
-                            .buttonStyle(.plain)
-                            .font(.caption.weight(.semibold))
-                            .foregroundStyle(Color.accentColor)
-                            .contentShape(Rectangle())
+                        CardIconButton(symbol: action.symbol, help: action.help,
+                                       tint: action.symbol == "checkmark" ? .accentColor : nil, action: action.run)
                     }
                 }
             }

@@ -256,39 +256,3 @@ private struct Collapsible<Content: View>: View {
 private final class MeasuredHeight: ObservableObject {
     @Published var height: CGFloat = 0
 }
-
-// MARK: - Round header buttons
-
-/// The chevron's style: the hover glow, a little brighter while the button is held down.
-private struct GlowButtonStyle: ButtonStyle {
-    func makeBody(configuration: Configuration) -> some View {
-        configuration.label.hoverGlow(pressed: configuration.isPressed)
-    }
-}
-
-private extension View {
-    /// Lights a round header button under the pointer, like the mode buttons do, since the
-    /// glass circle alone doesn't react to hover.
-    func hoverGlow(pressed: Bool = false) -> some View { modifier(HoverGlow(pressed: pressed)) }
-}
-
-private struct HoverGlow: ViewModifier {
-    let pressed: Bool
-    @StateObject private var hover = Hovering()
-
-    func body(content: Content) -> some View {
-        content
-            .overlay {
-                Circle()
-                    .fill(Color.primary.opacity(pressed ? 0.18 : hover.inside ? 0.1 : 0))
-                    .allowsHitTesting(false)
-            }
-            .onHover { hover.inside = $0 }
-            .animation(.easeOut(duration: 0.15), value: hover.inside)
-            .animation(.easeOut(duration: 0.08), value: pressed)
-    }
-}
-
-private final class Hovering: ObservableObject {
-    @Published var inside = false
-}

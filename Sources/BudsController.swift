@@ -47,6 +47,16 @@ final class BudsController: NSObject, ObservableObject, IOBluetoothRFCOMMChannel
     @Published private(set) var caseBattery: Battery?
     /// Low-latency ("game") mode.
     @Published private(set) var gameMode: Bool?
+    /// Golden Sound applies the hearing profile stored on the buds. Nil if the buds don't have it.
+    @Published private(set) var goldenSound: Bool?
+    /// The stored hearing profile's name; HeyMelody names it after the test's date and time.
+    @Published private(set) var hearingProfile: String?
+    /// The push types the buds offer; 04 means they can run a fit check.
+    @Published private(set) var offeredEvents: Set<UInt8> = []
+    @Published private(set) var fitTestRunning = false
+    @Published private(set) var fitResult: [EarSide: FitResult] = [:]
+    @Published private(set) var fitTestError: String?
+    private var fitTimer: Timer?
     @Published private(set) var eqID: UInt8?
     @Published private(set) var customEQs: [CustomEQ] = []
     /// The app's own custom EQs for these buds; the one playing sits in the buds' custom slot.
@@ -340,6 +350,70 @@ final class BudsController: NSObject, ObservableObject, IOBluetoothRFCOMMChannel
         remember { $0.lowLatency = on }
         send(Command.setSwitch, [Feature.lowLatency, on ? 1 : 0])
         expectReply()
+    }
+
+    func setGoldenSound(_ on: Bool) {
+        guard goldenSound != nil else { return }
+        goldenSound = on
+        send(Command.setSwitch, [Feature.goldenSound, on ? 1 : 0])
+        expectReply()
+        // No push confirms this switch, so read it back once the buds have applied it.
+        DispatchQueue.main.asyncAfter(deadline: .now() + 1) { [weak self] in
+            guard let self, self.link == .connected else { return }
+            self.send(Command.switchQuery, [0x01, Feature.goldenSound])
+        }
+    }
+
+    // MARK: - Fit check
+
+    var supportsFitTest: Bool { offeredEvents.contains(0x04) }
+
+    /// Plays a sound in both ears and measures the seal. The buds push the result about 9 s later.
+    func startFitTest() {
+        guard link == .connected, supportsFitTest, !fitTestRunning else { return }
+        fitResult = [:]
+        fitTestError = nil
+        fitTestRunning = true
+        send(Command.fitTest, [0x01])
+        expectReply()
+        fitTimer?.invalidate()
+        fitTimer = Self.timer(15, repeats: false) { [weak self] in
+            self?.finishFitTest(error: "The buds didn't send a result. Try again.")
+        }
+    }
+
+    func stopFitTest() {
+        if fitTestRunning { finishFitTest(error: nil) }
+    }
+
+    private func finishFitTest(error: String?) {
+        fitTimer?.invalidate()
+        fitTimer = nil
+        if fitTestRunning, link == .connected { send(Command.fitTest, [0x00]) }
+        fitTestRunning = false
+        if let error { fitTestError = error }
+    }
+
+    /// Push: 04 (<side> <result>)*
+    private func parseFit(_ p: [UInt8]) {
+        var result: [EarSide: FitResult] = [:]
+        var i = 1
+        while i + 1 < p.count {
+            if let side = EarSide(rawValue: p[i]) { result[side] = FitResult(code: p[i + 1]) }
+            i += 2
+        }
+        fitResult = result
+        finishFitTest(error: nil)
+    }
+
+    /// Payload: 00 03 0C (<side> <freq> <value>)×12 <id, 4 bytes> <name>
+    private func parseHearingProfile(_ p: [UInt8]) {
+        guard p.count >= 3, p[0] == 0 else { hearingProfile = nil; return }
+        let end = 3 + Int(p[2]) * 3
+        guard p[2] > 0, p.count >= end + 4 else { hearingProfile = nil; return }
+        let name = String(decoding: p[(end + 4)...], as: UTF8.self)
+            .trimmingCharacters(in: .whitespacesAndNewlines.union(.controlCharacters))
+        hearingProfile = name.isEmpty ? "a saved test" : name
     }
 
     /// Waits for the buds to confirm `id`: a 0x0504 push or a matching read-back clears it;
@@ -1095,12 +1169,16 @@ final class BudsController: NSObject, ObservableObject, IOBluetoothRFCOMMChannel
         DispatchQueue.main.asyncAfter(deadline: .now() + 1.5) { [weak self] in self?.applyQueuedMode() }
         // Ask for pushes: battery, wear status, noise mode and the multipoint host list. The first
         // byte is the number of subscription ids, not a byte count.
-        send(Command.subscribe, [0x04, 0x01, 0x02, 0x03, 0x06])
+        // 04 is the fit check's result.
+        send(Command.subscribe, [0x05, 0x01, 0x02, 0x03, 0x04, 0x06])
+        send(Command.eventsOffered)
         send(Command.wearStatus)
         send(Command.multipointQuery)
         send(Command.eqQuery)
         send(Command.eqListQuery, [0x01, 0x05])
         send(Command.switchQuery, [0x01, Feature.lowLatency])
+        // Buds without Golden Sound leave this id out of the reply.
+        send(Command.switchQuery, [0x01, Feature.goldenSound])
         send(Command.gestureQuery)
         refresh()
     }
@@ -1200,9 +1278,20 @@ final class BudsController: NSObject, ObservableObject, IOBluetoothRFCOMMChannel
             if p.first != 0 {
                 log?(.info, "switch rejected: \(hex(p))")
                 send(Command.switchQuery, [0x01, Feature.lowLatency])
+                if goldenSound != nil { send(Command.switchQuery, [0x01, Feature.goldenSound]) }
             }
         case Command.switchQuery | 0x8000:
             parseSwitches(p)
+        case Command.eventsOffered | 0x8000:
+            if p.count >= 2, p[0] == 0 { offeredEvents = Set(p.dropFirst(2).prefix(Int(p[1]))) }
+        case Command.hearingProfile | 0x8000:
+            parseHearingProfile(p)
+        case Command.fitTest | 0x8000:
+            // 0 started (or stopped); 14 means a bud isn't in an ear.
+            if let status = p.first, status != 0, fitTestRunning {
+                finishFitTest(error: status == 14 ? "Put both buds in your ears first."
+                                                  : "The buds couldn't start the check (\(status)).")
+            }
         case Command.eqQuery | 0x8000:
             if p.count >= 2, p[0] == 0 {
                 let reported = p[1]
@@ -1282,6 +1371,7 @@ final class BudsController: NSObject, ObservableObject, IOBluetoothRFCOMMChannel
         case 0x01: parseBattery(p)
         case 0x02: parseWear(p)
         case 0x03: parseNoise(p, prefix: 0x03)
+        case 0x04: parseFit(p)
         case 0x05 where p.count >= 2: gameMode = p[1] != 0
         case 0x06: parseHosts(p)
         default: refresh()
@@ -1324,6 +1414,14 @@ final class BudsController: NSObject, ObservableObject, IOBluetoothRFCOMMChannel
         noiseBit = nil
         left = nil; right = nil; caseBattery = nil
         gameMode = nil
+        goldenSound = nil
+        hearingProfile = nil
+        offeredEvents = []
+        fitTimer?.invalidate()
+        fitTimer = nil
+        fitTestRunning = false
+        fitResult = [:]
+        fitTestError = nil
         eqID = nil
         pendingEQID = nil
         eqGeneration &+= 1
@@ -1401,6 +1499,10 @@ final class BudsController: NSObject, ObservableObject, IOBluetoothRFCOMMChannel
         var i = 2
         for _ in 0..<Int(p[1]) where i + 1 < p.count {
             if p[i] == Feature.lowLatency { gameMode = p[i + 1] == 1 }
+            if p[i] == Feature.goldenSound {
+                if goldenSound == nil { send(Command.hearingProfile) }
+                goldenSound = p[i + 1] == 1
+            }
             i += 2
         }
         restoreSettings()

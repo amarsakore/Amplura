@@ -24,12 +24,13 @@ struct GlassEffectContainer<Content: View>: View {
 }
 
 /// Fallback button styles for .glass and .glassProminent on macOS versions earlier than macOS 26.
+/// Every text button is a pill (capsule), the same shape as the mode and preset selectors.
 struct AdaptiveGlassButtonStyle: PrimitiveButtonStyle {
     func makeBody(configuration: Configuration) -> some View {
         if #available(macOS 26.0, *) {
-            Button(configuration).buttonStyle(SwiftUI.GlassButtonStyle())
+            Button(configuration).buttonStyle(SwiftUI.GlassButtonStyle()).buttonBorderShape(.capsule)
         } else {
-            Button(configuration).buttonStyle(.bordered)
+            Button(configuration).buttonStyle(.bordered).buttonBorderShape(.capsule)
         }
     }
 }
@@ -37,9 +38,9 @@ struct AdaptiveGlassButtonStyle: PrimitiveButtonStyle {
 struct AdaptiveGlassProminentButtonStyle: PrimitiveButtonStyle {
     func makeBody(configuration: Configuration) -> some View {
         if #available(macOS 26.0, *) {
-            Button(configuration).buttonStyle(SwiftUI.GlassProminentButtonStyle())
+            Button(configuration).buttonStyle(SwiftUI.GlassProminentButtonStyle()).buttonBorderShape(.capsule)
         } else {
-            Button(configuration).buttonStyle(.borderedProminent)
+            Button(configuration).buttonStyle(.borderedProminent).buttonBorderShape(.capsule)
         }
     }
 }
@@ -105,3 +106,65 @@ extension View {
     }
 }
 
+// MARK: - Round icon buttons
+
+/// Round icon buttons (the chevron, Edit): the hover glow, a little brighter while held down.
+struct GlowButtonStyle: ButtonStyle {
+    func makeBody(configuration: Configuration) -> some View {
+        configuration.label.hoverGlow(pressed: configuration.isPressed)
+    }
+}
+
+extension View {
+    /// Lights a round icon button under the pointer, like the mode buttons do, since the
+    /// glass circle alone doesn't react to hover.
+    func hoverGlow(pressed: Bool = false) -> some View { modifier(HoverGlow(pressed: pressed)) }
+}
+
+private struct HoverGlow: ViewModifier {
+    let pressed: Bool
+    @StateObject private var hover = Hovering()
+
+    func body(content: Content) -> some View {
+        content
+            .overlay {
+                Circle()
+                    .fill(Color.primary.opacity(pressed ? 0.18 : hover.inside ? 0.1 : 0))
+                    .allowsHitTesting(false)
+            }
+            .onHover { hover.inside = $0 }
+            .animation(.easeOut(duration: 0.15), value: hover.inside)
+            .animation(.easeOut(duration: 0.08), value: pressed)
+    }
+}
+
+private final class Hovering: ObservableObject {
+    @Published var inside = false
+}
+
+/// A small round icon button inside a card (Edit, Done, add, delete): a flat fill like the
+/// selectors' track rather than a glass lens, which looks heavy on a card. It brightens under the
+/// pointer like the header buttons.
+struct CardIconButton: View {
+    let symbol: String
+    let help: String
+    var tint: Color? = nil
+    let action: () -> Void
+    @Environment(\.isEnabled) private var isEnabled
+
+    var body: some View {
+        Button(action: action) {
+            Image(systemName: symbol)
+                .font(.system(size: 11, weight: .semibold))
+                .foregroundStyle(tint.map { AnyShapeStyle($0) } ?? AnyShapeStyle(.secondary))
+                .frame(width: 24, height: 24)
+                .background(Circle().fill(Color.primary.opacity(0.07)))
+                .overlay(Circle().strokeBorder(Color.primary.opacity(0.08), lineWidth: 0.5))
+                .contentShape(Circle())
+        }
+        .buttonStyle(GlowButtonStyle())
+        .opacity(isEnabled ? 1 : 0.4)
+        .help(help)
+        .accessibilityLabel(help)
+    }
+}
