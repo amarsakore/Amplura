@@ -156,7 +156,8 @@ if args.contains("--sdp") {
         print("device:  \(buds.deviceName) [\(buds.productID ?? "?")] \(buds.link)")
         print("mode:    \(buds.mode?.rawValue ?? "unknown")\(buds.level.map { " (\($0.rawValue))" } ?? "")"
               + (buds.noiseBit.map { " [bit \($0)]" } ?? ""))
-        print("battery: L \(buds.left?.level ?? -1)%  R \(buds.right?.level ?? -1)%  case \(buds.caseBattery?.level ?? -1)%")
+        print("battery: L \(buds.left?.level ?? -1)%  R \(buds.right?.level ?? -1)%  case \(buds.caseBattery?.level ?? -1)%"
+              + (buds.caseBattery == nil ? buds.lastCase.map { " (last \($0.level)% at \($0.date))" } ?? "" : ""))
         print("eq:      \(buds.eqID.map(String.init) ?? "?") \(buds.currentEQ?.name ?? "")"
               + (buds.activeCustomEQ.map { " " + $0.bands.map { "\($0.hz)Hz:\($0.gain)" }.joined(separator: " ") } ?? ""))
         print("lowlat:  \(buds.gameMode.map { $0 ? "on" : "off" } ?? "?")")

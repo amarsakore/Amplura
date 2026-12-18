@@ -165,7 +165,15 @@ struct MenuView: View {
             Spacer(minLength: 0)
             BatteryLabel(symbol: "airpod.right", battery: buds.right)
             Spacer(minLength: 0)
-            BatteryLabel(symbol: "airpods.chargingcase", battery: buds.caseBattery)
+            // The case reports only while its lid is open; otherwise show its last level, dimmed.
+            if let live = buds.caseBattery {
+                BatteryLabel(symbol: "airpods.chargingcase", battery: live)
+            } else {
+                BatteryLabel(symbol: "airpods.chargingcase",
+                             battery: buds.lastCase.map { .init(level: $0.level, charging: false) },
+                             lastSeen: buds.lastCase?.date,
+                             missingHelp: "Open the case to see its battery")
+            }
         }
         .padding(.horizontal, 6)
     }
@@ -220,6 +228,10 @@ struct MenuView: View {
 private struct BatteryLabel: View {
     let symbol: String
     let battery: BudsController.Battery?
+    /// Set when `battery` is a remembered reading rather than a live one.
+    var lastSeen: Date? = nil
+    /// Tooltip when there's no level at all.
+    var missingHelp: String? = nil
 
     var body: some View {
         HStack(spacing: 3) {
@@ -229,8 +241,27 @@ private struct BatteryLabel: View {
             }
             Text(battery.map { "\($0.level)%" } ?? "—")
                 .font(.caption.monospacedDigit())
-                .foregroundStyle(battery.map { $0.level <= 20 && !$0.charging } == true ? .red : .primary)
+                .foregroundStyle(color)
         }
+        .help(help)
+    }
+
+    private var color: Color {
+        if lastSeen != nil { return .secondary }
+        return battery.map { $0.level <= 20 && !$0.charging } == true ? .red : .primary
+    }
+
+    private var help: String {
+        if let lastSeen { return Self.lastSeenHelp(lastSeen) }
+        return battery == nil ? missingHelp ?? "" : ""
+    }
+
+    /// A clock time, not "5 minutes ago": the popover isn't redrawn while nothing changes, so a
+    /// relative time would go stale while it's shown.
+    static func lastSeenHelp(_ date: Date, now: Date = Date()) -> String {
+        let sameDay = Calendar.current.isDate(date, inSameDayAs: now)
+        let when = date.formatted(date: sameDay ? .omitted : .abbreviated, time: .shortened)
+        return "Last reported: \(when). Open the case to update it."
     }
 }
 
