@@ -7,6 +7,8 @@ final class HUD {
 
     private var panel: NSPanel?
     private var hideWork: DispatchWorkItem?
+    /// Bumped on every show, so a fade-out that started before it doesn't hide the new HUD.
+    private var generation = 0
 
     func show(mode: NoiseMode, level: ANCLevel?, deviceName: String) {
         let panel = self.panel ?? makePanel()
@@ -22,6 +24,8 @@ final class HUD {
         }
 
         hideWork?.cancel()
+        generation &+= 1
+        let shown = generation
         if !panel.isVisible {
             panel.alphaValue = 0
             panel.orderFrontRegardless()
@@ -31,12 +35,12 @@ final class HUD {
             panel.animator().alphaValue = 1
         }
 
-        let work = DispatchWorkItem { [weak panel] in
+        let work = DispatchWorkItem { [weak self, weak panel] in
             guard let panel else { return }
             NSAnimationContext.runAnimationGroup({ ctx in
                 ctx.duration = 0.3
                 panel.animator().alphaValue = 0
-            }, completionHandler: { panel.orderOut(nil) })
+            }, completionHandler: { if self?.generation == shown { panel.orderOut(nil) } })
         }
         hideWork = work
         DispatchQueue.main.asyncAfter(deadline: .now() + 1.4, execute: work)

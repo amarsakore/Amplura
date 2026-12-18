@@ -404,10 +404,10 @@ private struct DeveloperSettings: View {
             }
 
             Section {
-                ForEach(buds.layout.keys.sorted(), id: \.self) { bit in
+                ForEach(buds.layout.sorted { $0.key < $1.key }, id: \.key) { bit, type in
                     HStack {
                         Text("bit \(bit)").monospacedDigit().foregroundStyle(.secondary).frame(width: 50, alignment: .leading)
-                        Text(ModeType.name(buds.layout[bit]!))
+                        Text(ModeType.name(type))
                         Spacer()
                         if buds.noiseBit == bit {
                             Image(systemName: "checkmark").foregroundStyle(Color.accentColor)

@@ -7,6 +7,8 @@ import SwiftUI
 final class ReleaseWarning {
     private var panel: NSPanel?
     private var subscription: AnyCancellable?
+    /// Bumped on every show, so a fade-out that started before it doesn't hide the new warning.
+    private var generation = 0
 
     func observe(_ buds: BudsController) {
         subscription = buds.$pendingRelease
@@ -31,6 +33,7 @@ final class ReleaseWarning {
             panel.setFrame(NSRect(x: frame.midX - size.width / 2, y: frame.minY + 120,
                                   width: size.width, height: size.height), display: true)
         }
+        generation &+= 1
         panel.alphaValue = 0
         panel.orderFrontRegardless()
         NSAnimationContext.runAnimationGroup { $0.duration = 0.15; panel.animator().alphaValue = 1 }
@@ -38,8 +41,11 @@ final class ReleaseWarning {
 
     private func hide() {
         guard let panel, panel.isVisible else { return }
+        let shown = generation
         NSAnimationContext.runAnimationGroup({ $0.duration = 0.25; panel.animator().alphaValue = 0 },
-                                             completionHandler: { panel.orderOut(nil) })
+                                             completionHandler: { [weak self] in
+                                                 if self?.generation == shown { panel.orderOut(nil) }
+                                             })
     }
 
     private func makePanel() -> NSPanel {

@@ -112,7 +112,6 @@ final class BudsController: NSObject, ObservableObject, IOBluetoothRFCOMMChannel
         }
     }
 
-
     /// Built-in presets for this model, then the saved EQs (or, until those are known, the custom
     /// EQs as the buds report them).
     var eqChoices: [EQPreset] {
@@ -213,7 +212,6 @@ final class BudsController: NSObject, ObservableObject, IOBluetoothRFCOMMChannel
     /// RFCOMM channel IDs that carry the control protocol on the current buds.
     private var controlChannelIDs: Set<BluetoothRFCOMMChannelID> = []
 
-    /// Whether to reconnect the buds to this Mac when they're around but connected elsewhere only.
     /// Whether to put back the noise mode and low latency last picked in the app when the buds connect.
     var rememberSettings: () -> Bool = { UserDefaults.standard.bool(forKey: "rememberSettings") }
     /// Set when the link comes up; cleared once the buds' first reading has been checked against
@@ -621,8 +619,7 @@ final class BudsController: NSObject, ObservableObject, IOBluetoothRFCOMMChannel
 
     // MARK: - Stopping gestures
 
-    /// Every music-context gesture the buds report, single tap included (the pickers don't show
-    /// it), as side → gesture code → action code.
+    /// Every music-context gesture the buds report, as side → gesture code → action code.
     private var musicGestures: [EarSide: [UInt8: UInt8]] = [:]
     private var gestureWriteAt = Date.distantPast
     /// Single tap, double tap, triple tap and touch & hold. Slide (05) has its own picker and is
@@ -724,7 +721,6 @@ final class BudsController: NSObject, ObservableObject, IOBluetoothRFCOMMChannel
         wantDefaultOutput = true
         beginTakeBack()
         reconnect()
-        pageBuds()
     }
 
     // MARK: Take-back retries
@@ -971,9 +967,9 @@ final class BudsController: NSObject, ObservableObject, IOBluetoothRFCOMMChannel
         }
         guard !released else { link = .searching; return }
         guard let buds = findBuds() else {
+            // Nothing to retry: the connect notification and the health check pick them up.
             link = .searching
             if let name = pairedBuds()?.name, name != deviceName { deviceName = name }
-            scheduleRetry()
             return
         }
         guard Date() >= nextOpen else {
@@ -1334,14 +1330,14 @@ final class BudsController: NSObject, ObservableObject, IOBluetoothRFCOMMChannel
                 let reported = p[1]
                 if let pending = pendingEQID {
                     if reported == pending {
-                        // Hardware confirmed our requested preset
+                        // The buds confirmed the preset we asked for.
                         pendingEQID = nil
                         eqWatchdog?.cancel()
                         eqID = reported
                     }
-                    // Otherwise: stale response during DSP transition, ignore it
+                    // Anything else is a reply from before the switch finished, so it's ignored.
                 } else {
-                    // No transition pending: accept truth
+                    // Nothing pending, so this is what the buds are playing.
                     eqID = reported
                 }
             }
@@ -1386,14 +1382,14 @@ final class BudsController: NSObject, ObservableObject, IOBluetoothRFCOMMChannel
             if let id = p.first {
                 log?(.info, "EQ push: preset \(id)")
                 if let pending = pendingEQID {
-                    // Drop late push events from previous selections
+                    // A late push for an earlier pick is ignored.
                     if id == pending {
                         eqWatchdog?.cancel()
                         pendingEQID = nil
                         eqID = id
                     }
                 } else {
-                    // External change (stem gesture or phone app)
+                    // Changed elsewhere: a gesture or the phone app.
                     eqID = id
                 }
             }
@@ -1657,7 +1653,7 @@ final class BudsController: NSObject, ObservableObject, IOBluetoothRFCOMMChannel
             result[Int(p[i])] = Wear(rawValue: Int(p[i + 1]))
             i += 2
         }
-        wear = result
+        if result != wear { wear = result }
     }
 
     private func parseNoise(_ p: [UInt8], prefix: UInt8) {
