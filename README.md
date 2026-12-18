@@ -13,7 +13,7 @@ on OnePlus, Oppo, Realme buds without the phone app.</p>
   has (Smart, Max, Moderate, Mild, Adaptive), in a compact popover (Liquid Glass on macOS 26, plain
   materials on 14–15).
 - **Battery at a glance:** the menu bar icon is ringed by the earbuds' battery level; the popover shows
-  left, right and, while the buds are in it, the case. Optionally, the menu bar also shows the percentage, and a notification warns when
+  left, right and the case (its last level, dimmed, once the lid closes). Optionally, the menu bar also shows the percentage, and a notification warns when
   a bud runs low.
 - **Switch between this Mac and your phone:** with multipoint, the buds stay connected to both, but the
   phone often can't take the audio while the Mac holds on to it. **Release to phone** under the ⌄ button (or a
@@ -31,18 +31,20 @@ on OnePlus, Oppo, Realme buds without the phone app.</p>
     buds have one custom slot, and picking a preset loads its name and bands into it.
   - **Low latency** mode for games and video
   - **Find my earbuds:** play a loud sound to locate them
-  - **Stop gestures:** switch every tap and hold off, and **Resume** puts back what each one did. Which
-    gesture does what (double tap, triple tap and touch & hold, per bud) is set in Settings → Setup.
+  - **Stop gestures:** switch every tap and hold off, and **Resume** puts back what each one did. The
+    slide and the call gestures stay on, so calls can still be answered from the buds.
   - **Release to phone:** hand the buds to your phone
 - **Setup** (in Settings), on buds that have them:
   - **Golden Sound:** turn on or off the hearing profile stored on the buds (made once with the hearing
     test in HeyMelody)
   - **Fit check:** plays a short sound and reports how well each ear tip seals (good, average or poor)
-  - **Gestures:** what double tap, triple tap and touch & hold do on each bud, and a switch to stop them
+  - **Gestures:** what single, double and triple tap, touch & hold and slide do on each bud, what double
+    tap and touch & hold do during a call, and a switch to stop the taps
 - **Global keyboard shortcuts:** cycle modes or jump straight to one from any app, with an on-screen HUD.
   No Accessibility permission needed.
-- **Automatic reconnect:** when the buds come out of the case and only rejoin your phone, Buds Control
-  brings them back to the Mac and reconnects within a few seconds.
+- **Connects on its own:** as soon as macOS connects the buds (out of the case, back in range), Buds
+  Control starts talking to them. It never asks the buds to connect by itself; if they've joined only your
+  phone, **Reconnect** in the ••• menu asks them to come to this Mac.
 - **Remember settings:** optionally puts back the noise mode and low latency you last picked whenever the
   buds connect, since the buds reset them on their own (for example after going back in the case).
 - **Developer options:** a live packet log, raw commands, every noise-mode bit the model supports,
@@ -133,7 +135,7 @@ such as the multipoint device list. Replies use the request command with the hig
 | `0x0112` | paired devices (multipoint) |
 | `0x0205 [count, ids…]` | subscribe to pushes (battery, wear, noise mode and paired devices) |
 | `0x0204` | push from the buds; first byte is the subscription type |
-| `0x0108` / `0x0401 [count (side 01 gesture action)…]` | read / set touch gestures (several in one message) |
+| `0x0108` / `0x0401 [count (side context gesture action)…]` | read / set touch gestures (several in one message); context `01` music, `06` during a call |
 | `0x010D [n ids…]` / `0x0403 [id on]` | read / set on-off features (`06` = low latency, `0B` = Golden Sound) |
 | `0x0200` | which push types the buds offer (`04` = fit check result) |
 | `0x0405 [01 \| 00]` | start / stop the fit check; result pushed as `04 (side result)…`: 1 good, 0 average, 6 poor |
@@ -169,6 +171,10 @@ Thank you to everyone who has improved Buds Control:
   ([#18](https://github.com/amarsakore/BudsControl/pull/18)), the menu bar battery percentage and low-battery
   notification ([#19](https://github.com/amarsakore/BudsControl/pull/19)), and the update checker
   ([#20](https://github.com/amarsakore/BudsControl/pull/20))
+- **Artsem Kniazeu** ([@artsemkniazeu](https://github.com/artsemkniazeu)): single tap, slide and call gestures
+  ([#27](https://github.com/amarsakore/BudsControl/pull/27)), the case's last battery level after the lid
+  closes ([#25](https://github.com/amarsakore/BudsControl/pull/25)), and selectors that take clicks across
+  each whole segment, with fewer redraws ([#24](https://github.com/amarsakore/BudsControl/pull/24))
 
 Pull requests are welcome, especially support for more OnePlus and OPPO models.
 

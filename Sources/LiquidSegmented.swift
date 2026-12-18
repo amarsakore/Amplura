@@ -93,8 +93,6 @@ struct LiquidSegmented<Item: Hashable & Identifiable, Content: View>: View {
     }
 }
 
-/// `settled` looks like `resting`, so the pill ends at rest whether the animator stops on the
-/// last phase or returns to the first.
 /// Lays children out in a row at their ideal widths plus an equal share of the spare width.
 /// If the labels don't fit, every segment shrinks by the same proportion instead.
 private struct EvenGapsLayout: Layout {
@@ -119,6 +117,8 @@ private struct EvenGapsLayout: Layout {
     }
 }
 
+/// `settled` looks like `resting`, so the pill ends at rest whether the animator stops on the
+/// last phase or returns to the first.
 private enum BubblePhase: CaseIterable {
     case resting, lifted, settled
 

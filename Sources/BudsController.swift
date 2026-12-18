@@ -13,6 +13,13 @@ final class BudsController: NSObject, ObservableObject, IOBluetoothRFCOMMChannel
         var charging: Bool
     }
 
+    /// The case's level as last reported, and when.
+    struct CaseReading: Codable, Equatable {
+        var level: Int
+        var charging: Bool
+        var date: Date
+    }
+
     /// A device the buds are paired with (multipoint), from command 0x0112 / push type 6.
     struct Host: Identifiable, Equatable {
         var id: String { address }
@@ -44,7 +51,11 @@ final class BudsController: NSObject, ObservableObject, IOBluetoothRFCOMMChannel
     @Published private(set) var noiseBit: Int?
     @Published private(set) var left: Battery?
     @Published private(set) var right: Battery?
+    /// The case's level right now. The buds only report it while the lid is open.
     @Published private(set) var caseBattery: Battery?
+    /// The last level the case reported, kept after the lid closes and across launches, for these buds.
+    @Published private(set) var lastCase: CaseReading? = BudsController.loadLastCase(
+        address: UserDefaults.standard.string(forKey: "lastBudsAddress"))
     /// Low-latency ("game") mode.
     @Published private(set) var gameMode: Bool?
     /// Golden Sound applies the hearing profile stored on the buds. Nil if the buds don't have it.
@@ -100,7 +111,6 @@ final class BudsController: NSObject, ObservableObject, IOBluetoothRFCOMMChannel
         case .findBuds: return model.features != nil || capabilities != nil
         }
     }
-
 
     /// Built-in presets for this model, then the saved EQs (or, until those are known, the custom
     /// EQs as the buds report them).
@@ -197,17 +207,11 @@ final class BudsController: NSObject, ObservableObject, IOBluetoothRFCOMMChannel
     private var openingChannelID: BluetoothRFCOMMChannelID?
     private var connectingWatchdog: DispatchWorkItem?
     private var lastPage = Date.distantPast
-    /// Pages in a row that found no buds (in the case, out of range). Each one doubles the wait
-    /// before the next: 15 s, 30 s, then every 60 s, so the radio isn't paging every 16 s all day.
-    /// Capped at a minute so buds that only rejoined the phone still come back here quickly.
-    private var failedPages = 0
     private var findTimer: Timer?
     private var channelOpenNotification: IOBluetoothUserNotification?
     /// RFCOMM channel IDs that carry the control protocol on the current buds.
     private var controlChannelIDs: Set<BluetoothRFCOMMChannelID> = []
 
-    /// Whether to reconnect the buds to this Mac when they're around but connected elsewhere only.
-    var autoConnect: () -> Bool = { UserDefaults.standard.object(forKey: "autoConnect") as? Bool ?? true }
     /// Whether to put back the noise mode and low latency last picked in the app when the buds connect.
     var rememberSettings: () -> Bool = { UserDefaults.standard.bool(forKey: "rememberSettings") }
     /// Set when the link comes up; cleared once the buds' first reading has been checked against
@@ -238,7 +242,6 @@ final class BudsController: NSObject, ObservableObject, IOBluetoothRFCOMMChannel
         NSWorkspace.shared.notificationCenter.addObserver(forName: NSWorkspace.didWakeNotification,
                                                           object: nil, queue: .main) { [weak self] _ in
             self?.log?(.info, "woke from sleep, checking the connection")
-            self?.failedPages = 0
             DispatchQueue.main.asyncAfter(deadline: .now() + 2) {
                 guard let self else { return }
                 if self.link == .connected { self.refresh() } else { self.restart() }
@@ -282,8 +285,10 @@ final class BudsController: NSObject, ObservableObject, IOBluetoothRFCOMMChannel
         // After Release to phone, an explicit reconnect means "bring them back".
         if released { useOnThisMac(); return }
         failedOpens = 0
-        failedPages = 0
         restart()
+        // Buds that are only with the phone are asked to come here; only on request, never on
+        // the app's own (it otherwise waits for macOS to connect them).
+        if link == .searching { pageBuds() }
     }
 
     /// One try straight away; if it fails, the wait from earlier failures carries on growing.
@@ -614,8 +619,7 @@ final class BudsController: NSObject, ObservableObject, IOBluetoothRFCOMMChannel
 
     // MARK: - Stopping gestures
 
-    /// Every music-context gesture the buds report, single tap included (the pickers don't show
-    /// it), as side → gesture code → action code.
+    /// Every music-context gesture the buds report, as side → gesture code → action code.
     private var musicGestures: [EarSide: [UInt8: UInt8]] = [:]
     private var gestureWriteAt = Date.distantPast
     /// Single tap, double tap, triple tap and touch & hold. Slide (05) has its own picker and is
@@ -717,7 +721,6 @@ final class BudsController: NSObject, ObservableObject, IOBluetoothRFCOMMChannel
         wantDefaultOutput = true
         beginTakeBack()
         reconnect()
-        pageBuds(force: true)
     }
 
     // MARK: Take-back retries
@@ -734,15 +737,14 @@ final class BudsController: NSObject, ObservableObject, IOBluetoothRFCOMMChannel
         lastPage = .distantPast
         pageInFlight = false
         takeBackTimer?.invalidate()
-        // A page can fail or time out (the phone is busy with the buds); keep asking every 4 s
-        // rather than waiting out the usual 15 s between attempts.
+        // A page can fail or time out (the phone is busy with the buds); keep asking every 4 s.
         takeBackTimer = Self.timer(4, repeats: true) { [weak self] in
             guard let self, self.takingBack else { return }
             if Date() >= self.takeBackUntil { self.endTakeBack(); return }
             guard self.link != .connected, self.link != .connecting, self.findBuds() == nil else { return }
             self.lastPage = .distantPast
             self.pageInFlight = false
-            self.pageBuds(force: true)
+            self.pageBuds()
         }
     }
 
@@ -917,14 +919,13 @@ final class BudsController: NSObject, ObservableObject, IOBluetoothRFCOMMChannel
         return paired.first { $0.addressString == last } ?? paired.first
     }
 
-    /// Out of the case, the buds often reconnect only to the phone. Ask them to
-    /// connect to this Mac too. At most one attempt every 15 s; each one gives up after ~5 s.
-    private func pageBuds(force: Bool = false) {
+    /// Asks the buds to connect to this Mac, for Reconnect and Use on this Mac when they're only
+    /// with the phone. Never on the app's own: otherwise it waits for macOS to connect them.
+    /// Each attempt gives up after ~5 s.
+    private func pageBuds() {
         // A request that never reported back (the buds vanished mid-page) doesn't block new ones.
         if pageInFlight, Date().timeIntervalSince(lastPage) > 30 { pageInFlight = false }
-        let interval = min(60, 15 * pow(2, Double(failedPages)))
-        guard !released, force || autoConnect(), !pageInFlight, force || Date().timeIntervalSince(lastPage) > interval else { return }
-        guard let target = pairedBuds() else { return }
+        guard !released, !pageInFlight, let target = pairedBuds() else { return }
         pageInFlight = true
         lastPage = Date()
         log?(.info, "asking \(target.name ?? "buds") to connect to this Mac")
@@ -939,12 +940,7 @@ final class BudsController: NSObject, ObservableObject, IOBluetoothRFCOMMChannel
             return
         }
         pageInFlight = false
-        if status == kIOReturnSuccess {
-            failedPages = 0
-        } else {
-            failedPages += 1
-            log?(.info, "buds not reachable (\(String(format: "0x%08x", status)))")
-        }
+        if status != kIOReturnSuccess { log?(.info, "buds not reachable (\(String(format: "0x%08x", status)))") }
         // On success the connect notification takes it from here.
     }
 
@@ -971,10 +967,9 @@ final class BudsController: NSObject, ObservableObject, IOBluetoothRFCOMMChannel
         }
         guard !released else { link = .searching; return }
         guard let buds = findBuds() else {
+            // Nothing to retry: the connect notification and the health check pick them up.
             link = .searching
             if let name = pairedBuds()?.name, name != deviceName { deviceName = name }
-            pageBuds()
-            scheduleRetry()
             return
         }
         guard Date() >= nextOpen else {
@@ -987,6 +982,8 @@ final class BudsController: NSObject, ObservableObject, IOBluetoothRFCOMMChannel
         deviceName = buds.name ?? deviceName
         address = buds.addressString?.uppercased().replacingOccurrences(of: "-", with: ":")
         UserDefaults.standard.set(buds.addressString, forKey: "lastBudsAddress")
+        let saved = Self.loadLastCase(address: buds.addressString)
+        if lastCase != saved { lastCase = saved }
         link = .connecting
 
         // Use the channel advertised by the "enco link" SDP record (15 on the Buds 4) or the
@@ -1141,7 +1138,6 @@ final class BudsController: NSObject, ObservableObject, IOBluetoothRFCOMMChannel
         log?(.info, "\(device.name ?? "buds") connected to Mac")
         retryCount = 0
         failedOpens = 0
-        failedPages = 0
         nextOpen = .distantPast
         // Give the buds a moment to finish setting up audio profiles before opening RFCOMM:
         // at 1.5 s the open hangs; by ~3 s it succeeds in under 0.2 s.
@@ -1300,7 +1296,7 @@ final class BudsController: NSObject, ObservableObject, IOBluetoothRFCOMMChannel
         case Command.hello | 0x8000:
             parseCapabilities(p)
         case Command.battery | 0x8000:
-            parseBattery(p)
+            parseBattery(p, complete: true)
         case Command.noiseQuery | 0x8000:
             outstandingNoiseQueries.remove(frame.seq)
             if staleNoiseQueries.remove(frame.seq) != nil { return }
@@ -1334,14 +1330,14 @@ final class BudsController: NSObject, ObservableObject, IOBluetoothRFCOMMChannel
                 let reported = p[1]
                 if let pending = pendingEQID {
                     if reported == pending {
-                        // Hardware confirmed our requested preset
+                        // The buds confirmed the preset we asked for.
                         pendingEQID = nil
                         eqWatchdog?.cancel()
                         eqID = reported
                     }
-                    // Otherwise: stale response during DSP transition, ignore it
+                    // Anything else is a reply from before the switch finished, so it's ignored.
                 } else {
-                    // No transition pending: accept truth
+                    // Nothing pending, so this is what the buds are playing.
                     eqID = reported
                 }
             }
@@ -1386,14 +1382,14 @@ final class BudsController: NSObject, ObservableObject, IOBluetoothRFCOMMChannel
             if let id = p.first {
                 log?(.info, "EQ push: preset \(id)")
                 if let pending = pendingEQID {
-                    // Drop late push events from previous selections
+                    // A late push for an earlier pick is ignored.
                     if id == pending {
                         eqWatchdog?.cancel()
                         pendingEQID = nil
                         eqID = id
                     }
                 } else {
-                    // External change (stem gesture or phone app)
+                    // Changed elsewhere: a gesture or the phone app.
                     eqID = id
                 }
             }
@@ -1405,7 +1401,7 @@ final class BudsController: NSObject, ObservableObject, IOBluetoothRFCOMMChannel
     /// 0x0204 pushes start with the subscription type; the rest is laid out like the matching reply.
     private func handlePush(_ p: [UInt8]) {
         switch p.first {
-        case 0x01: parseBattery(p)
+        case 0x01: parseBattery(p, complete: false)
         case 0x02: parseWear(p)
         case 0x03: parseNoise(p, prefix: 0x03)
         case 0x04: parseFit(p)
@@ -1416,20 +1412,51 @@ final class BudsController: NSObject, ObservableObject, IOBluetoothRFCOMMChannel
     }
 
     /// Payload: <status> <count> (<id> <level | 0x80 if charging>)*  — id 1 left, 2 right, 3 case.
-    private func parseBattery(_ p: [UInt8]) {
+    /// `complete`: a reply to the battery query, which lists every part the buds can see. A push may
+    /// carry only the part that changed, so a missing case there means nothing.
+    private func parseBattery(_ p: [UInt8], complete: Bool) {
         guard p.count >= 2 else { return }
         let count = Int(p[1])
+        var sawCase = false
         var i = 2
         for _ in 0..<count where i + 1 < p.count {
             let battery = Battery(level: Int(p[i + 1] & 0x7F), charging: p[i + 1] & 0x80 != 0)
+            // Assign only on change: every @Published write redraws the popover and the menu bar
+            // label, and the 30 s poll mostly reports the same levels.
             switch p[i] {
-            case 1: left = battery
-            case 2: right = battery
-            case 3: caseBattery = (battery.level > 0 || battery.charging) ? battery : nil
+            case 1: if left != battery { left = battery }
+            case 2: if right != battery { right = battery }
+            case 3:
+                // 0 % without charging: the lid is closed, the buds can't see the case.
+                let value = (battery.level > 0 || battery.charging) ? battery : nil
+                sawCase = value != nil
+                if caseBattery != value { caseBattery = value }
+                if let value { rememberCase(value) }
             default: break
             }
             i += 2
         }
+        if complete, !sawCase, caseBattery != nil { caseBattery = nil }
+    }
+
+    /// Saved when the level changes, and at most once a minute while it stays the same.
+    private func rememberCase(_ battery: Battery) {
+        if let last = lastCase, last.level == battery.level, last.charging == battery.charging,
+           Date().timeIntervalSince(last.date) < 60 { return }
+        let reading = CaseReading(level: battery.level, charging: battery.charging, date: Date())
+        lastCase = reading
+        if let key = Self.lastCaseKey(device?.addressString) {
+            UserDefaults.standard.set(try? JSONEncoder().encode(reading), forKey: key)
+        }
+    }
+
+    private static func lastCaseKey(_ address: String?) -> String? {
+        address.map { "lastCaseBattery.\($0)" }
+    }
+
+    private static func loadLastCase(address: String?) -> CaseReading? {
+        guard let key = lastCaseKey(address), let data = UserDefaults.standard.data(forKey: key) else { return nil }
+        return try? JSONDecoder().decode(CaseReading.self, from: data)
     }
 
     /// Payload: <status> <bitmap, LSB first>. Each bit says a group of commands is supported.
@@ -1582,6 +1609,7 @@ final class BudsController: NSObject, ObservableObject, IOBluetoothRFCOMMChannel
         var result: [EarSide: [Gesture: GestureAction]] = [:]
         var calls: [EarSide: [CallGesture: CallAction]] = [:]
         var slideResult: [EarSide: SlideAction] = [:]
+        var slideInMusic: Set<EarSide> = [], slideElsewhere: Set<EarSide> = []
         var music: [EarSide: [UInt8: UInt8]] = [:]
         var i = 2
         for _ in 0..<Int(p[1]) where i + 3 < p.count {
@@ -1592,10 +1620,13 @@ final class BudsController: NSObject, ObservableObject, IOBluetoothRFCOMMChannel
                     if let gesture = Gesture(rawValue: p[i + 2]), let action = GestureAction(rawValue: p[i + 3]) {
                         result[side, default: [:]][gesture] = action
                     }
-                    if p[i + 2] == 0x05, let action = SlideAction(rawValue: p[i + 3]) { slideResult[side] = action }
+                    if p[i + 2] == 0x05 {
+                        slideInMusic.insert(side)
+                        slideResult[side] = SlideAction(rawValue: p[i + 3])
+                    }
                 case 0x02, 0x03:
                     // Slide set to None: reported as 02-05 / 03-05 instead of 01-05.
-                    if p[i + 2] == 0x05, slideResult[side] == nil { slideResult[side] = SlideAction.none }
+                    if p[i + 2] == 0x05 { slideElsewhere.insert(side) }
                 case 0x06:
                     if let gesture = CallGesture(rawValue: p[i + 2]), let action = CallAction(rawValue: p[i + 3]) {
                         calls[side, default: [:]][gesture] = action
@@ -1605,6 +1636,7 @@ final class BudsController: NSObject, ObservableObject, IOBluetoothRFCOMMChannel
             }
             i += 4
         }
+        for side in slideElsewhere.subtracting(slideInMusic) { slideResult[side] = SlideAction.none }
         musicGestures = music
         if result != gestures { gestures = result }
         if calls != callGestures { callGestures = calls }
@@ -1621,7 +1653,7 @@ final class BudsController: NSObject, ObservableObject, IOBluetoothRFCOMMChannel
             result[Int(p[i])] = Wear(rawValue: Int(p[i + 1]))
             i += 2
         }
-        wear = result
+        if result != wear { wear = result }
     }
 
     private func parseNoise(_ p: [UInt8], prefix: UInt8) {

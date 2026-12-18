@@ -217,7 +217,6 @@ private struct GeneralSettings: View {
     @ObservedObject var model: AppModel
     @ObservedObject var buds: BudsController
     @AppStorage("showHUD") private var showHUD = true
-    @AppStorage("autoConnect") private var autoConnect = true
     @AppStorage("rememberSettings") private var rememberSettings = false
     @AppStorage("autoRelease") private var autoRelease = false
     @AppStorage("autoReleaseDelay") private var autoReleaseDelay = 60.0
@@ -250,10 +249,6 @@ private struct GeneralSettings: View {
             Section {
                 Toggle("Launch at login", isOn: Binding(get: { model.launchAtLogin },
                                                          set: { model.launchAtLogin = $0 }))
-                Toggle(isOn: $autoConnect) {
-                    Text("Reconnect automatically")
-                    Text("Bring the buds back to this Mac when they come out of the case.")
-                }
                 Toggle(isOn: $rememberSettings) {
                     Text("Remember noise mode and low latency")
                     Text("Put back what you last picked each time the buds connect.")
@@ -409,10 +404,10 @@ private struct DeveloperSettings: View {
             }
 
             Section {
-                ForEach(buds.layout.keys.sorted(), id: \.self) { bit in
+                ForEach(buds.layout.sorted { $0.key < $1.key }, id: \.key) { bit, type in
                     HStack {
                         Text("bit \(bit)").monospacedDigit().foregroundStyle(.secondary).frame(width: 50, alignment: .leading)
-                        Text(ModeType.name(buds.layout[bit]!))
+                        Text(ModeType.name(type))
                         Spacer()
                         if buds.noiseBit == bit {
                             Image(systemName: "checkmark").foregroundStyle(Color.accentColor)
