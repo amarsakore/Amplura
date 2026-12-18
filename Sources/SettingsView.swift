@@ -41,6 +41,44 @@ struct SettingsView: View {
     }
 }
 
+// MARK: - Gestures
+
+/// What double tap, triple tap and touch & hold do on each bud, with the actions this brand
+/// accepts, and a switch that stops them all.
+private struct GestureSettings: View {
+    @ObservedObject var buds: BudsController
+    @AppStorage("gestureSide") private var gestureSide = Int(EarSide.left.rawValue)
+
+    var body: some View {
+        let sides = EarSide.allCases.filter { buds.gestures[$0] != nil }
+        let side = sides.first { $0.rawValue == UInt8(gestureSide) } ?? sides.first ?? .left
+        Section {
+            Toggle(isOn: Binding(get: { buds.gesturesPaused },
+                                 set: { $0 ? buds.pauseGestures() : buds.resumeGestures() })) {
+                Text("Stop gestures")
+                Text("Taps and holds do nothing until you turn this off. What each one did is kept and put back.")
+            }
+            Picker("Earbud", selection: Binding(get: { side }, set: { gestureSide = Int($0.rawValue) })) {
+                ForEach(sides) { Text($0.title).tag($0) }
+            }
+            .pickerStyle(.segmented)
+            .disabled(buds.gesturesPaused)
+            ForEach(Gesture.allCases.filter { buds.gestures[side]?[$0] != nil }) { gesture in
+                let current = buds.gestures[side]?[gesture]
+                Picker(gesture.title, selection: Binding(get: { current ?? GestureAction.none },
+                                                         set: { buds.setGesture($0, for: gesture, side: side) })) {
+                    ForEach(buds.gestureActions(current: current)) { action in
+                        Label(action.title, systemImage: action.symbol).tag(action)
+                    }
+                }
+                .disabled(buds.gesturesPaused)
+            }
+        } header: {
+            Text("Gestures")
+        }
+    }
+}
+
 // MARK: - General
 
 private struct GeneralSettings: View {
@@ -75,6 +113,10 @@ private struct GeneralSettings: View {
                         .buttonStyle(.glass)
                 }
                 .padding(.vertical, 4)
+            }
+
+            if buds.link == .connected, buds.supports(.gestures) {
+                GestureSettings(buds: buds)
             }
 
             Section {

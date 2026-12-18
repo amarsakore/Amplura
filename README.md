@@ -29,7 +29,8 @@ on OnePlus, Oppo, Realme buds without the phone app.</p>
   - **Equalizer:** the built-in presets (Balanced, Vocal, Bass) and your custom EQ, with six band sliders
   - **Low latency** mode for games and video
   - **Find my earbuds:** play a loud sound to locate them
-  - **Gestures:** pick what double tap, triple tap and touch & hold do on each bud
+  - **Stop gestures:** switch every tap and hold off, and **Resume** puts back what each one did. Which
+    gesture does what (double tap, triple tap and touch & hold, per bud) is set in Settings.
   - **Release to phone:** hand the buds to your phone
 - **Global keyboard shortcuts:** cycle modes or jump straight to one from any app, with an on-screen HUD.
   No Accessibility permission needed.
@@ -125,7 +126,7 @@ such as the multipoint device list. Replies use the request command with the hig
 | `0x0112` | paired devices (multipoint) |
 | `0x0205 [count, ids…]` | subscribe to pushes (battery, wear, noise mode and paired devices) |
 | `0x0204` | push from the buds; first byte is the subscription type |
-| `0x0108` / `0x0401 [01 side 01 gesture action]` | read / set touch gestures |
+| `0x0108` / `0x0401 [count (side 01 gesture action)…]` | read / set touch gestures (several in one message) |
 | `0x010D [n ids…]` / `0x0403 [id on]` | read / set on-off features (`06` = low latency) |
 | `0x010F` / `0x0406 [id]` | read / set the EQ preset |
 | `0x0504 [id]` | push from the buds when the EQ preset changes |
