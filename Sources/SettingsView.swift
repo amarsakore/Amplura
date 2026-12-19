@@ -155,9 +155,10 @@ private struct SetupSettings: View {
                 Spacer()
                 if buds.fitTestRunning {
                     ProgressView().controlSize(.small)
-                    Button("Stop") { buds.stopFitTest() }
+                    Button("Stop") { buds.stopFitTest() }.buttonStyle(.glass)
                 } else {
                     Button(buds.fitResult.isEmpty ? "Check fit" : "Check again") { buds.startFitTest() }
+                        .buttonStyle(.glass)
                 }
             }
             if !buds.fitResult.isEmpty {
