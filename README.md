@@ -2,10 +2,11 @@
 
 <h1 align="center">Buds Control</h1>
 
-<p align="center">A native macOS menu bar app for OnePlus, OPPO and realme earbuds: <b>noise control</b>, <b>battery</b>,
-<b>equalizer</b>, <b>gestures</b> and more, without the phone app. Any other Bluetooth earbuds get the basics.</p>
+<p align="center">A native macOS menu bar app for earbuds and headphones: <b>noise control</b>, <b>battery</b>,
+<b>equalizer</b>, <b>gestures</b> and more, without the phone app. Made for OnePlus, OPPO and realme, with
+controls for many other brands and the basics for the rest.</p>
 
-<p align="center">128 models · macOS 14 or later · Apple silicon and Intel · free and open source (MIT)</p>
+<p align="center">128 OnePlus, OPPO and realme models · macOS 14 or later · Apple silicon and Intel · free and open source (MIT)</p>
 
 ---
 
@@ -24,9 +25,10 @@
   takes the buds back when the Mac starts playing audio (muting the speakers until they're back).
 - **Sound output:** when the buds are connected but the Mac plays to something else, the popover says so and
   switches the sound to them in one click.
-- **Any earbuds or headphones:** other brands get battery, sound output and switching between this Mac and
-  your phone (see [Other brands](#other-brands)). With more than one pair, **Earbuds** in the ••• menu picks
-  which one the app shows.
+- **Other brands:** controls for Samsung, Sony, Soundcore, Huawei, Nothing, Xiaomi, Bose, Sennheiser and
+  more, and battery, sound output and switching to your phone for any other earbuds or headphones (see
+  [Other brands](#other-brands)). Over-ear headphones get their own icon and one battery level. With more than
+  one pair, **Switch to** in the ••• menu picks which one the app shows.
 - **Updates, only when you ask:** *Check for updates* in the ••• menu or Settings looks for a new release on
   GitHub and can install it in place. An optional daily check is off by default. When it's on (or when you
   check by hand) the app contacts `api.github.com` and, to install, the release download on `github.com`;
@@ -65,9 +67,9 @@
 
 - macOS 14 (Sonoma) or later, on Apple silicon or Intel
 - Earbuds or headphones paired with the Mac in System Settings › Bluetooth: OnePlus, OnePlus Nord, OPPO Enco
-  or realme for every feature, any other brand for the basics
+  or realme for every feature; for the rest see [Other brands](#other-brands)
 
-### Supported earbuds
+### OnePlus, OPPO and realme
 
 Buds Control works with earbuds that use OnePlus/OPPO's HeyMelody app or realme Link: OnePlus Buds and
 Nord Buds, OPPO Enco, and realme Buds. It knows **128 models** by product ID and Bluetooth name, and shows
@@ -85,18 +87,43 @@ models make on their own (without an answer, the Nord Buds 3 Pro drop the link a
 
 ### Other brands
 
-Any other Bluetooth earbuds or headphones get what works the same for every brand: battery, sound output,
-Release to phone and Use on this Mac. They have no noise control, equalizer or gestures in the app yet.
+Many other brands have controls of their own too. The app shows a setting only once the earbuds or
+headphones have answered for it.
 
-- **Battery** comes from [Google Fast Pair](https://developers.google.com/nearby/fast-pair/specifications/extensions/messagestream)
+> **These have not been tested on real hardware yet.** They were written from the protocol work of the
+> projects in the [credits](#protocol-references) and tested against recorded messages and simulated devices.
+> If you have one of these, please [open an issue](../../issues) and say what works and what doesn't.
+> They aren't in release 1.5.0; to try them, [build from source](#build-from-source).
+
+| Brand | Models | Controls, besides battery |
+|---|---|---|
+| **Samsung** | Galaxy Buds, from the first ones to Buds4 Pro | noise control, presets, auto pause, fit check, find |
+| **Sony** | WF, WH and WI models, LinkBuds, ULT WEAR | noise control, presets and custom EQ, auto pause, smart volume |
+| **Soundcore** | about 35 Life, Liberty, Space, Sport and P models | noise control, presets and 8-band custom EQ |
+| **Huawei, Honor** | FreeBuds, FreeClip, FreeLace Pro, Honor Earbuds | noise control with levels, presets, low latency, auto pause |
+| **Nothing, CMF** | Ear, CMF Buds, Headphone (1), CMF Headphone Pro | noise control with levels, presets and 3-band custom EQ, bass, spatial audio, low latency, auto pause, gestures, find |
+| **Xiaomi, Redmi, POCO** | Buds models that use Xiaomi Earbuds | noise control with levels, presets, low latency, auto pause, gestures, find |
+| **Bose** | QuietComfort, QC Ultra, QC35, Noise Cancelling 700 | noise control, 3-band EQ, auto pause |
+| **Sennheiser** | MOMENTUM 4, MOMENTUM True Wireless 4, ACCENTUM, HDB 630; MOMENTUM 3 (noise control only) | noise control, presets and 5-band custom EQ, bass boost, auto pause |
+| **boAt** | Airdopes and others with a Bluetrum chip | presets, low latency, spatial audio, find |
+| **JBL** | Tune Buds 2, Tune Flex 2 | noise control, low latency, find |
+| **Jabra** | Evolve 65, Evolve2 55 and 65 | noise cancelling, presets and 5-band custom EQ |
+| **Others** | EarFun, SOUNDPEATS, Moondrop Space Travel, 1MORE SonoFlow, UGREEN HiTune Max5c, Baseus Bowie MC1 | depends on the model: noise control, EQ, low latency |
+
+boAt uses several chip makers and only one of them is understood, so most boAt models get the basics below.
+
+**Every other brand, and any model above that doesn't answer,** gets what works the same for all Bluetooth
+earbuds and headphones: battery, sound output, Release to phone and Use on this Mac.
+
+- **Battery** then comes from [Google Fast Pair](https://developers.google.com/nearby/fast-pair/specifications/extensions/messagestream)
   on earbuds that have it: left, right and case, and whether they're charging. The app only listens on that
   channel and sends nothing. Otherwise it shows the level macOS has, which can be a single number, or none.
-- **Handing them over when the Mac is silent** needs earbuds that say whether the phone is connected, so it
-  only works with the brands above.
-- When several pairs are connected, the one picked in the ••• menu comes first, then buds with full support,
-  then the pair the Mac is playing to.
-- This part is new. It's tested on the OnePlus Buds 4 treated as an unknown brand, but not yet on another
-  brand's earbuds, so reports are welcome.
+- **If the controls don't appear,** the phone app for the earbuds may be holding them. Close it, then choose
+  **Reconnect** in the ••• menu.
+- **Handing them over when the Mac is silent** needs earbuds that say whether the phone is connected, which
+  only the OnePlus, OPPO and realme ones do here.
+- When several pairs are connected, the one picked in the ••• menu comes first, then buds with their own
+  controls, then the pair the Mac is playing to.
 
 If something on your model doesn't work, please [open an issue](../../issues) with the model name.
 
@@ -196,6 +223,10 @@ touching the rest of the app:
 - `Sources/BudsModel.swift` is the state every brand shares: battery, noise modes, EQ, gestures and so on.
   The app shows a control only for what a driver reports, so a first version can be battery and noise control.
 - `Sources/BasicDriver.swift` is the smallest driver, for every brand without one of its own.
+- `Sources/Brands/` has the other brands. `BrandDriver.swift` holds what they share, such as finding the buds,
+  sending one request at a time, and equalizers and gestures; each driver starts with its frame layout and
+  where the protocol facts come from. `GaiaDriver.swift` is the framing of Qualcomm's chips, which several
+  brands use.
 - `Sources/OppoDriver.swift` is the OnePlus, OPPO and realme driver, with its protocol in
   `Sources/OppoProtocol.swift` and its models in `Sources/OppoDevices.swift`.
 
@@ -227,7 +258,7 @@ Thank you to everyone who has improved Buds Control:
   closes ([#25](https://github.com/amarsakore/BudsControl/pull/25)), and selectors that take clicks across
   each whole segment, with fewer redraws ([#24](https://github.com/amarsakore/BudsControl/pull/24))
 
-Pull requests are welcome, especially support for more OnePlus and OPPO models.
+Pull requests are welcome, especially fixes from people who own earbuds of the other brands.
 
 ### Protocol references
 
@@ -246,6 +277,21 @@ Pull requests are welcome, especially support for more OnePlus and OPPO models.
   model list. QuickBuds is GPL-3.0; Buds Control uses these facts only, none of its code.
 - [kusznier/buds4](https://github.com/kusznier/buds4) and [OpenBuds](https://github.com/Yashasewi/openbuds)
   confirmed the Buds 4 commands.
+
+The drivers for other brands rest on what these projects worked out and documented:
+
+| Brand | Project | Licence |
+|---|---|---|
+| Samsung | [GalaxyBudsClient](https://github.com/timschneeb/GalaxyBudsClient) by timschneeb | GPL-3.0 |
+| Sony | [SonyHeadphonesClient](https://github.com/mos9527/SonyHeadphonesClient) by mos9527, Amr Satrio and others, and the [original](https://github.com/Plutoberth/SonyHeadphonesClient) by Plutoberth and others | MIT |
+| Soundcore | [OpenSCQ30](https://github.com/Oppzippy/OpenSCQ30) by Oppzippy | GPL-3.0 |
+| Huawei, Honor | [OpenFreebuds](https://github.com/melianmiko/OpenFreebuds) by melianmiko | GPL-3.0 |
+| Nothing, CMF | [omarchy-nothing-ear](https://github.com/r-witz/omarchy-nothing-ear) by Raphaël Witz; [ear-web](https://github.com/radiance-project/ear-web) by Radiance Project | MIT; AGPL-3.0 |
+| Xiaomi, Redmi | [redmi-buds-linux](https://github.com/creeperkafasi/redmi-buds-linux) by Deniz Tunç | MIT |
+| Bose | [bosectl](https://github.com/aaronsb/bosectl) by Aaron Bockelie | MIT |
+| Sennheiser | [momentumctl](https://codeberg.org/galen/momentumctl) by Galen Abell; [sennheiser-desktop-client](https://github.com/Oein/sennheiser-desktop-client) by Oein | MIT; none stated |
+| boAt | [Boat-hearables-desktop](https://github.com/jaydeeppatil23/Boat-hearables-desktop) by jaydeeppatil23 | GPL-3.0 |
+| Jabra, JBL, EarFun, SOUNDPEATS, Moondrop, 1MORE, UGREEN, Baseus, and parts of the above | [Gadgetbridge](https://codeberg.org/Freeyourgadget/Gadgetbridge) and its contributors | AGPL-3.0 |
 
 No code was copied from any of these projects; Buds Control is an independent Swift implementation.
 The device catalog (`Sources/DeviceCatalog.swift`, generated by `tools/generate_catalog.py`) is
@@ -268,8 +314,8 @@ Other open-source apps for these earbuds, and for other brands:
 
 ## Disclaimer
 
-Buds Control is an unofficial project and isn't affiliated with, endorsed by, or supported by OnePlus,
-OPPO or Apple. OnePlus and OPPO are trademarks of their respective owners. Use at your own risk.
+Buds Control is an unofficial project and isn't affiliated with, endorsed by, or supported by Apple or any
+of the earbud makers named here. Their names are trademarks of their respective owners. Use at your own risk.
 
 ## License
 

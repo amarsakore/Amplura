@@ -50,7 +50,7 @@ struct MoreControls: View {
             }, fitToLabels: true)
         } else {
             // Long names ("Pure vocals") or 5+ presets: a row of buttons would cut them off.
-            PickerRow(title: "Preset", value: current?.name ?? "—",
+            PickerRow(title: "Preset", value: current?.name ?? "Choose",
                       options: choices.map { ($0.name, nil) }) { onSelect(choices[$0]) }
         }
     }
@@ -157,13 +157,13 @@ struct MoreControls: View {
 
     private var findBudsCard: some View {
         Card {
-            Row(title: "Find earbuds",
+            Row(title: "Find \(buds.isHeadphones ? "headphones" : "earbuds")",
                 subtitle: buds.findingBuds ? "Playing a sound…" : "Plays a loud sound",
                 symbol: "dot.radiowaves.left.and.right") {
                 RowButton(title: buds.findingBuds ? "Stop" : "Play", tint: buds.findingBuds ? .red : nil) {
                     buds.findBuds(!buds.findingBuds)
                 }
-                .help("It's loud: take them out of your ears first")
+                .help(buds.isHeadphones ? "It's loud: take them off first" : "It's loud: take them out of your ears first")
             }
         }
     }
@@ -211,7 +211,7 @@ struct SoundOutputCard: View {
             Card {
                 Row(title: "Sound output", subtitle: current.name, symbol: "speaker.wave.2") {
                     RowButton(title: "Switch") { BudsAudio.setDefaultOutput(id) }
-                        .help("Play this Mac's sound on \(buds.deviceName)")
+                        .help("Play this Mac's sound on \(buds.title)")
                 }
             }
             .padding(.top, 10)
@@ -350,12 +350,16 @@ private struct EQBands: View {
 
     var body: some View {
         let gains = draft.gains.count == eq.bands.count ? draft.gains : eq.bands.map(\.gain)
-        HStack(spacing: 4) {
+        // Eight or ten bands are a tight fit: smaller text, all of it the same size.
+        let isTight = eq.bands.count > 7
+        let font: Font = isTight ? .system(size: 8) : .popoverBody
+        HStack(spacing: isTight ? 0 : 4) {
             ForEach(eq.bands.indices, id: \.self) { i in
                 VStack(spacing: 3) {
                     Text(gains[i] > 0 ? "+\(gains[i])" : "\(gains[i])")
-                        .font(.popoverBody.weight(.medium).monospacedDigit())
+                        .font(font.weight(.medium).monospacedDigit())
                         .foregroundStyle(gains[i] == 0 ? .secondary : .primary)
+                        .fixedSize()
                     BandSlider(value: gains[i], range: eq.minGain...eq.maxGain) { value in
                         if draft.gains.count != eq.bands.count { draft.gains = eq.bands.map(\.gain) }
                         draft.gains[i] = value
@@ -364,7 +368,7 @@ private struct EQBands: View {
                     }
                     .frame(height: 64)
                     .accessibilityElement()
-                    .accessibilityLabel("\(Self.label(eq.bands[i].hz)) hertz")
+                    .accessibilityLabel(eq.bands[i].hz == 0 ? "Bass" : "\(Self.label(eq.bands[i].hz)) hertz")
                     .accessibilityValue("\(gains[i]) decibels")
                     .accessibilityAdjustableAction { direction in
                         var new = gains
@@ -373,8 +377,9 @@ private struct EQBands: View {
                         onCommit(new)
                     }
                     Text(Self.label(eq.bands[i].hz))
-                        .font(.popoverBody)
+                        .font(font)
                         .foregroundStyle(.secondary)
+                        .fixedSize()
                 }
                 .frame(maxWidth: .infinity)
             }
@@ -382,8 +387,12 @@ private struct EQBands: View {
         .onChange(of: eq) { _, new in draft.gains = new.bands.map(\.gain) }
     }
 
+    /// "400", "2.5k", "16k". A band without a frequency is the buds' own bass control.
     static func label(_ hz: Int) -> String {
-        hz >= 1000 ? "\(hz / 1000)k" : "\(hz)"
+        if hz == 0 { return "Bass" }
+        if hz < 1000 { return "\(hz)" }
+        let tenths = (hz + 50) / 100
+        return tenths % 10 == 0 || hz >= 10_000 ? "\(hz / 1000)k" : "\(tenths / 10).\(tenths % 10)k"
     }
 }
 
@@ -404,8 +413,9 @@ private struct BandSlider: View {
 
     var body: some View {
         GeometryReader { geo in
-            let h = geo.size.height, span = CGFloat(range.upperBound - range.lowerBound)
-            let y = { (v: Int) in h * CGFloat(range.upperBound - v) / span }
+            // The knob stays inside, so at either end it doesn't cover the number or the label.
+            let knob: CGFloat = 12, h = geo.size.height - knob, span = CGFloat(range.upperBound - range.lowerBound)
+            let y = { (v: Int) in knob / 2 + h * CGFloat(range.upperBound - v) / span }
             ZStack(alignment: .top) {
                 Capsule().fill(Color.primary.opacity(0.1)).frame(width: 4)
                 // Fill from 0 dB to the current gain.
@@ -416,15 +426,15 @@ private struct BandSlider: View {
                 Circle()
                     .fill(.white)
                     .shadow(color: .black.opacity(0.3), radius: 1.5, y: 0.5)
-                    .frame(width: 12, height: 12)
-                    .offset(y: y(value) - 6)
+                    .frame(width: knob, height: knob)
+                    .offset(y: y(value) - knob / 2)
             }
             .frame(maxWidth: .infinity)
             .contentShape(Rectangle())
             .gesture(
                 DragGesture(minimumDistance: 0)
                     .onChanged { drag in
-                        let fraction = min(max(drag.location.y / h, 0), 1)
+                        let fraction = min(max((drag.location.y - knob / 2) / h, 0), 1)
                         let new = range.upperBound - Int((fraction * span).rounded())
                         if new != value { onChange(new) }
                     }

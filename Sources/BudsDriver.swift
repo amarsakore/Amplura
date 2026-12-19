@@ -5,15 +5,22 @@ import IOBluetooth
 /// other earbuds get BasicDriver.
 enum BudsDrivers {
     /// `--basic` on the command line leaves them all out, to try BasicDriver on any buds.
-    static let all: [BudsDriver.Type] = CommandLine.arguments.contains("--basic") ? [] : [OppoDriver.self]
+    static let all: [BudsDriver.Type] = CommandLine.arguments.contains("--basic") ? [] : [
+        EarFunDriver.self,  // before OPPO: they share a service
+        OppoDriver.self,
+        SamsungDriver.self, SonyDriver.self, SoundcoreDriver.self, HuaweiDriver.self, NothingDriver.self, XiaomiDriver.self,
+        BoseDriver.self, SennheiserDriver.self, Momentum3Driver.self, JabraDriver.self, JBLDriver.self, BoatDriver.self,
+        SoundpeatsDriver.self, MoondropDriver.self, OneMoreDriver.self, UgreenDriver.self, BaseusDriver.self,
+    ]
 
     /// The driver for a Bluetooth device, or nil if it isn't earbuds or headphones. A driver whose
     /// control service the device advertises wins over one that only knows the name.
     static func type(for device: IOBluetoothDevice) -> BudsDriver.Type? {
         if let type = all.first(where: { $0.hasControlService(device) }) { return type }
-        // An OPPO phone has the brand in its name too.
+        // Phones and speakers have the brand in their name too.
         let major = Int(device.deviceClassMajor)
-        guard major != kBluetoothDeviceClassMajorPhone, major != kBluetoothDeviceClassMajorComputer else { return nil }
+        guard major != kBluetoothDeviceClassMajorPhone, major != kBluetoothDeviceClassMajorComputer,
+              !device.isSpeaker else { return nil }
         return all.first { $0.recognises(device) } ?? (BasicDriver.recognises(device) ? BasicDriver.self : nil)
     }
 
@@ -41,6 +48,8 @@ protocol BudsLink: AnyObject {
     var deviceAddress: String? { get }
     /// The battery levels macOS has for the buds, while they're connected.
     var macBattery: BatteryLevels? { get }
+    /// UUIDs of the buds' RFCOMM services, as 32 hex digits each.
+    var serviceIDs: [String] { get }
 
     func write(_ bytes: [UInt8])
     /// Reconnects if the buds stay silent for the next few seconds. Call it after sending something
@@ -66,7 +75,15 @@ class BudsDriver {
 
     /// Set it freely: only real changes reach the app.
     var state = BudsState() {
-        didSet { if state != oldValue { link.driverChanged() } }
+        didSet {
+            guard state != oldValue else { return }
+            if state.left != nil || state.right != nil {
+                isOnePiece = false
+            } else if state.single != nil {
+                isOnePiece = Self.singleMeansOnePiece
+            }
+            link.driverChanged()
+        }
     }
 
     required init(link: BudsLink) { self.link = link }
@@ -84,6 +101,13 @@ class BudsDriver {
     /// Whether the buds are only of use with a control channel. If not, they count as connected
     /// while macOS has them, with or without one.
     class var needsChannel: Bool { true }
+    /// The Bluetooth LE service to use instead of an RFCOMM channel, on buds that take commands there.
+    class var lowEnergy: LowEnergyService? { nil }
+    /// Whether these buds get BasicDriver when their own channel doesn't open or answer, until they
+    /// connect again.
+    class func basicsIfSilent(_ device: IOBluetoothDevice) -> Bool { false }
+    /// Whether the buds say which other devices they're connected to.
+    class var tellsHosts: Bool { false }
 
     // MARK: The link
 
@@ -103,7 +127,19 @@ class BudsDriver {
     var ancLevels: [ANCLevel] { [] }
     /// Presets built into the buds.
     var eqPresets: [EQPreset] { [] }
+    /// Whether this is one piece, such as over-ear headphones or a neckband, rather than two buds.
+    /// The app's icons and wording follow it. Two battery levels settle it, then the Bluetooth
+    /// name, then a single level, which is remembered after they disconnect.
+    final var isHeadphones: Bool {
+        state.left == nil && state.right == nil && (HeadphoneNames.say(link.deviceName) ?? isOnePiece)
+    }
+    private var isOnePiece = false
+    /// Whether a single battery level means that. Not when it's the one macOS has, since many
+    /// earbuds give macOS one level for both buds.
+    class var singleMeansOnePiece: Bool { true }
     var supportsFitTest: Bool { false }
+    /// The levels bass boost has.
+    var bassRange: ClosedRange<Int> { -5...5 }
 
     /// Whether to show a setting: the buds must have answered for it, so a control never appears
     /// for something the model can't do.
@@ -152,6 +188,36 @@ class BudsDriver {
         var new = state
         new.left = nil; new.right = nil; new.single = nil; new.caseBattery = nil
         state = new
+    }
+}
+
+/// Telling headphones from earbuds by their Bluetooth name.
+enum HeadphoneNames {
+    private static let earbuds = ["buds", "earphone", "true wireless", "momentum tw", "tws", "airdopes", "airpods pro", "ear (", "accentum open"]
+    private static let headphones = [
+        "headphone", "headset", "over-ear", "on-ear", "freebuds studio", "airpods max", "wh-",  // Sony WH
+        "quietcomfort 35", "quietcomfort 45", "qc35", "qc45", "bose 700", "nc 700", "ultra 2 hp", "evolve", "elite 45h", "elite 85h",
+        "momentum 3", "momentum 4", "accentum", "hdb 630", "space one", "space q45", "soundcore life q",
+        "beats solo", "beats studio", "sonoflow", "hitune max", "bowie d", "rockerz", "tour one", "ult wear",
+        "jbl tune 5", "jbl tune 6", "jbl tune 7", "jbl tune5", "jbl tune6", "jbl tune7", "jbl live 4", "jbl live 5", "jbl live 6", "jbl live 7",
+    ]
+
+    /// nil when the name doesn't say.
+    static func say(_ name: String) -> Bool? {
+        let name = name.lowercased()
+        if name.contains("freebuds studio") { return true }
+        if earbuds.contains(where: name.contains) { return false }
+        return headphones.contains(where: name.contains) ? true : nil
+    }
+}
+
+extension IOBluetoothDevice {
+    /// Speakers, car stereos and the like, by their Bluetooth device class.
+    var isSpeaker: Bool {
+        Int(deviceClassMajor) == kBluetoothDeviceClassMajorAudio
+            && [kBluetoothDeviceClassMinorAudioLoudspeaker, kBluetoothDeviceClassMinorAudioPortable,
+                kBluetoothDeviceClassMinorAudioCar, kBluetoothDeviceClassMinorAudioSetTopBox,
+                kBluetoothDeviceClassMinorAudioHiFi].contains(Int(deviceClassMinor))
     }
 }
 

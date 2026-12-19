@@ -14,7 +14,7 @@ struct SettingsView: View {
 
             SetupSettings(buds: model.buds)
                 .tabItem {
-                    Label("Setup", systemImage: "earbuds")
+                    Label("Setup", systemImage: model.buds.isHeadphones ? "headphones" : "earbuds")
                 }
                 .tag("setup")
 
@@ -60,7 +60,7 @@ private struct SetupSettings: View {
         Form {
             if buds.link != .connected {
                 Section {
-                    Text("Connect your buds to set them up.").foregroundStyle(.secondary)
+                    Text("Connect your \(buds.noun) to set them up.").foregroundStyle(.secondary)
                 }
             } else {
                 if !shown(Self.soundSwitches).isEmpty { sound }
@@ -84,7 +84,8 @@ private struct SetupSettings: View {
     private func toggle(_ setting: BudsSwitch) -> some View {
         Toggle(isOn: Binding(get: { buds.switches[setting] ?? false }, set: { buds.setSwitch(setting, $0) })) {
             Text(setting.title)
-            Text(setting.detail)
+            // Some only have bass boost on or off.
+            Text(setting == .bassBoost && buds.bassLevel == nil ? "Deeper bass." : setting.detail(headphones: buds.isHeadphones))
         }
     }
 
@@ -93,7 +94,7 @@ private struct SetupSettings: View {
             ForEach(shown(Self.soundSwitches)) { setting in
                 toggle(setting)
                 if setting == .bassBoost, buds.switches[.bassBoost] == true, let level = buds.bassLevel {
-                    StepSlider(title: "Bass level", range: -5...5, value: level,
+                    StepSlider(title: "Bass level", range: buds.bassRange, value: level,
                                label: { $0 > 0 ? "+\($0)" : "\($0)" }, commit: buds.setBassLevel)
                 }
             }
@@ -101,21 +102,23 @@ private struct SetupSettings: View {
     }
 
     private var budsSettings: some View {
-        Section("Buds") {
+        Section(buds.noun.capitalized) {
             ForEach(shown(Self.budsSwitches)) { toggle($0) }
             if let volume = buds.promptVolume {
-                StepSlider(title: "Prompt volume", detail: "The buds' own sounds, such as the connect tone.",
+                StepSlider(title: "Prompt volume", detail: "The \(buds.noun)' own sounds, such as the connect tone.",
                            range: 1...10, value: volume, label: { "\($0)" }, commit: buds.setPromptVolume)
             }
         }
     }
 
     private var about: some View {
-        Section("These buds") {
+        Section("These \(buds.noun)") {
             LabeledContent("Model", value: buds.modelName)
             if let firmware = buds.firmware { LabeledContent("Firmware", value: firmware) }
             if buds.isBasic {
-                Text("Buds Control doesn't know this brand's own settings yet. Battery, sound output and Release to phone work.")
+                Text(buds.isQuiet
+                     ? "Their own controls didn't answer, so for now there's battery, sound output and Release to phone. If the phone app for them is open, close it and choose Reconnect."
+                     : "Buds Control doesn't know this brand's own settings yet. Battery, sound output and Release to phone work.")
                     .font(.caption)
                     .foregroundStyle(.secondary)
             }
@@ -216,11 +219,13 @@ private struct GestureSettings: View {
                 Text("Stop gestures")
                 Text("Taps and holds do nothing until you turn this off. What each one did is kept and put back.")
             }
-            Picker("Earbud", selection: Binding(get: { side }, set: { gestureSide = Int($0.rawValue) })) {
-                ForEach(sides) { Text($0.title).tag($0) }
+            if sides.count > 1 {
+                Picker("Earbud", selection: Binding(get: { side }, set: { gestureSide = Int($0.rawValue) })) {
+                    ForEach(sides) { Text($0.title).tag($0) }
+                }
+                .pickerStyle(.segmented)
+                .disabled(buds.gesturesPaused)
             }
-            .pickerStyle(.segmented)
-            .disabled(buds.gesturesPaused)
             ForEach(Gesture.allCases.filter { buds.gestures[side]?[$0] != nil }) { gesture in
                 let current = buds.gestures[side]?[gesture]
                 Picker(gesture.title, selection: Binding(get: { current ?? GestureAction.none },
@@ -281,12 +286,12 @@ private struct GeneralSettings: View {
         Form {
             Section {
                 HStack(spacing: 14) {
-                    Image(systemName: "airpodspro")
+                    Image(systemName: buds.symbol)
                         .font(.system(size: 26))
                         .frame(width: 52, height: 52)
                         .circleGlass()
                     VStack(alignment: .leading, spacing: 2) {
-                        Text(buds.deviceName).font(.headline)
+                        Text(buds.title).font(.headline)
                         Text(status).font(.subheadline).foregroundStyle(.secondary)
                     }
                     Spacer()
@@ -301,7 +306,7 @@ private struct GeneralSettings: View {
                                                          set: { model.launchAtLogin = $0 }))
                 Toggle(isOn: $rememberSettings) {
                     Text("Remember noise mode and low latency")
-                    Text("Put back what you last picked each time the buds connect.")
+                    Text("Put back what you last picked each time the \(buds.noun) connect.")
                 }
             } header: {
                 Text("Connection")
@@ -318,9 +323,9 @@ private struct GeneralSettings: View {
                     }
                 }
                 Toggle(isOn: $autoRelease) {
-                    Text("Hand the buds to your phone when this Mac is silent")
-                    Text(buds.isBasic ? "Not with these earbuds: they don't say when your phone is connected."
-                         : "A countdown shows first, so you can keep them here.")
+                    Text("Hand the \(buds.noun) to your phone when this Mac is silent")
+                    Text(buds.tellsHosts ? "A countdown shows first, so you can keep them here."
+                         : "Not with these \(buds.isHeadphones ? "headphones" : "earbuds"): they don't say when your phone is connected.")
                 }
                 if autoRelease {
                     Picker("After", selection: $autoReleaseDelay) {
@@ -339,12 +344,15 @@ private struct GeneralSettings: View {
             }
 
             Section {
-                Picker("Battery % in the menu bar", selection: $menuBarBattery) {
-                    ForEach(MenuBarBattery.allCases) { Text($0.title).tag($0) }
+                let headphones = buds.isHeadphones
+                Picker("Battery % in the menu bar",
+                       selection: Binding(get: { headphones && menuBarBattery == .both ? .lowest : menuBarBattery },
+                                          set: { menuBarBattery = $0 })) {
+                    ForEach(MenuBarBattery.choices(headphones: headphones)) { Text($0.title(headphones: headphones)).tag($0) }
                 }
                 Toggle("Show a HUD when a shortcut changes mode", isOn: $showHUD)
-                Toggle("Notify when a bud's battery is low", isOn: $notifyLowBattery)
-                Toggle("Notify when the buds switch devices", isOn: $notifySwitched)
+                Toggle(headphones ? "Notify when the battery is low" : "Notify when a bud's battery is low", isOn: $notifyLowBattery)
+                Toggle("Notify when the \(buds.noun) switch devices", isOn: $notifySwitched)
             } header: {
                 Text("Menu bar and notifications")
             }
@@ -380,7 +388,7 @@ private struct GeneralSettings: View {
             Section {
                 Toggle(isOn: $model.developerMode) {
                     Text("Show developer options")
-                    Text("Packet log, raw commands and undocumented modes.")
+                    Text(buds.oppo == nil ? "Device details and the packet log." : "Packet log, raw commands and undocumented modes.")
                 }
             } header: {
                 Text("Advanced")
@@ -451,36 +459,22 @@ private struct DeveloperSettings: View {
                 LabeledContent("Address", value: buds.address ?? "—")
                 LabeledContent("RFCOMM channel", value: buds.channelID.map(String.init) ?? "—")
                 LabeledContent("Product ID", value: buds.productID ?? "—")
-                LabeledContent("Active noise bit", value: buds.oppo?.noiseBit.map { "bit \($0)" } ?? "—")
+                if let oppo = buds.oppo {
+                    LabeledContent("Active noise bit", value: oppo.noiseBit.map { "bit \($0)" } ?? "—")
+                }
             }
 
-            Section {
-                ForEach((buds.oppo?.noiseBits ?? [:]).sorted { $0.key < $1.key }, id: \.key) { bit, type in
-                    HStack {
-                        Text("bit \(bit)").monospacedDigit().foregroundStyle(.secondary).frame(width: 50, alignment: .leading)
-                        Text(ModeType.name(type))
-                        Spacer()
-                        if buds.oppo?.noiseBit == bit {
-                            Image(systemName: "checkmark").foregroundStyle(Color.accentColor)
-                        } else {
-                            Button("Apply") { buds.oppo?.setNoiseBit(bit) }.buttonStyle(.glass).controlSize(.small)
-                        }
+            if let oppo = buds.oppo { noiseModes(oppo) }
+
+            if buds.oppo != nil || buds.gameMode != nil {
+                Section {
+                    Toggle(isOn: Binding(get: { buds.gameMode ?? false }, set: { buds.setGameMode($0) })) {
+                        Text("Game mode (low latency)")
+                        Text(buds.gameMode == nil ? "The buds don't report this until it changes." : "Reported by the buds.")
                     }
+                } header: {
+                    Text("Experimental")
                 }
-            } header: {
-                Text("Noise modes")
-            } footer: {
-                Text("Every mode bit HeyMelody lists for this model, including ones the main menu doesn't show.")
-                    .font(.caption).foregroundStyle(.secondary)
-            }
-
-            Section {
-                Toggle(isOn: Binding(get: { buds.gameMode ?? false }, set: { buds.setGameMode($0) })) {
-                    Text("Game mode (low latency)")
-                    Text(buds.gameMode == nil ? "The buds don't report this until it changes." : "Reported by the buds.")
-                }
-            } header: {
-                Text("Experimental")
             }
 
             if !buds.hosts.isEmpty {
@@ -496,34 +490,7 @@ private struct DeveloperSettings: View {
                 }
             }
 
-            Section {
-                HStack {
-                    TextField("Command", text: $raw.commandHex, prompt: Text("0106"))
-                        .font(.body.monospaced())
-                        .frame(width: 90)
-                    TextField("Payload", text: $raw.payloadHex, prompt: Text("payload hex, e.g. 01 01"))
-                        .font(.body.monospaced())
-                    Button("Send", action: sendRaw)
-                        .buttonStyle(.glassProminent)
-                        .disabled(UInt16(raw.commandHex.filter(\.isHexDigit), radix: 16) == nil)
-                }
-                .labelsHidden()
-                HStack {
-                    Button("Product ID") { buds.oppo?.sendRaw(command: Command.productID, payload: []) }
-                    Button("Battery") { buds.oppo?.sendRaw(command: Command.battery, payload: []) }
-                    Button("Noise mode") { buds.oppo?.sendRaw(command: Command.noiseQuery, payload: [1, 1]) }
-                    Spacer()
-                    Button("Scan 0x0101–0x0120") { buds.oppo?.scanQueries() }
-                        .help("Sends every query command once; answers show up in the packet log.")
-                }
-                .buttonStyle(.glass)
-                .controlSize(.small)
-            } header: {
-                Text("Raw command")
-            } footer: {
-                Text("Frames are wrapped automatically (AA, length, sequence). Commands outside 0x01xx can change settings on the buds.")
-                    .font(.caption).foregroundStyle(.secondary)
-            }
+            if let oppo = buds.oppo { rawCommand(oppo) }
 
             Section {
                 PacketList(log: log)
@@ -544,6 +511,61 @@ private struct DeveloperSettings: View {
             }
         }
         .formStyle(.grouped)
+        }
+    }
+
+    // The OPPO protocol's own tools.
+
+    private func noiseModes(_ oppo: OppoDriver) -> some View {
+        Section {
+            ForEach(oppo.noiseBits.sorted { $0.key < $1.key }, id: \.key) { bit, type in
+                HStack {
+                    Text("bit \(bit)").monospacedDigit().foregroundStyle(.secondary).frame(width: 50, alignment: .leading)
+                    Text(ModeType.name(type))
+                    Spacer()
+                    if oppo.noiseBit == bit {
+                        Image(systemName: "checkmark").foregroundStyle(Color.accentColor)
+                    } else {
+                        Button("Apply") { oppo.setNoiseBit(bit) }.buttonStyle(.glass).controlSize(.small)
+                    }
+                }
+            }
+        } header: {
+            Text("Noise modes")
+        } footer: {
+            Text("Every mode bit HeyMelody lists for this model, including ones the main menu doesn't show.")
+                .font(.caption).foregroundStyle(.secondary)
+        }
+    }
+
+    private func rawCommand(_ oppo: OppoDriver) -> some View {
+        Section {
+            HStack {
+                TextField("Command", text: $raw.commandHex, prompt: Text("0106"))
+                    .font(.body.monospaced())
+                    .frame(width: 90)
+                TextField("Payload", text: $raw.payloadHex, prompt: Text("payload hex, e.g. 01 01"))
+                    .font(.body.monospaced())
+                Button("Send", action: sendRaw)
+                    .buttonStyle(.glassProminent)
+                    .disabled(UInt16(raw.commandHex.filter(\.isHexDigit), radix: 16) == nil)
+            }
+            .labelsHidden()
+            HStack {
+                Button("Product ID") { oppo.sendRaw(command: Command.productID, payload: []) }
+                Button("Battery") { oppo.sendRaw(command: Command.battery, payload: []) }
+                Button("Noise mode") { oppo.sendRaw(command: Command.noiseQuery, payload: [1, 1]) }
+                Spacer()
+                Button("Scan 0x0101–0x0120") { oppo.scanQueries() }
+                    .help("Sends every query command once; answers show up in the packet log.")
+            }
+            .buttonStyle(.glass)
+            .controlSize(.small)
+        } header: {
+            Text("Raw command")
+        } footer: {
+            Text("Frames are wrapped automatically (AA, length, sequence). Commands outside 0x01xx can change settings on the buds.")
+                .font(.caption).foregroundStyle(.secondary)
         }
     }
 

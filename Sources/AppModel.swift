@@ -55,7 +55,7 @@ final class AppModel: ObservableObject {
         buds.$released.removeDuplicates().dropFirst().receive(on: DispatchQueue.main)
             .sink { [weak self] released in
                 guard let self, released else { return }
-                Notifier.shared.post(.switched, title: "Buds handed to \(self.buds.otherHostName ?? "your phone")",
+                Notifier.shared.post(.switched, title: "\(self.buds.noun.capitalized) handed to \(self.buds.otherHostName ?? "your phone")",
                                      body: "Play something on this Mac, or use the menu, to bring them back.", id: "switched")
             }
             .store(in: &observers)
@@ -65,7 +65,7 @@ final class AppModel: ObservableObject {
             .scan((BudsController.LinkState.searching, BudsController.LinkState.searching)) { ($0.1, $1) }
             .sink { [weak self] old, new in
                 guard let self, new == .connected, old != .connected, self.buds.cameBackFromRelease else { return }
-                Notifier.shared.post(.switched, title: "\(self.buds.deviceName) back on this Mac", body: "Audio is playing here again.",
+                Notifier.shared.post(.switched, title: "\(self.buds.title) back on this Mac", body: "Audio is playing here again.",
                                      id: "switched")
             }
             .store(in: &observers)
@@ -77,7 +77,7 @@ final class AppModel: ObservableObject {
                 guard let self else { return }
                 let level = batteries.compactMap { $0?.level }.min()
                 let charging = batteries.contains { $0?.charging == true }
-                self.lowBattery.update(level: level, charging: charging, deviceName: self.buds.deviceName)
+                self.lowBattery.update(level: level, charging: charging, deviceName: self.buds.title)
             }
             .store(in: &observers)
     }
@@ -100,7 +100,7 @@ final class AppModel: ObservableObject {
         case .transparency: buds.setMode(.transparency)
         case .off: buds.setMode(.off)
         }
-        if showHUD, let mode = buds.mode { HUD.shared.show(mode: mode, level: buds.level, deviceName: buds.deviceName) }
+        if showHUD, let mode = buds.mode { HUD.shared.show(mode: mode, level: buds.level, deviceName: buds.title) }
     }
 
     /// While a recorder is listening, its keys must reach it instead of firing the old shortcut.
