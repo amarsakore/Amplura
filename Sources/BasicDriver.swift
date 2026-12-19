@@ -15,6 +15,7 @@ final class BasicDriver: BudsDriver {
     }
 
     override class var needsChannel: Bool { false }
+    override class var singleMeansOnePiece: Bool { false }
 
     override class func controlChannels(on device: IOBluetoothDevice) -> [BluetoothRFCOMMChannelID] {
         var id: BluetoothRFCOMMChannelID = 0

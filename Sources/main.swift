@@ -15,8 +15,9 @@ struct BudsControlApp: App {
         MenuBarExtra {
             MenuView(buds: buds, updates: updates)
         } label: {
-            // Earbuds glyph inside a ring showing the earbuds' battery; dimmed while disconnected.
+            // Earbuds or headphones inside a ring showing their battery; dimmed while disconnected.
             Image(nsImage: MenuBarIcon.image(level: buds.budsBattery, connected: buds.link == .connected,
+                                             symbol: buds.symbol,
                                              text: menuBarBattery.text(left: buds.left, right: buds.right, single: buds.single)))
         }
         .menuBarExtraStyle(.window)

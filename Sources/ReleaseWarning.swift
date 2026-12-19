@@ -23,7 +23,7 @@ final class ReleaseWarning {
     private func show(buds: BudsController, deadline: Date) {
         let panel = self.panel ?? makePanel()
         self.panel = panel
-        let view = ReleaseWarningView(deviceName: buds.deviceName, phone: buds.otherHostName ?? "your phone",
+        let view = ReleaseWarningView(deviceName: buds.title, phone: buds.otherHostName ?? "your phone",
                                       deadline: deadline) { [weak buds] in buds?.cancelPendingRelease() }
         let host = NSHostingView(rootView: view)
         let size = host.fittingSize

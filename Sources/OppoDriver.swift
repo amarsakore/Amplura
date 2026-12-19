@@ -21,9 +21,18 @@ final class OppoDriver: BudsDriver {
     /// Either they advertise the HeyMelody service, which also catches renamed buds, or their name
     /// carries the brand. A bare "buds" isn't enough, so other makers' earbuds are left alone.
     override class func recognises(_ device: IOBluetoothDevice) -> Bool {
-        if hasControlService(device) { return true }
+        hasControlService(device) || isNamed(device)
+    }
+
+    private static func isNamed(_ device: IOBluetoothDevice) -> Bool {
         let name = (device.name ?? "").lowercased()
         return ["oneplus", "oppo", "enco", "realme", "dizo"].contains { name.contains($0) }
+    }
+
+    /// Qualcomm's chips come with the same two services, so without the brand in the name or the
+    /// "enco link" record these may be another maker's buds.
+    override class func basicsIfSilent(_ device: IOBluetoothDevice) -> Bool {
+        !isNamed(device) && namedRecords(on: device).isEmpty
     }
 
     override class func hasControlService(_ device: IOBluetoothDevice) -> Bool {
@@ -46,6 +55,8 @@ final class OppoDriver: BudsDriver {
         }
         return channels
     }
+
+    override class var tellsHosts: Bool { true }
 
     /// Channels other models use.
     override class var fallbackChannels: [BluetoothRFCOMMChannelID] { [15, 12, 13] }

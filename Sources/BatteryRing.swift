@@ -1,10 +1,11 @@
 import AppKit
 import SwiftUI
 
-/// An earbuds glyph inside a ring that fills with the earbuds' battery level.
+/// An earbuds or headphones glyph inside a ring that fills with their battery level.
 struct BatteryRing: View {
     let level: Int?
     var charging = false
+    var symbol = "airpodspro"
     var size: CGFloat = 32
     var lineWidth: CGFloat = 2.5
 
@@ -15,13 +16,13 @@ struct BatteryRing: View {
                 .trim(from: 0, to: CGFloat(level ?? 0) / 100)
                 .stroke(color, style: StrokeStyle(lineWidth: lineWidth, lineCap: .round))
                 .rotationEffect(.degrees(-90))
-            Image(systemName: "airpodspro")
+            Image(systemName: symbol)
                 .font(.system(size: size * 0.42, weight: .medium))
         }
         .frame(width: size, height: size)
         .animation(.snappy, value: level)
         .accessibilityElement()
-        .accessibilityLabel(level.map { "Earbuds battery \($0) percent" } ?? "Earbuds battery unavailable")
+        .accessibilityLabel(level.map { "Battery \($0) percent" } ?? "Battery unavailable")
     }
 
     private var color: Color {
@@ -35,13 +36,16 @@ struct BatteryRing: View {
 enum MenuBarBattery: String, CaseIterable, Identifiable {
     case off, lowest, both
     var id: String { rawValue }
-    var title: String {
+    func title(headphones: Bool) -> String {
         switch self {
         case .off: "Off"
-        case .lowest: "Lowest bud (82%)"
+        case .lowest: headphones ? "On (82%)" : "Lowest bud (82%)"
         case .both: "Left and right (L82 R80)"
         }
     }
+
+    /// Headphones have one level, so there it's only on or off.
+    static func choices(headphones: Bool) -> [MenuBarBattery] { headphones ? [.off, .lowest] : allCases }
 
     /// The text beside the icon, or nil for none.
     func text(left: BudsState.Battery?, right: BudsState.Battery?, single: BudsState.Battery? = nil) -> String? {
@@ -62,14 +66,19 @@ enum MenuBarBattery: String, CaseIterable, Identifiable {
 enum MenuBarIcon {
     private static let font = NSFont.monospacedDigitSystemFont(ofSize: 11.5, weight: .medium)
 
-    /// The earbuds symbol, made once, and how far its ink sits from the middle of its image: the
-    /// symbol is padded unevenly, so centring the image left it about half a point low and left.
-    private static let glyph: (NSImage, NSPoint)? = {
+    private static var glyphs: [String: (NSImage, NSPoint)] = [:]
+
+    /// The symbol, made once, and how far its ink sits from the middle of its image: symbols are
+    /// padded unevenly, so centring the earbuds' image left it about half a point low and left.
+    private static func glyph(_ symbol: String) -> (NSImage, NSPoint)? {
+        if let made = glyphs[symbol] { return made }
         let config = NSImage.SymbolConfiguration(pointSize: 7.5, weight: .semibold)
-        guard let image = NSImage(systemSymbolName: "airpodspro", accessibilityDescription: nil)?
+        guard let image = NSImage(systemSymbolName: symbol, accessibilityDescription: nil)?
             .withSymbolConfiguration(config) else { return nil }
-        return (image, inkOffset(of: image))
-    }()
+        let made = (image, inkOffset(of: image))
+        glyphs[symbol] = made
+        return made
+    }
 
     private static func inkOffset(of image: NSImage) -> NSPoint {
         let scale: CGFloat = 10
@@ -104,9 +113,9 @@ enum MenuBarIcon {
     /// those (an EQ pick, a gesture) leave the icon as it was.
     private static var last: (key: String, image: NSImage)?
 
-    static func image(level: Int?, connected: Bool, text: String? = nil) -> NSImage {
+    static func image(level: Int?, connected: Bool, symbol: String = "airpodspro", text: String? = nil) -> NSImage {
         let text = connected ? text : nil
-        let key = "\(level ?? -1)|\(connected)|\(text ?? "")"
+        let key = "\(level ?? -1)|\(connected)|\(symbol)|\(text ?? "")"
         if let last, last.key == key { return last.image }
         let label = text.map { NSAttributedString(string: $0, attributes: [.font: font, .foregroundColor: NSColor.black]) }
         let textWidth = label.map { ceil($0.size().width) + 4 } ?? 0
@@ -141,7 +150,7 @@ enum MenuBarIcon {
             }
 
             // Glyph, centred on its ink rather than its image box.
-            if let (glyph, ink) = Self.glyph {
+            if let (glyph, ink) = Self.glyph(symbol) {
                 let g = glyph.size
                 glyph.draw(in: NSRect(x: center.x - g.width / 2 - ink.x, y: center.y - g.height / 2 - ink.y,
                                       width: g.width, height: g.height),

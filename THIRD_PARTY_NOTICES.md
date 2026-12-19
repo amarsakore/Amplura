@@ -45,3 +45,24 @@ AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
 LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
 OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
+
+## Other brands
+
+The drivers in `Sources/Brands/` were written for Buds Control from protocol facts (service IDs, frame
+layouts, command numbers, where a value sits in a message, and preset names and band gains) documented by
+these projects. No source code from them is included.
+
+- [GalaxyBudsClient](https://github.com/timschneeb/GalaxyBudsClient), GNU GPL v3.0
+- [SonyHeadphonesClient](https://github.com/mos9527/SonyHeadphonesClient), MIT License, Copyright (c) 2026
+  mos9527, Amr Satrio and other contributors; and the [original](https://github.com/Plutoberth/SonyHeadphonesClient),
+  MIT License, Copyright (c) 2020 Nir Harel, Mor Gal, Sem Visscher, jimzrt, guilhermealbm, and other contributors
+- [OpenSCQ30](https://github.com/Oppzippy/OpenSCQ30), GNU GPL v3.0
+- [OpenFreebuds](https://github.com/melianmiko/OpenFreebuds), GNU GPL v3.0
+- [omarchy-nothing-ear](https://github.com/r-witz/omarchy-nothing-ear), MIT License, Copyright (c) 2026 Raphaël Witz
+- [ear-web](https://github.com/radiance-project/ear-web), GNU AGPL v3.0
+- [redmi-buds-linux](https://github.com/creeperkafasi/redmi-buds-linux), MIT License, Copyright (c) 2026 Deniz Tunç
+- [bosectl](https://github.com/aaronsb/bosectl), MIT License, Copyright (c) 2026 Aaron Bockelie
+- [momentumctl](https://codeberg.org/galen/momentumctl), MIT License, Copyright (c) 2026 Galen Abell
+- [sennheiser-desktop-client](https://github.com/Oein/sennheiser-desktop-client), no licence stated
+- [Boat-hearables-desktop](https://github.com/jaydeeppatil23/Boat-hearables-desktop), GNU GPL v3.0
+- [Gadgetbridge](https://codeberg.org/Freeyourgadget/Gadgetbridge), GNU AGPL v3.0

@@ -66,9 +66,10 @@ struct MenuView: View {
         HStack(spacing: 10) {
             BatteryRing(level: buds.link == .connected ? buds.budsBattery : nil,
                         charging: buds.budsCharging,
+                        symbol: buds.symbol,
                         size: 34)
             VStack(alignment: .leading, spacing: 0) {
-                Text(buds.deviceName).font(.popoverHeading).lineLimit(1)
+                Text(buds.title).font(.popoverHeading).lineLimit(1)
                     .minimumScaleFactor(0.85)  // long custom Bluetooth names
                 Text(subtitle).font(.popoverBody).foregroundStyle(.secondary).lineLimit(1)
                     .minimumScaleFactor(0.85)
@@ -87,7 +88,7 @@ struct MenuView: View {
             Button("Settings…") { openSettings() }.keyboardShortcut(",")
             Button("Reconnect") { buds.reconnect() }
             if buds.pairs.count > 1 {
-                Picker("Earbuds", selection: Binding(get: { buds.currentPair ?? "" }, set: { buds.use($0) })) {
+                Picker("Switch to", selection: Binding(get: { buds.currentPair ?? "" }, set: { buds.use($0) })) {
                     ForEach(buds.pairs) { Text($0.name).tag($0.id) }
                 }
                 .pickerStyle(.menu)
@@ -171,10 +172,10 @@ struct MenuView: View {
     /// right bud ends where the card buttons end, with the case in the middle. The buds report the
     /// case only while its lid is open; after that its last level shows dimmed, and with no reading
     /// at all the case is left out.
-    /// Headphones give one level, and some earbuds none at all.
+    /// Headphones give one level, and so do some earbuds; others give none at all.
     private var batteries: some View {
         HStack(spacing: 0) {
-            if buds.left != nil || buds.right != nil || !buds.isBasic {
+            if buds.left != nil || buds.right != nil || (buds.single == nil && !buds.isBasic && !buds.isHeadphones) {
                 BatteryLabel(symbol: "airpod.left", battery: buds.left)
                     .frame(maxWidth: .infinity, alignment: .leading)
                 if let caseLabel {
@@ -185,15 +186,21 @@ struct MenuView: View {
                 BatteryLabel(symbol: "airpod.right", battery: buds.right)
                     .frame(maxWidth: .infinity, alignment: .trailing)
             } else {
-                if let single = buds.single {
-                    BatteryLabel(symbol: "headphones", battery: single)
-                } else {
-                    Text("No battery level from these earbuds")
+                let icon = buds.isHeadphones ? "headphones" : "earbuds"
+                if buds.single == nil {
+                    Text("No battery level from these \(buds.isHeadphones ? "headphones" : "earbuds")")
                         .font(.popoverBody)
                         .foregroundStyle(.secondary)
+                    Spacer(minLength: 8)
+                    caseLabel
+                } else if let caseLabel {
+                    BatteryLabel(symbol: icon, battery: buds.single)
+                    Spacer(minLength: 8)
+                    caseLabel
+                } else {
+                    // Alone on the row, so it says what it is and fills the row from edge to edge.
+                    BatteryLabel(symbol: icon, battery: buds.single, title: "Battery")
                 }
-                Spacer(minLength: 8)
-                caseLabel
             }
         }
         .padding(.horizontal, 10)
@@ -215,7 +222,8 @@ struct MenuView: View {
     private var disconnected: some View {
         HStack(spacing: 8) {
             if connecting { ProgressView().controlSize(.small) }
-            Text(connecting ? "Connecting…" : buds.released ? "Buds are with \(phoneName)" : "Buds not connected to this Mac")
+            Text(connecting ? "Connecting…" : buds.released ? "\(buds.noun.capitalized) are with \(phoneName)"
+                 : buds.isHeadphones ? "Not connected to this Mac" : "Buds not connected to this Mac")
                 .font(.popoverBody)
                 .foregroundStyle(.secondary)
             Spacer(minLength: 0)
@@ -262,11 +270,17 @@ private struct BatteryLabel: View {
     let battery: BudsState.Battery?
     /// Set when `battery` is a remembered reading rather than a live one.
     var lastSeen: Date? = nil
+    /// Written after the icon, with the level at the other end of the row.
+    var title: String? = nil
 
     var body: some View {
         // The icon sits in an 18 pt column with 8 pt after it, like the cards' icons.
         HStack(spacing: 8) {
             Image(systemName: symbol).font(.system(size: 11)).foregroundStyle(.secondary).frame(width: 18)
+            if let title {
+                Text(title).font(.popoverBody).foregroundStyle(.secondary)
+                Spacer(minLength: 0)
+            }
             if battery?.charging == true {
                 Image(systemName: "bolt.fill").font(.system(size: 8)).foregroundStyle(.green)
             }

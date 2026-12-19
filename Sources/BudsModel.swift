@@ -137,11 +137,13 @@ enum BudsSwitch: UInt8, CaseIterable, Identifiable {
         }
     }
 
-    var detail: String {
+    func detail(headphones: Bool) -> String {
         switch self {
-        case .spatialAudio: "Spatial sound made by the buds."
+        case .spatialAudio: "Spatial sound made by the \(headphones ? "headphones" : "buds")."
         case .bassBoost: "Deeper bass, at a level you pick."
-        case .wearDetection: "Pauses when you take a bud out and plays when you put it back."
+        case .wearDetection:
+            headphones ? "Pauses when you take them off and plays when you put them back on."
+                : "Pauses when you take a bud out and plays when you put it back."
         case .smartVolume: "Adjusts the volume to the noise around you."
         case .vocalEnhance: "Brings voices forward in calls and videos."
         }
