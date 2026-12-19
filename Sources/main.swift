@@ -112,7 +112,7 @@ if args.contains("--sdp") {
     //   BudsControl.app/Contents/MacOS/BudsControl --cli status
     //   BudsControl.app/Contents/MacOS/BudsControl --cli anc|transparency|off|smart|max|moderate|mild
     //   ... --cli eq=0 | custom=5,0,3,1,4,3 | lowlatency=on | find=on | gesture=left,doubleTap,next
-    //   ... --cli callgesture=left,hold,decline | slide=left,switchTrack
+    //   ... --cli callgesture=left,hold,decline | slide=left,switchTrack | holdmodes=anc,transparency
     //   ... --cli status --basic   treats the buds as a brand the app doesn't know
     let action = args.count > i + 1 ? args[i + 1] : "status"
     let buds = BudsController()
@@ -159,6 +159,9 @@ if args.contains("--sdp") {
                    let act = GestureAction.allCases.first(where: { "\($0)" == g[2] }) {
                     buds.setGesture(act, for: gesture, side: side)
                 }
+            case "holdmodes":
+                let modes = Set(value.split(separator: ",").compactMap { HoldMode(rawValue: String($0)) })
+                buds.setHoldModes(modes)
             case "slide":
                 let g = value.split(separator: ",").map(String.init)
                 if g.count == 2, let side = EarSide.allCases.first(where: { "\($0)" == g[0] }),
@@ -192,6 +195,8 @@ if args.contains("--sdp") {
         print("eq:      \(buds.eqID.map(String.init) ?? "?") \(buds.currentEQ?.name ?? "")"
               + (buds.activeCustomEQ.map { " " + $0.bands.map { "\($0.hz)Hz:\($0.gain)" }.joined(separator: " ") } ?? ""))
         print("lowlat:  \(buds.gameMode.map { $0 ? "on" : "off" } ?? "?")")
+        print("hold:    " + (buds.holdModes.map { set in HoldMode.allCases.filter(set.contains).map(\.rawValue).joined(separator: ",") } ?? "-")
+              + " of " + buds.holdModeChoices.map(\.rawValue).joined(separator: ","))
         print("switches: " + BudsSwitch.allCases.map { "\($0)=\(buds.switches[$0].map { $0 ? "on" : "off" } ?? "-")" }
               .joined(separator: " "))
         print("prompt:  \(buds.promptVolume.map(String.init) ?? "-")  bass level: \(buds.bassLevel.map(String.init) ?? "-")"

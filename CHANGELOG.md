@@ -2,6 +2,12 @@
 
 The full notes for each version are on the [releases page](https://github.com/amarsakore/BudsControl/releases).
 
+## Unreleased
+
+**Added**, on OnePlus, OPPO and realme buds that have them
+- Choose which noise modes touch & hold switches between.
+- Dual connection: a switch, and the devices the buds know.
+
 ## 2.0.0 (2026-12-19)
 
 Buds Control is now universal: it works with earbuds and headphones of every brand.

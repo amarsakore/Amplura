@@ -140,6 +140,10 @@ class BudsDriver {
     var supportsFitTest: Bool { false }
     /// The levels bass boost has.
     var bassRange: ClosedRange<Int> { -5...5 }
+    /// The modes touch & hold can switch between on these buds, once they've said which it uses.
+    var holdModeChoices: [HoldMode] { [] }
+    /// The fewest modes touch & hold can switch between.
+    var holdModeMinimum: Int { 1 }
 
     /// Whether to show a setting: the buds must have answered for it, so a control never appears
     /// for something the model can't do.
@@ -167,6 +171,8 @@ class BudsDriver {
     func setGoldenSound(_ on: Bool) {}
     func setSwitch(_ setting: BudsSwitch, _ on: Bool) {}
     func setPromptVolume(_ level: Int) {}
+    /// At least `holdModeMinimum` of `holdModeChoices`.
+    func setHoldModes(_ modes: Set<HoldMode>) {}
     func setBassLevel(_ level: Int) {}
     func setEQ(_ id: UInt8) {}
     /// Loads band gains, and a new name if there is one, into the custom EQ and switches to it.

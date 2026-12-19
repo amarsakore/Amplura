@@ -47,12 +47,13 @@ paired devices. Replies use the request's command with the high bit set (`0106` 
 | `0109` | wear status |
 | `010C [01 01]` | noise mode → bitmask |
 | `0404 [01 01 <mask>]` | set noise mode |
+| `010C [02 01]` / `0404 [02 01 <mask>]` | read / set the modes touch & hold switches between, with the same mask bits; one set for both buds, pushed as `03 02 01 <mask>`. An accepted set can still lose a bit, so it's read back |
 | `0112` | paired devices (multipoint) |
 | `0200` | which push types the buds offer (`04` = fit check result) |
 | `0205 [count, ids…]` | subscribe to pushes (battery, wear, noise mode and paired devices), kept to the ones `0200` offers |
 | `0204` | push from the buds; the first byte is the subscription type |
 | `0108` / `0401 [count (side context gesture action)…]` | read / set touch gestures, several in one message; context `01` music, `06` during a call |
-| `010D [n ids…]` / `0403 [id on]` | read / set on-off features: `04` auto play and pause, `06` low latency, `09` clear voices, `0B` Golden Sound, `1B` 3D audio, `1C` smart volume, `1D` bass boost |
+| `010D [n ids…]` / `0403 [id on]` | read / set on-off features: `04` auto play and pause, `06` low latency, `09` clear voices, `0B` Golden Sound, `11` dual connection, `1B` 3D audio, `1C` smart volume, `1D` bass boost |
 | `0503 [n (id value)…]` | push when a feature switch changes |
 | `0124` / `041B [FB 05 level]` | read / set the bass boost level (−5…+5) |
 | `0130` / `0427 [level]` | read / set the prompt volume (1…10) |

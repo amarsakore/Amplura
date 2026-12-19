@@ -199,8 +199,9 @@ Buds Control stands on the work of people who took earbuds apart byte by byte an
   ([#20](https://github.com/amarsakore/BudsControl/pull/20))
 - **Artsem Kniazeu** ([@artsemkniazeu](https://github.com/artsemkniazeu)): single tap, slide and call gestures
   ([#27](https://github.com/amarsakore/BudsControl/pull/27)), the case's last battery level
-  ([#25](https://github.com/amarsakore/BudsControl/pull/25)), and selectors without dead spots
-  ([#24](https://github.com/amarsakore/BudsControl/pull/24))
+  ([#25](https://github.com/amarsakore/BudsControl/pull/25)), selectors without dead spots
+  ([#24](https://github.com/amarsakore/BudsControl/pull/24)), and dual connection and the modes touch & hold switches
+  between ([#37](https://github.com/amarsakore/BudsControl/pull/37))
 
 ### Protocol research
 
