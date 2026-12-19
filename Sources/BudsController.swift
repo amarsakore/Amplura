@@ -273,6 +273,8 @@ final class BudsController: NSObject, ObservableObject, BudsLink, IOBluetoothRFC
     func setGoldenSound(_ on: Bool) { driver?.setGoldenSound(on) }
     func setSwitch(_ setting: BudsSwitch, _ on: Bool) { driver?.setSwitch(setting, on) }
     func setPromptVolume(_ level: Int) { driver?.setPromptVolume(level) }
+    var holdModeChoices: [HoldMode] { driver?.holdModeChoices ?? [] }
+    func setHoldModes(_ modes: Set<HoldMode>) { driver?.setHoldModes(modes) }
     func setBassLevel(_ level: Int) { driver?.setBassLevel(level) }
     func findBuds(_ start: Bool) { driver?.findBuds(start) }
 
