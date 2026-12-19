@@ -11,6 +11,7 @@ Amplura is Buds Control plus the Mac's sound: volume, output switching and a boo
 - The menu bar icon and the panel are Amplura's own (`GlassPanel.swift`), not a `MenuBarExtra`, which puts the content on a flat grey box. Settings is still a SwiftUI window, opened with the action `SettingsCommand` picks up from the app's menu.
 - The panel's window is clear, reaches the bottom of the screen and never resizes while it's open; resizing it frame by frame made the panel jitter. Only the glass in it moves, on SwiftUI's own animation. Clicks on the clear part go to whatever is behind and close the panel.
 - The glass is two sheets: sound and the buds' main controls, and the second one behind the chevron, which flows out of the first. Nothing on a sheet is glass itself (`PanelStyle`, `cardSurface` and `panelPillButton` in `GlassCompat.swift`): glass can't see through glass, so stacking it only turns it grey. Buds Control keeps its cards and glass buttons.
+- Every row sits on one grid (`PanelStyle`): icons centred in a 30 pt column 14 pt from the edge, text and sliders starting at 54 pt, buttons ending 14 pt from the other edge, all round buttons 24 pt, and 12 pt above and below what's between two hairlines. With one output the header already names it, so the list is left out.
 - Text in the panel has two styles: headings (11 pt semibold) and everything else (10 pt medium). What's selected shows in its colour and pill, never in bolder text.
 
 ## The booster

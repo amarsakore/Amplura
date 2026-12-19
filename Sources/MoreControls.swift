@@ -234,12 +234,12 @@ struct Card<Content: View>: View {
         VStack(alignment: .leading, spacing: 8) {
             if let title {
                 // Same icon column and title style as a Row, so every card's title starts in one place.
-                HStack(spacing: 8) {
+                HStack(spacing: PanelStyle.iconGap) {
                     if let symbol {
                         Image(systemName: symbol)
                             .font(.system(size: 12, weight: .semibold))
                             .foregroundStyle(.secondary)
-                            .frame(width: 18)
+                            .frame(width: PanelStyle.iconColumn)
                     }
                     Text(title).font(.popoverHeading)
                     if let action {
@@ -251,7 +251,7 @@ struct Card<Content: View>: View {
             }
             content()
         }
-        .padding(.vertical, 10)
+        .padding(.vertical, PanelStyle.sectionPadding)
         .padding(.horizontal, PanelStyle.inset)
         .frame(maxWidth: .infinity, alignment: .leading)
         .cardSurface()
@@ -265,11 +265,11 @@ private struct Row<Accessory: View>: View {
     @ViewBuilder let accessory: () -> Accessory
 
     var body: some View {
-        HStack(spacing: 8) {
+        HStack(spacing: PanelStyle.iconGap) {
             Image(systemName: symbol)
                 .font(.system(size: 12, weight: .semibold))
                 .foregroundStyle(.secondary)
-                .frame(width: 18)
+                .frame(width: PanelStyle.iconColumn)
             VStack(alignment: .leading, spacing: 0) {
                 Text(title).font(.popoverHeading)
                 // One line, so every card is the same height.

@@ -203,23 +203,23 @@ struct BudsControls: View {
 
     // MARK: Battery — one compact line
 
-    /// Inset like a card's content: the left bud's % starts where the card titles start and the
-    /// right bud ends where the card buttons end, with the case in the middle. The buds report the
-    /// case only while its lid is open; after that its last level shows dimmed, and with no reading
+    /// In Buds Control the left bud's % starts where the card titles start and the right bud ends
+    /// where the card buttons end, with the case in the middle; Amplura spreads them evenly. The buds
+    /// report the case only while its lid is open; after that its last level shows dimmed, and with no reading
     /// at all the case is left out.
     /// Headphones give one level, and so do some earbuds; others give none at all.
     private var batteries: some View {
         HStack(spacing: 0) {
             if buds.left != nil || buds.right != nil || (buds.single == nil && !buds.isBasic && !buds.isHeadphones) {
                 BatteryLabel(symbol: "airpod.left", battery: buds.left)
-                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .frame(maxWidth: .infinity, alignment: PanelStyle.batteryEdges.left)
                 if let caseLabel {
                     caseLabel
                         .frame(maxWidth: .infinity, alignment: .center)
                         .transition(.opacity)
                 }
                 BatteryLabel(symbol: "airpod.right", battery: buds.right)
-                    .frame(maxWidth: .infinity, alignment: .trailing)
+                    .frame(maxWidth: .infinity, alignment: PanelStyle.batteryEdges.right)
             } else {
                 let icon = buds.isHeadphones ? "headphones" : "earbuds"
                 if buds.single == nil {
@@ -230,8 +230,9 @@ struct BudsControls: View {
                     caseLabel
                 } else if let caseLabel {
                     BatteryLabel(symbol: icon, battery: buds.single)
-                    Spacer(minLength: 8)
+                        .frame(maxWidth: .infinity, alignment: PanelStyle.batteryEdges.left)
                     caseLabel
+                        .frame(maxWidth: .infinity, alignment: PanelStyle.batteryEdges.right)
                 } else {
                     // Alone on the row, so it says what it is and fills the row from edge to edge.
                     BatteryLabel(symbol: icon, battery: buds.single, title: "Battery")
@@ -255,8 +256,16 @@ struct BudsControls: View {
 
     /// Same row as before; after Release to phone it says where the buds are and offers to bring them back.
     private var disconnected: some View {
-        HStack(spacing: 8) {
+        HStack(spacing: PanelStyle.iconGap) {
+            #if AMPLURA
+            Group {
+                if connecting { ProgressView().controlSize(.small) } else { Image(systemName: buds.symbol).font(.system(size: 12, weight: .semibold)) }
+            }
+            .foregroundStyle(.secondary)
+            .frame(width: PanelStyle.iconColumn)
+            #else
             if connecting { ProgressView().controlSize(.small) }
+            #endif
             Text(connecting ? "Connecting…" : buds.released ? "\(buds.noun.capitalized) are with \(buds.phoneName)"
                  : buds.isHeadphones ? "Not connected to this Mac" : "Buds not connected to this Mac")
                 .font(.popoverBody)
@@ -310,9 +319,10 @@ private struct BatteryLabel: View {
     var title: String? = nil
 
     var body: some View {
-        // The icon sits in an 18 pt column with 8 pt after it, like the cards' icons.
-        HStack(spacing: 8) {
-            Image(systemName: symbol).font(.system(size: 11)).foregroundStyle(.secondary).frame(width: 18)
+        // With a title it's a row like the cards', its icon in their column.
+        HStack(spacing: title == nil ? PanelStyle.batteryGap : PanelStyle.iconGap) {
+            Image(systemName: symbol).font(.system(size: 11)).foregroundStyle(.secondary)
+                .frame(width: title == nil ? PanelStyle.batteryIcon : PanelStyle.iconColumn)
             if let title {
                 Text(title).font(.popoverBody).foregroundStyle(.secondary)
                 Spacer(minLength: 0)

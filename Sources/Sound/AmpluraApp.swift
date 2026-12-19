@@ -108,6 +108,8 @@ struct AmpluraMenu: View {
 
     static let width: CGFloat = 256
     private static let gap: CGFloat = 8
+    /// Half of its 2.5 pt line lies outside this, which makes it exactly as wide as the icon column.
+    private static let ring = PanelStyle.iconColumn - 2.5
     private static let flow = Animation.spring(response: 0.4, dampingFraction: 0.82)
 
     /// The buds are here (or just coming), whether or not the sound goes to them.
@@ -122,13 +124,12 @@ struct AmpluraMenu: View {
         GlassEffectContainer(spacing: Self.gap) {
             VStack(spacing: Self.gap) {
                 VStack(spacing: 0) {
-                    header.padding(.horizontal, PanelStyle.inset).padding(.vertical, 12)
-                    SoundCard(sound: sound, buds: buds)
+                    header.padding(.horizontal, PanelStyle.inset).padding(.vertical, PanelStyle.sectionPadding)
+                    SoundCard(sound: sound, buds: buds, headerShowsOutput: !budsHere)
                     if budsHere {
                         BudsControls(buds: buds, mainOnly: true)
                             .padding(.horizontal, PanelStyle.inset)
-                            .padding(.top, 10)
-                            .padding(.bottom, 12)
+                            .padding(.vertical, PanelStyle.sectionPadding)
                             .cardSurface()
                             .transition(.opacity)
                     }
@@ -155,14 +156,17 @@ struct AmpluraMenu: View {
     }
 
     private var header: some View {
-        HStack(spacing: 10) {
-            if budsHere {
-                BatteryRing(level: buds.link == .connected ? buds.budsBattery : nil,
-                            charging: buds.budsCharging, symbol: buds.symbol, size: 34)
-            } else {
-                VolumeRing(level: sound.muted || !sound.hasVolume ? 0 : sound.volume,
-                           symbol: sound.current?.symbol ?? "speaker.slash.fill", size: 34)
+        HStack(spacing: PanelStyle.iconGap) {
+            Group {
+                if budsHere {
+                    BatteryRing(level: buds.link == .connected ? buds.budsBattery : nil,
+                                charging: buds.budsCharging, symbol: buds.symbol, size: Self.ring)
+                } else {
+                    VolumeRing(level: sound.muted || !sound.hasVolume ? 0 : sound.volume,
+                               symbol: sound.current?.symbol ?? "speaker.slash.fill", size: Self.ring)
+                }
             }
+            .frame(width: PanelStyle.iconColumn, height: PanelStyle.iconColumn)
             VStack(alignment: .leading, spacing: 0) {
                 Text(budsHere ? buds.title : sound.current?.name ?? "No sound output").font(.popoverHeading).lineLimit(1)
                     .minimumScaleFactor(0.85)

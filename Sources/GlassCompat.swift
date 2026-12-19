@@ -111,14 +111,33 @@ extension View {
 /// What the popover's pieces are made of. Buds Control has softly filled cards and glass buttons on
 /// one sheet. Amplura's sheets are glass themselves, so what's on them is flat, with hairlines
 /// between sections: glass can't look through other glass, and stacking it only turns it grey.
+///
+/// Every row sits on one grid: icons are centred in one column, text and sliders start at one edge
+/// after it, and buttons end at the other side's inset.
 enum PanelStyle {
     #if AMPLURA
     /// From the sheet's edge to its icons, text and selectors, all in one line.
     static let inset: CGFloat = 14
+    /// The battery levels are spread evenly, each close to its icon, like the selectors above them.
     static let batteryInset: CGFloat = 0
+    static let batteryIcon: CGFloat? = nil
+    static let batteryGap: CGFloat = 5
+    static let batteryEdges: (left: Alignment, right: Alignment) = (.center, .center)
+    static let iconColumn: CGFloat = 30
+    static let iconGap: CGFloat = 10
+    /// Above and below what's between two hairlines.
+    static let sectionPadding: CGFloat = 12
+    static let roundButton: CGFloat = 24
     #else
     static let inset: CGFloat = 10
     static let batteryInset: CGFloat = 10
+    static let batteryIcon: CGFloat? = 18
+    static let batteryGap: CGFloat = 8
+    static let batteryEdges: (left: Alignment, right: Alignment) = (.leading, .trailing)
+    static let iconColumn: CGFloat = 18
+    static let iconGap: CGFloat = 8
+    static let sectionPadding: CGFloat = 10
+    static let roundButton: CGFloat = 20
     #endif
 }
 
@@ -217,7 +236,7 @@ private final class Hovering: ObservableObject {
 struct CardIconButton: View {
     /// The height of the small pill buttons beside it (Play, Stop, Release), so a card's
     /// controls share one height.
-    static let size: CGFloat = 20
+    static let size = PanelStyle.roundButton
 
     let symbol: String
     let help: String
