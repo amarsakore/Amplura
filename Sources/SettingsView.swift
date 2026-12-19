@@ -112,7 +112,7 @@ private struct SetupSettings: View {
 
     private var about: some View {
         Section("These buds") {
-            LabeledContent("Model", value: buds.model.name.isEmpty ? buds.deviceName : buds.model.name)
+            LabeledContent("Model", value: buds.modelName)
             if let firmware = buds.firmware { LabeledContent("Firmware", value: firmware) }
         }
     }
@@ -445,19 +445,19 @@ private struct DeveloperSettings: View {
                 LabeledContent("Address", value: buds.address ?? "—")
                 LabeledContent("RFCOMM channel", value: buds.channelID.map(String.init) ?? "—")
                 LabeledContent("Product ID", value: buds.productID ?? "—")
-                LabeledContent("Active noise bit", value: buds.noiseBit.map { "bit \($0)" } ?? "—")
+                LabeledContent("Active noise bit", value: buds.oppo?.noiseBit.map { "bit \($0)" } ?? "—")
             }
 
             Section {
-                ForEach(buds.layout.sorted { $0.key < $1.key }, id: \.key) { bit, type in
+                ForEach((buds.oppo?.noiseBits ?? [:]).sorted { $0.key < $1.key }, id: \.key) { bit, type in
                     HStack {
                         Text("bit \(bit)").monospacedDigit().foregroundStyle(.secondary).frame(width: 50, alignment: .leading)
                         Text(ModeType.name(type))
                         Spacer()
-                        if buds.noiseBit == bit {
+                        if buds.oppo?.noiseBit == bit {
                             Image(systemName: "checkmark").foregroundStyle(Color.accentColor)
                         } else {
-                            Button("Apply") { buds.setNoiseBit(bit) }.buttonStyle(.glass).controlSize(.small)
+                            Button("Apply") { buds.oppo?.setNoiseBit(bit) }.buttonStyle(.glass).controlSize(.small)
                         }
                     }
                 }
@@ -503,11 +503,11 @@ private struct DeveloperSettings: View {
                 }
                 .labelsHidden()
                 HStack {
-                    Button("Product ID") { buds.sendRaw(command: Command.productID, payload: []) }
-                    Button("Battery") { buds.sendRaw(command: Command.battery, payload: []) }
-                    Button("Noise mode") { buds.sendRaw(command: Command.noiseQuery, payload: [1, 1]) }
+                    Button("Product ID") { buds.oppo?.sendRaw(command: Command.productID, payload: []) }
+                    Button("Battery") { buds.oppo?.sendRaw(command: Command.battery, payload: []) }
+                    Button("Noise mode") { buds.oppo?.sendRaw(command: Command.noiseQuery, payload: [1, 1]) }
                     Spacer()
-                    Button("Scan 0x0101–0x0120") { buds.scanQueries() }
+                    Button("Scan 0x0101–0x0120") { buds.oppo?.scanQueries() }
                         .help("Sends every query command once; answers show up in the packet log.")
                 }
                 .buttonStyle(.glass)
@@ -545,7 +545,7 @@ private struct DeveloperSettings: View {
         guard let cmd = UInt16(raw.commandHex.filter(\.isHexDigit), radix: 16) else { return }
         let digits = Array(raw.payloadHex.filter(\.isHexDigit))
         let payload = stride(from: 0, to: digits.count - 1, by: 2).compactMap { UInt8(String(digits[$0...$0 + 1]), radix: 16) }
-        buds.sendRaw(command: cmd, payload: payload)
+        buds.oppo?.sendRaw(command: cmd, payload: payload)
     }
 }
 

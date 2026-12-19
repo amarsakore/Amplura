@@ -60,52 +60,14 @@ enum Feature {
     static let bassBoost: UInt8 = 0x1D  // HeyMelody's BassWave
 }
 
-/// On/off settings beyond low latency and Golden Sound, shown only when the buds report them.
-enum BudsSwitch: UInt8, CaseIterable, Identifiable {
-    case spatialAudio = 0x1B, bassBoost = 0x1D, wearDetection = 0x04, smartVolume = 0x1C, vocalEnhance = 0x09
-
-    var id: UInt8 { rawValue }
-
-    var title: String {
-        switch self {
-        case .spatialAudio: "3D audio"
-        case .bassBoost: "Bass boost"
-        case .wearDetection: "Auto play and pause"
-        case .smartVolume: "Smart volume"
-        case .vocalEnhance: "Clear voices"
-        }
-    }
-
-    var detail: String {
-        switch self {
-        case .spatialAudio: "Spatial sound made by the buds."
-        case .bassBoost: "Deeper bass, at a level you pick."
-        case .wearDetection: "Pauses when you take a bud out and plays when you put it back."
-        case .smartVolume: "Adjusts the volume to the noise around you."
-        case .vocalEnhance: "Brings voices forward in calls and videos."
-        }
-    }
-}
-
-/// How well an ear tip seals, from the fit check: 1 good, 0 average, 6 poor.
-enum FitResult: Equatable {
-    case good, average, poor, notMeasured
-
+extension FitResult {
+    /// Result codes in the fit check's push.
     init(code: UInt8) {
         switch code {
         case 1: self = .good
         case 0: self = .average
         case 6: self = .poor
         default: self = .notMeasured
-        }
-    }
-
-    var title: String {
-        switch self {
-        case .good: "Good seal"
-        case .average: "Average seal"
-        case .poor: "Poor seal"
-        case .notMeasured: "Not measured"
         }
     }
 }
@@ -190,40 +152,7 @@ enum NoiseModeReport {
     }
 }
 
-enum NoiseMode: String, CaseIterable, Identifiable {
-    case off, transparency, anc
-    var id: String { rawValue }
-
-    var title: String {
-        switch self {
-        case .off: "Off"
-        case .transparency: "Transparency"
-        case .anc: "Noise Cancellation"
-        }
-    }
-
-    var shortTitle: String {
-        switch self {
-        case .off: "Off"
-        case .transparency: "Transparency"
-        case .anc: "ANC"
-        }
-    }
-
-    var symbol: String {
-        switch self {
-        case .off: "circle.slash"
-        case .transparency: "ear.and.waveform"
-        case .anc: "waveform.slash"
-        }
-    }
-}
-
-enum ANCLevel: String, CaseIterable, Identifiable {
-    case smart, max, moderate, mild, adaptive
-    var id: String { rawValue }
-    var title: String { rawValue.capitalized }
-
+extension ANCLevel {
     /// HeyMelody "modeType" for this level.
     var modeType: Int {
         switch self {
@@ -275,34 +204,6 @@ enum ModeType {
 
 // MARK: - Equalizer
 
-/// One choice in the equalizer row: a preset on the buds, or one of the app's saved EQs.
-struct EQPreset: Identifiable, Hashable {
-    enum Source: Hashable { case buds(UInt8), saved(Int) }
-    let id: Source
-    let name: String
-}
-
-/// A custom EQ kept in the app. The buds have one custom slot; choosing a saved EQ loads its
-/// name and band gains into it.
-struct SavedEQ: Codable, Equatable {
-    var name: String
-    var gains: [Int]
-}
-
-/// A user EQ stored on the buds: bands of (frequency in Hz, gain in dB) within min...max dB.
-struct CustomEQ: Equatable {
-    var id: UInt8
-    var name: String
-    var minGain: Int
-    var maxGain: Int
-    var bands: [(hz: Int, gain: Int)]
-
-    static func == (a: CustomEQ, b: CustomEQ) -> Bool {
-        a.id == b.id && a.name == b.name && a.minGain == b.minGain && a.maxGain == b.maxGain
-            && a.bands.map(\.hz) == b.bands.map(\.hz) && a.bands.map(\.gain) == b.bands.map(\.gain)
-    }
-}
-
 enum EQPresets {
     /// English names for HeyMelody's EQ "modeType"s (translated from the app's Chinese titles, via
     /// RawS-Music). Built-in presets aren't reported by the buds, so the catalog lists each model's.
@@ -348,123 +249,6 @@ enum EQPresets {
         case 103: "Clear Vocals"
         case 104: "Clear Bass"
         default: "Preset \(type)"
-        }
-    }
-}
-
-// MARK: - Gestures
-
-enum EarSide: UInt8, CaseIterable, Identifiable {
-    case left = 1, right = 2
-    var id: UInt8 { rawValue }
-    var title: String { self == .left ? "Left" : "Right" }
-}
-
-/// Touch gestures in the music context. On the wire a gesture is two bytes: context (01 = music,
-/// 06 = during a call) then the gesture code.
-enum Gesture: UInt8, CaseIterable, Identifiable {
-    case singleTap = 1, doubleTap = 2, tripleTap = 3, hold = 4
-    var id: UInt8 { rawValue }
-
-    var title: String {
-        switch self {
-        case .singleTap: "Single tap"
-        case .doubleTap: "Double tap"
-        case .tripleTap: "Triple tap"
-        case .hold: "Touch & hold"
-        }
-    }
-}
-
-/// What sliding a finger along a bud's stem does (music gesture 05). With None the buds drop the
-/// 01-05 entry and report 02-05 and 03-05 as 00 instead; writing 01-05 00 gets the same state.
-enum SlideAction: UInt8, CaseIterable, Identifiable {
-    case none = 0x00, volume = 0x07, switchTrack = 0x0A
-    var id: UInt8 { rawValue }
-
-    var title: String {
-        switch self {
-        case .none: "None"
-        case .volume: "Volume"
-        case .switchTrack: "Switch track"
-        }
-    }
-
-    var symbol: String {
-        switch self {
-        case .none: "nosign"
-        case .volume: "speaker.wave.2.fill"
-        case .switchTrack: "forward.end.alt.fill"
-        }
-    }
-}
-
-/// Gestures in the call context (06). The buds also report a triple tap there, which HeyMelody
-/// doesn't offer, so it's left alone.
-enum CallGesture: UInt8, CaseIterable, Identifiable {
-    case doubleTap = 2, hold = 6
-    var id: UInt8 { rawValue }
-
-    var title: String {
-        switch self {
-        case .doubleTap: "Double tap"
-        case .hold: "Long touch & hold"
-        }
-    }
-}
-
-/// What a call gesture does. Codes from the buds' own gesture list, matched against HeyMelody.
-enum CallAction: UInt8, CaseIterable, Identifiable {
-    case none = 0x00, decline = 0x1C, answerOrEnd = 0x1D
-    var id: UInt8 { rawValue }
-
-    var title: String {
-        switch self {
-        case .none: "None"
-        case .decline: "Decline call"
-        case .answerOrEnd: "Answer / end call"
-        }
-    }
-
-    var symbol: String {
-        switch self {
-        case .none: "nosign"
-        case .decline: "phone.down.fill"
-        case .answerOrEnd: "phone.fill"
-        }
-    }
-}
-
-enum GestureAction: UInt8, CaseIterable, Identifiable {
-    case none = 0x00, playPause = 0x01, assistant = 0x03, assistantRealme = 0x04, previous = 0x05, next = 0x06
-    case noiseControl = 0x08, volumeUp = 0x0B, volumeDown = 0x0C, lowLatency = 0x11
-    var id: UInt8 { rawValue }
-
-    var title: String {
-        switch self {
-        case .none: "None"
-        case .playPause: "Play / Pause"
-        case .assistant, .assistantRealme: "Voice assistant"
-        case .previous: "Previous track"
-        case .next: "Next track"
-        case .noiseControl: "Noise control"
-        case .volumeUp: "Volume up"
-        case .volumeDown: "Volume down"
-        case .lowLatency: "Low latency"
-        }
-    }
-
-    var symbol: String {
-        switch self {
-        case .none: "nosign"
-        case .playPause: "playpause.fill"
-        case .assistant, .assistantRealme: "mic.fill"
-        case .previous: "backward.fill"
-        case .next: "forward.fill"
-        case .noiseControl: "waveform"
-        case .volumeUp: "speaker.plus.fill"
-        case .volumeDown: "speaker.minus.fill"
-        case .lowLatency: "gamecontroller.fill"
         }
     }
 }

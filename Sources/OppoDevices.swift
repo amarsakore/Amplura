@@ -4,12 +4,7 @@ enum Brand {
     case oneplus, oppo, realme
 }
 
-/// Settings that only some models have. The popover shows one only when nothing rules it out:
-/// the catalog lists it (when the catalog knows the model), the buds' capability reply has its bit
-/// set (when they send one), and the buds have answered a query for it.
-enum DeviceFeature: CaseIterable {
-    case noiseControl, equalizer, customEQ, lowLatency, findBuds, gestures
-
+extension DeviceFeature {
     /// Bit in the buds' capability bitmap (reply to 0x0100) for the commands this feature uses,
     /// per HeyMelody's capability map (via RawS-Music).
     var capabilityBit: Int {

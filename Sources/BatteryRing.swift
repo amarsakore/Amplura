@@ -44,7 +44,7 @@ enum MenuBarBattery: String, CaseIterable, Identifiable {
     }
 
     /// The text beside the icon, or nil for none.
-    func text(left: BudsController.Battery?, right: BudsController.Battery?) -> String? {
+    func text(left: BudsState.Battery?, right: BudsState.Battery?) -> String? {
         let charging = left?.charging == true || right?.charging == true
         let bolt = charging ? "⚡︎" : ""
         switch self {

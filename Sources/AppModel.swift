@@ -69,11 +69,11 @@ final class AppModel: ObservableObject {
     }
 
     private func observeBattery() {
-        Publishers.CombineLatest(buds.$left, buds.$right).receive(on: DispatchQueue.main)
-            .sink { [weak self] left, right in
+        buds.$state.map { [$0.left, $0.right] }.removeDuplicates().receive(on: DispatchQueue.main)
+            .sink { [weak self] batteries in
                 guard let self else { return }
-                let level = [left?.level, right?.level].compactMap { $0 }.min()
-                let charging = left?.charging == true || right?.charging == true
+                let level = batteries.compactMap { $0?.level }.min()
+                let charging = batteries.contains { $0?.charging == true }
                 self.lowBattery.update(level: level, charging: charging, deviceName: self.buds.deviceName)
             }
             .store(in: &observers)
