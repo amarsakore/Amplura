@@ -196,7 +196,7 @@ final class BudsController: NSObject, ObservableObject, BudsLink, IOBluetoothRFC
         // Safety net for every path above: if the buds are connected to this Mac but the app
         // isn't talking to them, connect — no Retry click needed.
         healthTimer = Timer.common(3, repeats: true) { [weak self] in
-            guard let self, !self.released, self.link == .searching, Date() >= self.nextOpen, self.findBuds() != nil else { return }
+            guard let self, !self.released, !self.sentAway, self.link == .searching, Date() >= self.nextOpen, self.findBuds() != nil else { return }
             self.log?(.info, "buds are connected but the app isn't, connecting")
             self.retryCount = 0
             self.connect()
@@ -207,6 +207,7 @@ final class BudsController: NSObject, ObservableObject, BudsLink, IOBluetoothRFC
     func reconnect() {
         // After Release to phone, an explicit reconnect means "bring them back".
         if released { useOnThisMac(); return }
+        sentAway = false
         quiet = []
         failedOpens = 0
         restart()
@@ -685,6 +686,7 @@ final class BudsController: NSObject, ObservableObject, BudsLink, IOBluetoothRFC
         select(buds)
         if buds.isConnected() {
             released = false
+            sentAway = false
             failedOpens = 0
             restart()
         } else {
@@ -696,6 +698,43 @@ final class BudsController: NSObject, ObservableObject, BudsLink, IOBluetoothRFC
     /// this one, show the pair in use.
     func outputChanged() {
         if isBasic, link == .connected { connectToBest() }
+    }
+
+    // MARK: Disconnecting from macOS
+
+    /// Disconnecting the buds in the menu bar or System Settings only ends macOS's own part of the
+    /// connection. The channel this app has open stays, and keeps the buds here and looking connected.
+    /// Their sound leaving the Mac is the sign to let go as well. They're then left alone until their
+    /// sound is back, they connect again or a reconnect is asked for.
+    private var sentAway = false
+    private var sentAwayAt = Date.distantPast
+    /// The buds have had a sound device on this Mac since the app connected to them.
+    private var hadSound = false
+
+    /// Sound devices came or went.
+    func soundDevicesChanged() {
+        guard BudsAudio.outputDevice(forAddress: address) == nil else {
+            hadSound = true
+            guard sentAway else { return }
+            log?(.info, "the buds' sound is back on this Mac")
+            sentAway = false
+            retryCount = 0
+            retryTimer?.invalidate()
+            retryTimer = Timer.common(3, repeats: false) { [weak self] in self?.connectToBest() }
+            return
+        }
+        guard hadSound, link == .connected else { return }
+        // Starting or ending a call swaps the device for another, so it can be gone for a moment.
+        let count = linkCount
+        DispatchQueue.main.asyncAfter(deadline: .now() + 2) { [weak self] in
+            guard let self, self.linkCount == count, self.link == .connected,
+                  BudsAudio.outputDevice(forAddress: self.address) == nil else { return }
+            self.log?(.info, "the buds were disconnected on this Mac, letting go")
+            self.sentAway = true
+            self.sentAwayAt = Date()
+            self.closeChannel()
+            self.driver?.forgetBatteries()
+        }
     }
 
     /// Connects, or moves on from the pair in use if a better one is here (see rank).
@@ -763,7 +802,7 @@ final class BudsController: NSObject, ObservableObject, BudsLink, IOBluetoothRFC
             log?(.info, "connect skipped (\(channel == nil ? "no channel" : "channel open"), \(link))")
             return
         }
-        guard !released else { link = .searching; return }
+        guard !released, !sentAway else { link = .searching; return }
         guard let buds = findBuds() else {
             // Nothing to retry: the connect notification and the health check pick them up.
             link = .searching
@@ -965,6 +1004,11 @@ final class BudsController: NSObject, ObservableObject, BudsLink, IOBluetoothRFC
             guard Date().timeIntervalSince(releasedAt) > 5,
                   isBasic || BudsDrivers.type(for: device) != BasicDriver.self else { return }
             released = false
+        } else if sentAway {
+            // Here too a connect right after letting go is an echo. If they're really back that soon,
+            // their sound is as well.
+            guard Date().timeIntervalSince(sentAwayAt) > 5 else { return }
+            sentAway = false
         } else if link != .searching {
             // Busy with a pair, and only a better one takes its place.
             guard let current, takesOver(device, from: current) else { return }
@@ -1030,6 +1074,8 @@ final class BudsController: NSObject, ObservableObject, BudsLink, IOBluetoothRFC
         link = .connected
         cameBackFromRelease = false
         retryCount = 0
+        sentAway = false
+        hadSound = BudsAudio.outputDevice(forAddress: address) != nil
         disconnectNotification?.unregister()
         disconnectNotification = device?.register(forDisconnectNotification: self,
                                                   selector: #selector(deviceDidDisconnect(_:device:)))
