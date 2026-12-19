@@ -76,6 +76,8 @@ final class OppoDriver: BudsDriver {
     private(set) var noiseBit: Int? { didSet { if noiseBit != oldValue { link.driverChanged() } } }
     /// The touch & hold mask as the buds last reported it, bits the app doesn't name included.
     private var holdMask: Int?
+    /// The seq of the last touch & hold write, until the buds answer it.
+    private var holdWrite: UInt8?
     /// Every decoded frame from the buds (developer tooling).
     var onFrame: ((Frame) -> Void)?
 
@@ -124,13 +126,17 @@ final class OppoDriver: BudsDriver {
     ]
 
     /// Empty, so the setting stays hidden, unless every bit the buds set is one of these choices:
-    /// otherwise the switches would show part of the set and count it wrong.
+    /// otherwise the switches would show part of the set and count it wrong. Models that list only
+    /// noise cancelling levels have no bit for plain noise cancelling, so theirs stays hidden too.
     override var holdModeChoices: [HoldMode] {
-        guard let holdMask else { return [] }
+        guard let holdMask, holdBit(for: .anc) != nil else { return [] }
         let known = Set(Self.holdModeTypes.values)
         let understood = (0..<16).allSatisfy { holdMask & (1 << $0) == 0 || model.reportedBits[$0].map(known.contains) == true }
         return understood ? HoldMode.allCases.filter { holdBit(for: $0) != nil } : []
     }
+
+    /// HeyMelody asks for two on OnePlus buds, except the Buds 4 (as written up by QuickBuds).
+    override var holdModeMinimum: Int { model.brand == .oneplus && model.name != "OnePlus Buds 4" ? 2 : 1 }
 
     /// The bit for a choice: the one the buds already use for that mode type, else the model's.
     private func holdBit(for mode: HoldMode) -> Int? {
@@ -199,6 +205,7 @@ final class OppoDriver: BudsDriver {
         parser = FrameParser()
         outstandingNoiseQueries = []
         staleNoiseQueries = []
+        holdWrite = nil
         pendingEQID = nil
         eqWatchdog?.cancel()
         eqWatchdog = nil
@@ -239,7 +246,7 @@ final class OppoDriver: BudsDriver {
             send(Command.switchQuery, [0x01, id])
         }
         send(Command.gestureQuery)
-        if allowed(Command.noiseQuery) { send(Command.noiseQuery, [0x02, 0x01]) }
+        if capabilities != nil { queryHoldModes() }
         send(Command.firmware)
         send(Command.promptVolumeQuery)
         send(Command.bassLevelQuery)
@@ -306,24 +313,36 @@ final class OppoDriver: BudsDriver {
         link.expectReply()
     }
 
-    /// Writes the touch & hold set, keeping any bits the app doesn't name.
+    /// Writes the touch & hold set, changing only the bits of the modes that were added or taken out.
     override func setHoldModes(_ modes: Set<HoldMode>) {
-        guard let old = holdMask, !modes.isEmpty else { return }
-        let named = HoldMode.allCases.compactMap(holdBit(for:)).reduce(0) { $0 | (1 << $1) }
-        let chosen = modes.compactMap(holdBit(for:)).reduce(0) { $0 | (1 << $1) }
-        let mask = (old & ~named) | chosen
+        let choices = Set(holdModeChoices)
+        guard var mask = holdMask, let old = state.holdModes, modes.isSubset(of: choices),
+              modes.count >= min(holdModeMinimum, old.count), !modes.isEmpty else { return }
+        for mode in choices.subtracting(modes) {
+            // Some models have two bits for one mode, so all of them go.
+            for (bit, type) in model.reportedBits where type == Self.holdModeTypes[mode] { mask &= ~(1 << bit) }
+        }
+        for mode in modes.subtracting(old) {
+            if let bit = holdBit(for: mode) { mask |= 1 << bit }
+        }
         holdMask = mask
         state.holdModes = modes
         send(Command.setNoise, [0x02, 0x01, UInt8(mask & 0xFF), UInt8((mask >> 8) & 0xFF)])
+        holdWrite = seq
         link.expectReply()
     }
 
+    private func queryHoldModes() {
+        if allowed(Command.noiseQuery) { send(Command.noiseQuery, [0x02, 0x01]) }
+    }
+
+    /// Ignored while a write is on its way: this may be the set from before it.
     private func parseHoldModes(_ mask: Int) {
+        guard holdWrite == nil else { return }
         holdMask = mask
-        let modes = Set(Self.holdModeTypes.compactMap { mode, type in
+        state.holdModes = Set(Self.holdModeTypes.compactMap { mode, type in
             model.reportedBits.contains { mask & (1 << $0.key) != 0 && $0.value == type } ? mode : nil
         })
-        state.holdModes = modes
     }
 
     // MARK: - Switches and levels
@@ -639,12 +658,15 @@ final class OppoDriver: BudsDriver {
             parseNoise(p, prefix: 0x00)
         case Command.setNoise | 0x8000:
             // Acknowledged: read back which level the buds actually picked.
-            if p.first != 0 {
-                link.note("mode change rejected: \(hex(p))")
-                // The same command sets the touch & hold set, which shows what was sent until read again.
-                if holdMask != nil { send(Command.noiseQuery, [0x02, 0x01]) }
+            if p.first != 0 { link.note("mode change rejected: \(hex(p))") }
+            if frame.seq == holdWrite {
+                // The same command sets the touch & hold set. Read it back even when accepted: buds can
+                // accept a set and leave a mode out, and not all of them report the change.
+                holdWrite = nil
+                queryHoldModes()
+            } else {
+                queryNoise()
             }
-            queryNoise()
         case Command.setSwitch | 0x8000:
             // An accepted switch is confirmed by a push about half a second later; reading it back
             // straight away still returns the old value and flicks the toggle. Re-read only on refusal.

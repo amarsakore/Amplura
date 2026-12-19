@@ -301,8 +301,8 @@ private struct GestureSettings: View {
                     Toggle(mode.title, isOn: Binding(get: { on }, set: { new in
                         buds.setHoldModes(new ? modes.union([mode]) : modes.subtracting([mode]))
                     }))
-                    // The last one stays: with none, touch & hold would do nothing at all.
-                    .disabled(on && modes.count == 1)
+                    // The last one or two stay: with none, touch & hold would do nothing at all.
+                    .disabled(on && modes.count <= buds.holdModeMinimum)
                 }
             } header: {
                 Text("Touch & hold switches between")
