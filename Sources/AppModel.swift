@@ -45,6 +45,9 @@ final class AppModel: ObservableObject {
         releaseWarning.observe(buds)
         observeForNotifications()
         observeBattery()
+        SoundOutput.shared.$current.removeDuplicates().dropFirst().receive(on: DispatchQueue.main)
+            .sink { [weak self] _ in self?.buds.outputChanged() }
+            .store(in: &observers)
         updates.startAutomaticChecks { UserDefaults.standard.bool(forKey: "autoCheckUpdates") }
     }
 
@@ -69,7 +72,7 @@ final class AppModel: ObservableObject {
     }
 
     private func observeBattery() {
-        buds.$state.map { [$0.left, $0.right] }.removeDuplicates().receive(on: DispatchQueue.main)
+        buds.$state.map { [$0.left, $0.right, $0.single] }.removeDuplicates().receive(on: DispatchQueue.main)
             .sink { [weak self] batteries in
                 guard let self else { return }
                 let level = batteries.compactMap { $0?.level }.min()

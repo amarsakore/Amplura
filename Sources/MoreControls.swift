@@ -199,6 +199,26 @@ struct MoreControls: View {
     }
 }
 
+// MARK: - Sound output
+
+/// Shown only while the buds are connected but this Mac plays to something else: sends the sound to them.
+struct SoundOutputCard: View {
+    @ObservedObject var buds: BudsController
+    @ObservedObject private var output = SoundOutput.shared
+
+    var body: some View {
+        if let current = output.current, let id = BudsAudio.outputDevice(forAddress: buds.address), id != current.id {
+            Card {
+                Row(title: "Sound output", subtitle: current.name, symbol: "speaker.wave.2") {
+                    RowButton(title: "Switch") { BudsAudio.setDefaultOutput(id) }
+                        .help("Play this Mac's sound on \(buds.deviceName)")
+                }
+            }
+            .padding(.top, 10)
+        }
+    }
+}
+
 // MARK: - Building blocks
 
 /// A softly filled rounded panel, matching the segmented controls' track.

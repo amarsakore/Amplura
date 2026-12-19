@@ -17,7 +17,7 @@ struct BudsControlApp: App {
         } label: {
             // Earbuds glyph inside a ring showing the earbuds' battery; dimmed while disconnected.
             Image(nsImage: MenuBarIcon.image(level: buds.budsBattery, connected: buds.link == .connected,
-                                             text: menuBarBattery.text(left: buds.left, right: buds.right)))
+                                             text: menuBarBattery.text(left: buds.left, right: buds.right, single: buds.single)))
         }
         .menuBarExtraStyle(.window)
 
@@ -112,6 +112,7 @@ if args.contains("--sdp") {
     //   BudsControl.app/Contents/MacOS/BudsControl --cli anc|transparency|off|smart|max|moderate|mild
     //   ... --cli eq=0 | custom=5,0,3,1,4,3 | lowlatency=on | find=on | gesture=left,doubleTap,next
     //   ... --cli callgesture=left,hold,decline | slide=left,switchTrack
+    //   ... --cli status --basic   treats the buds as a brand the app doesn't know
     let action = args.count > i + 1 ? args[i + 1] : "status"
     let buds = BudsController()
     let started = Date()
@@ -179,6 +180,12 @@ if args.contains("--sdp") {
         print("device:  \(buds.deviceName) [\(buds.productID ?? "?")] \(buds.link)")
         print("mode:    \(buds.mode?.rawValue ?? "unknown")\(buds.level.map { " (\($0.rawValue))" } ?? "")"
               + (buds.oppo?.noiseBit.map { " [bit \($0)]" } ?? ""))
+        let mac = buds.macBattery
+        print("macOS:   L \(mac?.left?.level ?? -1)%  R \(mac?.right?.level ?? -1)%  case \(mac?.caseBattery?.level ?? -1)%  one level \(mac?.single?.level ?? -1)%")
+        print("pairs:   \(buds.pairs.map { $0.name + ($0.id == buds.currentPair ? " (shown)" : "") })")
+        if buds.isBasic {
+            print("basic:   one level \(buds.single?.level ?? -1)%, charging \(buds.budsCharging), Fast Pair channel \(buds.channelID.map(String.init) ?? "none")")
+        }
         print("battery: L \(buds.left?.level ?? -1)%  R \(buds.right?.level ?? -1)%  case \(buds.caseBattery?.level ?? -1)%"
               + (buds.caseBattery == nil ? buds.lastCase.map { " (last \($0.level)% at \($0.date))" } ?? "" : ""))
         print("eq:      \(buds.eqID.map(String.init) ?? "?") \(buds.currentEQ?.name ?? "")"

@@ -44,15 +44,15 @@ enum MenuBarBattery: String, CaseIterable, Identifiable {
     }
 
     /// The text beside the icon, or nil for none.
-    func text(left: BudsState.Battery?, right: BudsState.Battery?) -> String? {
-        let charging = left?.charging == true || right?.charging == true
+    func text(left: BudsState.Battery?, right: BudsState.Battery?, single: BudsState.Battery? = nil) -> String? {
+        let charging = [left, right, single].contains { $0?.charging == true }
         let bolt = charging ? "⚡︎" : ""
         switch self {
         case .off: return nil
         case .lowest:
-            return [left?.level, right?.level].compactMap { $0 }.min().map { "\(bolt)\($0)%" }
+            return [left?.level, right?.level, single?.level].compactMap { $0 }.min().map { "\(bolt)\($0)%" }
         case .both:
-            guard left != nil || right != nil else { return nil }
+            guard left != nil || right != nil else { return single.map { "\(bolt)\($0.level)%" } }
             return bolt + [left.map { "L\($0.level)" }, right.map { "R\($0.level)" }].compactMap { $0 }.joined(separator: " ")
         }
     }

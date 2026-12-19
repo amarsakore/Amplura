@@ -114,6 +114,11 @@ private struct SetupSettings: View {
         Section("These buds") {
             LabeledContent("Model", value: buds.modelName)
             if let firmware = buds.firmware { LabeledContent("Firmware", value: firmware) }
+            if buds.isBasic {
+                Text("Buds Control doesn't know this brand's own settings yet. Battery, sound output and Release to phone work.")
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+            }
         }
     }
 
@@ -314,7 +319,8 @@ private struct GeneralSettings: View {
                 }
                 Toggle(isOn: $autoRelease) {
                     Text("Hand the buds to your phone when this Mac is silent")
-                    Text("A countdown shows first, so you can keep them here.")
+                    Text(buds.isBasic ? "Not with these earbuds: they don't say when your phone is connected."
+                         : "A countdown shows first, so you can keep them here.")
                 }
                 if autoRelease {
                     Picker("After", selection: $autoReleaseDelay) {

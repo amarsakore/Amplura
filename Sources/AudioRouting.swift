@@ -1,3 +1,4 @@
+import Combine
 import CoreAudio
 import Foundation
 
@@ -76,6 +77,8 @@ enum BudsAudio {
         return AudioObjectSetPropertyData(id, &muteAddress, 0, nil, UInt32(MemoryLayout<UInt32>.size), &value) == noErr
     }
 
+    static func name(of id: AudioDeviceID) -> String? { string(id, kAudioObjectPropertyName) }
+
     // MARK: Plumbing
 
     private static func allDevices() -> [AudioDeviceID] {
@@ -105,5 +108,38 @@ enum BudsAudio {
         var size = UInt32(MemoryLayout<Unmanaged<CFString>?>.size)
         guard AudioObjectGetPropertyData(id, &address, 0, nil, &size, &value) == noErr else { return nil }
         return value?.takeRetainedValue() as String?
+    }
+}
+
+/// Which device this Mac plays to, kept up to date, so the popover can offer the buds when the
+/// sound goes somewhere else.
+final class SoundOutput: ObservableObject {
+    static let shared = SoundOutput()
+
+    struct Device: Equatable {
+        let id: AudioDeviceID
+        let name: String
+    }
+
+    @Published private(set) var current: Device?
+    /// Goes up when outputs come or go: the buds' own appears a moment after they connect.
+    @Published private(set) var changes = 0
+
+    private init() {
+        current = Self.read()
+        for selector in [kAudioHardwarePropertyDefaultOutputDevice, kAudioHardwarePropertyDevices] {
+            var address = AudioObjectPropertyAddress(mSelector: selector, mScope: kAudioObjectPropertyScopeGlobal,
+                                                     mElement: kAudioObjectPropertyElementMain)
+            AudioObjectAddPropertyListenerBlock(AudioObjectID(kAudioObjectSystemObject), &address, .main) { [weak self] _, _ in
+                guard let self else { return }
+                let new = Self.read()
+                if new != self.current { self.current = new }
+                if selector == kAudioHardwarePropertyDevices { self.changes += 1 }
+            }
+        }
+    }
+
+    private static func read() -> Device? {
+        BudsAudio.defaultOutput().map { Device(id: $0, name: BudsAudio.name(of: $0) ?? "another device") }
     }
 }

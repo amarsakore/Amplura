@@ -3,7 +3,7 @@
 <h1 align="center">Buds Control</h1>
 
 <p align="center">A native macOS menu bar app for OnePlus, OPPO and realme earbuds: <b>noise control</b>, <b>battery</b>,
-<b>equalizer</b>, <b>gestures</b> and more, without the phone app.</p>
+<b>equalizer</b>, <b>gestures</b> and more, without the phone app. Any other Bluetooth earbuds get the basics.</p>
 
 <p align="center">128 models · macOS 14 or later · Apple silicon and Intel · free and open source (MIT)</p>
 
@@ -22,6 +22,11 @@
   global shortcut) hands the buds over, and **Use on this Mac** brings them back. Optionally, Buds Control
   lets go by itself when the Mac has been silent for a while, with a few seconds' countdown to cancel, and
   takes the buds back when the Mac starts playing audio (muting the speakers until they're back).
+- **Sound output:** when the buds are connected but the Mac plays to something else, the popover says so and
+  switches the sound to them in one click.
+- **Any earbuds or headphones:** other brands get battery, sound output and switching between this Mac and
+  your phone (see [Other brands](#other-brands)). With more than one pair, **Earbuds** in the ••• menu picks
+  which one the app shows.
 - **Updates, only when you ask:** *Check for updates* in the ••• menu or Settings looks for a new release on
   GitHub and can install it in place. An optional daily check is off by default. When it's on (or when you
   check by hand) the app contacts `api.github.com` and, to install, the release download on `github.com`;
@@ -59,7 +64,8 @@
 ## Requirements
 
 - macOS 14 (Sonoma) or later, on Apple silicon or Intel
-- OnePlus, OnePlus Nord, OPPO Enco or realme earbuds, paired with the Mac in System Settings › Bluetooth
+- Earbuds or headphones paired with the Mac in System Settings › Bluetooth: OnePlus, OnePlus Nord, OPPO Enco
+  or realme for every feature, any other brand for the basics
 
 ### Supported earbuds
 
@@ -76,6 +82,21 @@ models make on their own (without an answer, the Nord Buds 3 Pro drop the link a
   presets where they're known.
 - **Models not in the catalog** get the basics only: Off / Transparency / ANC (no levels), plus whatever
   the buds confirm they support.
+
+### Other brands
+
+Any other Bluetooth earbuds or headphones get what works the same for every brand: battery, sound output,
+Release to phone and Use on this Mac. They have no noise control, equalizer or gestures in the app yet.
+
+- **Battery** comes from [Google Fast Pair](https://developers.google.com/nearby/fast-pair/specifications/extensions/messagestream)
+  on earbuds that have it: left, right and case, and whether they're charging. The app only listens on that
+  channel and sends nothing. Otherwise it shows the level macOS has, which can be a single number, or none.
+- **Handing them over when the Mac is silent** needs earbuds that say whether the phone is connected, so it
+  only works with the brands above.
+- When several pairs are connected, the one picked in the ••• menu comes first, then buds with full support,
+  then the pair the Mac is playing to.
+- This part is new. It's tested on the OnePlus Buds 4 treated as an unknown brand, but not yet on another
+  brand's earbuds, so reports are welcome.
 
 If something on your model doesn't work, please [open an issue](../../issues) with the model name.
 
@@ -174,6 +195,7 @@ touching the rest of the app:
   devices are its own and which channel to open, reads the buds' state and changes their settings.
 - `Sources/BudsModel.swift` is the state every brand shares: battery, noise modes, EQ, gestures and so on.
   The app shows a control only for what a driver reports, so a first version can be battery and noise control.
+- `Sources/BasicDriver.swift` is the smallest driver, for every brand without one of its own.
 - `Sources/OppoDriver.swift` is the OnePlus, OPPO and realme driver, with its protocol in
   `Sources/OppoProtocol.swift` and its models in `Sources/OppoDevices.swift`.
 

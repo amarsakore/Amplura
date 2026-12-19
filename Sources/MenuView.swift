@@ -23,6 +23,7 @@ struct MenuView: View {
                     // folded panel leaves no extra space under the battery row.
                     VStack(spacing: 0) {
                         batteries
+                        SoundOutputCard(buds: buds)
                         Collapsible(expanded: moreExpanded) {
                             MoreControls(buds: buds).padding(.top, 10)
                         }
@@ -34,6 +35,7 @@ struct MenuView: View {
         }
         .padding(12)
         .frame(width: 256)
+        .onAppear { buds.listPairs() }
         .animation(.spring(response: 0.42, dampingFraction: 0.74), value: buds.mode)
         .animation(.snappy(duration: 0.22), value: buds.link)
         .animation(.snappy(duration: 0.22), value: buds.released)
@@ -63,7 +65,7 @@ struct MenuView: View {
     private var header: some View {
         HStack(spacing: 10) {
             BatteryRing(level: buds.link == .connected ? buds.budsBattery : nil,
-                        charging: buds.left?.charging == true || buds.right?.charging == true,
+                        charging: buds.budsCharging,
                         size: 34)
             VStack(alignment: .leading, spacing: 0) {
                 Text(buds.deviceName).font(.popoverHeading).lineLimit(1)
@@ -84,6 +86,12 @@ struct MenuView: View {
         Menu {
             Button("Settings…") { openSettings() }.keyboardShortcut(",")
             Button("Reconnect") { buds.reconnect() }
+            if buds.pairs.count > 1 {
+                Picker("Earbuds", selection: Binding(get: { buds.currentPair ?? "" }, set: { buds.use($0) })) {
+                    ForEach(buds.pairs) { Text($0.name).tag($0.id) }
+                }
+                .pickerStyle(.menu)
+            }
             Divider()
             if let update = updates.available {
                 Button("Update available: \(update.version)…") { updates.promptAndInstall() }
@@ -163,17 +171,30 @@ struct MenuView: View {
     /// right bud ends where the card buttons end, with the case in the middle. The buds report the
     /// case only while its lid is open; after that its last level shows dimmed, and with no reading
     /// at all the case is left out.
+    /// Headphones give one level, and some earbuds none at all.
     private var batteries: some View {
         HStack(spacing: 0) {
-            BatteryLabel(symbol: "airpod.left", battery: buds.left)
-                .frame(maxWidth: .infinity, alignment: .leading)
-            if let caseLabel {
+            if buds.left != nil || buds.right != nil || !buds.isBasic {
+                BatteryLabel(symbol: "airpod.left", battery: buds.left)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                if let caseLabel {
+                    caseLabel
+                        .frame(maxWidth: .infinity, alignment: .center)
+                        .transition(.opacity)
+                }
+                BatteryLabel(symbol: "airpod.right", battery: buds.right)
+                    .frame(maxWidth: .infinity, alignment: .trailing)
+            } else {
+                if let single = buds.single {
+                    BatteryLabel(symbol: "headphones", battery: single)
+                } else {
+                    Text("No battery level from these earbuds")
+                        .font(.popoverBody)
+                        .foregroundStyle(.secondary)
+                }
+                Spacer(minLength: 8)
                 caseLabel
-                    .frame(maxWidth: .infinity, alignment: .center)
-                    .transition(.opacity)
             }
-            BatteryLabel(symbol: "airpod.right", battery: buds.right)
-                .frame(maxWidth: .infinity, alignment: .trailing)
         }
         .padding(.horizontal, 10)
         .animation(.easeOut(duration: 0.2), value: caseLabel == nil)
