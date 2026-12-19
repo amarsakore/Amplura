@@ -74,6 +74,8 @@ final class StatusPanel: NSObject {
     private var monitors: [Any] = []
     private var observers: Set<AnyCancellable> = []
     private(set) var isOpen = false
+    /// When a click somewhere else closed the panel.
+    private var clickedAway = Date.distantPast
 
     init(content: some View, menu: @escaping () -> NSMenu, onShow: @escaping () -> Void) {
         self.menu = menu
@@ -102,7 +104,25 @@ final class StatusPanel: NSObject {
         return window.convertToScreen(button.convert(button.bounds, to: nil))
     }
 
+    /// The icon's part of the menu bar, from the bar's top to its bottom. The icon's own frame is only
+    /// the middle of that, but a click above or below it is a click on the icon as well.
+    private func isOnIcon(_ point: NSPoint) -> Bool {
+        guard let icon = iconFrame, let screen = item.button?.window?.screen else { return false }
+        let halfBar = screen.frame.maxY - icon.midY
+        return point.x >= icon.minX && point.x <= icon.maxX && point.y >= icon.midY - halfBar - 1
+    }
+
+    /// A click outside this app, which includes the menu bar: macOS passes those on the icon to
+    /// `clicked` as well. Closing the panel here too would make that open it again.
+    private func clickedElsewhere(at point: NSPoint) {
+        guard isOpen, !isOnIcon(point) else { return }
+        clickedAway = Date()
+        hide()
+    }
+
     @objc private func clicked() {
+        // The same click closed it already, through the icon on another display's menu bar.
+        guard Date().timeIntervalSince(clickedAway) > 0.25 else { return }
         guard NSApp.currentEvent?.type == .rightMouseDown else { return isOpen ? hide() : show() }
         hide()
         item.menu = menu()
@@ -122,9 +142,7 @@ final class StatusPanel: NSObject {
         let clicks: NSEvent.EventTypeMask = [.leftMouseDown, .rightMouseDown, .otherMouseDown]
         monitors = [
             NSEvent.addGlobalMonitorForEvents(matching: clicks) { [weak self] _ in
-                // The icon's own click closes it by itself; closing it here too would open it again.
-                guard let self, self.iconFrame?.contains(NSEvent.mouseLocation) != true else { return }
-                self.hide()
+                self?.clickedElsewhere(at: NSEvent.mouseLocation)
             },
             NSEvent.addLocalMonitorForEvents(matching: clicks) { [weak self] event in
                 // The Settings window, or the faint shadow beside the glass.
