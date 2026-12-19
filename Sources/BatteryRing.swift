@@ -159,7 +159,7 @@ enum MenuBarIcon {
             return true
         }
         image.isTemplate = true
-        image.accessibilityDescription = level.map { "Buds Control, battery \($0)%" } ?? "Buds Control"
+        image.accessibilityDescription = level.map { "\(appName), battery \($0)%" } ?? appName
         last = (key, image)
         return image
     }

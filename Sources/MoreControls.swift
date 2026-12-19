@@ -222,7 +222,7 @@ struct SoundOutputCard: View {
 // MARK: - Building blocks
 
 /// A softly filled rounded panel, matching the segmented controls' track.
-private struct Card<Content: View>: View {
+struct Card<Content: View>: View {
     var title: String? = nil
     var symbol: String? = nil
     /// A small round icon button at the top right, such as Edit (pencil).

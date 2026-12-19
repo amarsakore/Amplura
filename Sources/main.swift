@@ -22,7 +22,7 @@ struct BudsControlApp: App {
         }
         .menuBarExtraStyle(.window)
 
-        Window("Buds Control Settings", id: "settings") {
+        Window("\(appName) Settings", id: "settings") {
             SettingsView(model: model)
         }
         .windowResizability(.contentSize)
@@ -216,5 +216,10 @@ if args.contains("--sdp") {
     }
     RunLoop.main.run()
 } else {
+    #if AMPLURA
+    FirstLaunch.copySettings()
+    AmpluraApp.main()
+    #else
     BudsControlApp.main()
+    #endif
 }

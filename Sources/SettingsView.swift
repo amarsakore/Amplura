@@ -135,7 +135,7 @@ private struct SetupSettings: View {
             if buds.isBasic {
                 Text(buds.isQuiet
                      ? "Their own controls didn't answer, so for now there's battery, sound output and Release to phone. If the phone app for them is open, close it and choose Reconnect."
-                     : "Buds Control doesn't know this brand's own settings yet. Battery, sound output and Release to phone work.")
+                     : "\(appName) doesn't know this brand's own settings yet. Battery, sound output and Release to phone work.")
                     .font(.caption)
                     .foregroundStyle(.secondary)
             }
@@ -351,6 +351,10 @@ private struct GeneralSettings: View {
                 .padding(.vertical, 4)
             }
 
+            #if AMPLURA
+            SoundSettings()
+            #endif
+
             Section {
                 Toggle("Launch at login", isOn: Binding(get: { model.launchAtLogin },
                                                          set: { model.launchAtLogin = $0 }))
@@ -407,6 +411,11 @@ private struct GeneralSettings: View {
                 Text("Menu bar and notifications")
             }
 
+            #if AMPLURA
+            Section("About") {
+                LabeledContent("Version", value: UpdateChecker.currentVersion)
+            }
+            #else
             Section {
                 LabeledContent("Version \(UpdateChecker.currentVersion)") {
                     if let update = updates.available {
@@ -434,6 +443,7 @@ private struct GeneralSettings: View {
             } header: {
                 Text("Updates")
             }
+            #endif
 
             Section {
                 Toggle(isOn: $model.developerMode) {
@@ -481,7 +491,7 @@ private struct ShortcutSettings: View {
                     }
                 }
             } footer: {
-                Text("Shortcuts work everywhere, even when Buds Control isn't in front. Include ⌘, ⌥, ⌃ or ⇧ (or use an F-key).")
+                Text("Shortcuts work everywhere, even when \(appName) isn't in front. Include ⌘, ⌥, ⌃ or ⇧ (or use an F-key).")
                     .font(.caption)
                     .foregroundStyle(.secondary)
             }

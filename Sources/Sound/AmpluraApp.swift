@@ -1,0 +1,199 @@
+import AppKit
+import Combine
+import SwiftUI
+
+/// Buds Control with the Mac's sound: volume, outputs and a booster. While the buds are connected it
+/// looks and works like Buds Control, whatever the output; without them only the sound part is there.
+struct AmpluraApp: App {
+    @NSApplicationDelegateAdaptor(AmpluraDelegate.self) private var delegate
+    @ObservedObject private var model = AppModel.shared
+    @ObservedObject private var icon = MenuBarState.shared
+
+    init() {
+        SoundController.shared.log = { text in
+            DispatchQueue.main.async { AppModel.shared.buds.log?(.info, "booster: \(text)") }
+        }
+        SoundController.shared.start()
+        AppModel.shared.start()
+    }
+
+    var body: some Scene {
+        MenuBarExtra {
+            AmpluraMenu(buds: model.buds, sound: .shared, model: model)
+        } label: {
+            Image(nsImage: icon.image)
+        }
+        .menuBarExtraStyle(.window)
+
+        Window("\(appName) Settings", id: "settings") {
+            SettingsView(model: model)
+        }
+        .windowResizability(.contentSize)
+        .windowToolbarStyle(.unified)
+        .defaultSize(width: 560, height: 600)
+        .defaultPosition(.center)
+    }
+}
+
+final class AmpluraDelegate: NSObject, NSApplicationDelegate {
+    func applicationWillTerminate(_ notification: Notification) { SoundController.shared.shutdown() }
+}
+
+// MARK: - Panel
+
+struct AmpluraMenu: View {
+    @ObservedObject var buds: BudsController
+    @ObservedObject var sound: SoundController
+    @ObservedObject var model: AppModel
+    @Environment(\.openWindow) private var openWindow
+    @AppStorage("moreExpanded") private var moreExpanded = false
+
+    /// The buds are here (or just coming), whether or not the sound goes to them.
+    private var budsHere: Bool {
+        buds.link != .searching || buds.takingBack || sound.current.map(buds.isOutput) ?? false
+    }
+
+    var body: some View {
+        // Spacing 0: glass shapes only blend when they touch, so nothing nearby picks up the lens.
+        GlassEffectContainer(spacing: 0) {
+            VStack(spacing: 10) {
+                header
+                SoundCard(sound: sound, buds: buds)
+                if budsHere {
+                    BudsControls(buds: buds, expanded: moreExpanded, offersOutput: false)
+                        .transition(.opacity.combined(with: .move(edge: .top)))
+                }
+            }
+        }
+        .padding(12)
+        .frame(width: 256)
+        .onAppear {
+            buds.listPairs()
+            sound.recheckBoost()
+        }
+        .animation(.spring(response: 0.38, dampingFraction: 0.86), value: budsHere)
+    }
+
+    private var header: some View {
+        HStack(spacing: 10) {
+            if budsHere {
+                BatteryRing(level: buds.link == .connected ? buds.budsBattery : nil,
+                            charging: buds.budsCharging, symbol: buds.symbol, size: 34)
+            } else {
+                VolumeRing(level: sound.muted || !sound.hasVolume ? 0 : sound.volume,
+                           symbol: sound.current?.symbol ?? "speaker.slash.fill", size: 34)
+            }
+            VStack(alignment: .leading, spacing: 0) {
+                Text(budsHere ? buds.title : sound.current?.name ?? "No sound output").font(.popoverHeading).lineLimit(1)
+                    .minimumScaleFactor(0.85)
+                Text(budsHere ? buds.statusLine : sound.statusLine).font(.popoverBody).foregroundStyle(.secondary).lineLimit(1)
+                    .minimumScaleFactor(0.85)
+                    .contentTransition(.opacity)
+            }
+            Spacer(minLength: 0)
+            HStack(spacing: 6) {
+                if buds.link == .connected { MoreToggle(expanded: $moreExpanded) }
+                menu
+            }
+        }
+    }
+
+    private var menu: some View {
+        Menu {
+            Button("Settings…") { SettingsWindow.open(with: openWindow) }.keyboardShortcut(",")
+            Button("Sound Settings…") { SystemSound.openSettings() }
+            Toggle("Start at Login", isOn: Binding(get: { model.launchAtLogin }, set: { model.launchAtLogin = $0 }))
+            Divider()
+            Button("Reconnect \(buds.title)") { buds.reconnect() }
+            if buds.pairs.count > 1 {
+                Picker("Switch to", selection: Binding(get: { buds.currentPair ?? "" }, set: { buds.use($0) })) {
+                    ForEach(buds.pairs) { Text($0.name).tag($0.id) }
+                }
+                .pickerStyle(.menu)
+            }
+            Divider()
+            Button("Version \(UpdateChecker.currentVersion)") {}.disabled(true)
+            Button("Quit \(appName)") { NSApp.terminate(nil) }.keyboardShortcut("q")
+        } label: {
+            EllipsisIcon()
+        }
+        .ellipsisMenu()
+    }
+}
+
+/// The battery ring's twin for other outputs: it fills with the volume.
+private struct VolumeRing: View {
+    let level: Double
+    let symbol: String
+    let size: CGFloat
+
+    var body: some View {
+        ZStack {
+            Circle().stroke(.quaternary, lineWidth: 2.5)
+            Circle()
+                .trim(from: 0, to: level)
+                .stroke(Color.accentColor, style: StrokeStyle(lineWidth: 2.5, lineCap: .round))
+                .rotationEffect(.degrees(-90))
+                .opacity(level > 0 ? 1 : 0)
+            Image(systemName: symbol).font(.system(size: size * 0.38, weight: .medium))
+        }
+        .frame(width: size, height: size)
+        .accessibilityHidden(true)
+    }
+}
+
+// MARK: - Menu bar icon
+
+/// The menu bar icon: the buds in their battery ring while they're the output, and on anything else
+/// a speaker in the same ring, filled with the volume. Kept apart so dragging the volume only
+/// redraws the menu bar when the icon really changes.
+final class MenuBarState: ObservableObject {
+    static let shared = MenuBarState()
+    @Published private(set) var image = NSImage()
+    private var observers: Set<AnyCancellable> = []
+
+    private init() {
+        update()
+        let sound = SoundController.shared, buds = AppModel.shared.buds
+        for change in [sound.objectWillChange, buds.objectWillChange] {
+            // They publish before the values change, so look on the next turn.
+            change.receive(on: DispatchQueue.main).sink { [weak self] in self?.update() }.store(in: &observers)
+        }
+        NotificationCenter.default.publisher(for: UserDefaults.didChangeNotification).receive(on: DispatchQueue.main)
+            .sink { [weak self] _ in self?.update() }.store(in: &observers)
+    }
+
+    private func update() {
+        let sound = SoundController.shared, buds = AppModel.shared.buds
+        let new: NSImage
+        if sound.current.map(buds.isOutput) ?? false {
+            let battery = MenuBarBattery(rawValue: UserDefaults.standard.string(forKey: "menuBarBattery") ?? "") ?? .off
+            new = MenuBarIcon.image(level: buds.budsBattery, connected: buds.link == .connected, symbol: buds.symbol,
+                                    text: battery.text(left: buds.left, right: buds.right, single: buds.single))
+        } else {
+            // In steps of 5%: finer ones can't be seen in a ring this small.
+            let level = sound.muted ? 0 : sound.hasVolume ? Int((sound.volume * 20).rounded()) * 5 : 100
+            new = MenuBarIcon.image(level: level, connected: true, symbol: level == 0 ? "speaker.slash.fill" : "speaker.wave.2.fill")
+            new.accessibilityDescription = level == 0 ? "\(appName), muted" : "\(appName), volume \(level)%"
+        }
+        if new !== image { image = new }
+    }
+}
+
+// MARK: - First launch
+
+/// Brings over what Buds Control knows (saved EQs, pairs, shortcuts, options) the first time, and
+/// only reads its settings. Amplura's own (the booster) are already here: it keeps the same ID.
+enum FirstLaunch {
+    private static let budsControl = "io.github.amarsakore.budscontrol"
+    private static let done = "copiedFromBudsControl"
+
+    static func copySettings(into defaults: UserDefaults = .standard, from domain: String = budsControl) {
+        guard !defaults.bool(forKey: done) else { return }
+        defaults.set(true, forKey: done)
+        for (key, value) in UserDefaults.standard.persistentDomain(forName: domain) ?? [:]
+        where !key.hasPrefix("NSWindow") && !key.hasPrefix("NSStatusItem") && key != "autoCheckUpdates" && defaults.object(forKey: key) == nil {
+            defaults.set(value, forKey: key)
+        }
+    }
+}

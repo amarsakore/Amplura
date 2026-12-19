@@ -16,6 +16,9 @@ enum BudsAudio {
 
     /// Whether anything on this Mac is currently streaming to the device.
     static func isRunning(_ id: AudioDeviceID) -> Bool {
+        #if AMPLURA  // the booster itself streams to it a little longer than the apps do
+        return Playback.othersArePlaying(on: id)
+        #else
         var running: UInt32 = 0
         var size = UInt32(MemoryLayout<UInt32>.size)
         var address = AudioObjectPropertyAddress(mSelector: kAudioDevicePropertyDeviceIsRunningSomewhere,
@@ -23,6 +26,7 @@ enum BudsAudio {
                                                  mElement: kAudioObjectPropertyElementMain)
         guard AudioObjectGetPropertyData(id, &address, 0, nil, &size, &running) == noErr else { return false }
         return running != 0
+        #endif
     }
 
     @discardableResult

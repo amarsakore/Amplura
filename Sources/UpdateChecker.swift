@@ -42,6 +42,14 @@ final class UpdateChecker: ObservableObject {
     }
 
     func check() {
+        #if AMPLURA
+        return  // see AppModel.start
+        #else
+        checkGitHub()
+        #endif
+    }
+
+    private func checkGitHub() {
         guard !checking else { return }
         checking = true
         var request = URLRequest(url: Self.endpoint, timeoutInterval: 15)

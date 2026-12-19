@@ -11,53 +11,12 @@ struct MenuView: View {
         GlassEffectContainer(spacing: 0) {
             VStack(spacing: 10) {
                 header
-                if buds.link == .connected {
-                    // Only what this model has: no noise control at all on buds without ANC.
-                    if buds.supports(.noiseControl) {
-                        modes
-                        if buds.mode == .anc, !buds.availableLevels.isEmpty {
-                            levels.transition(.blurReplace)
-                        }
-                    }
-                    // Own stack with no spacing: the gap above the panel is part of the panel, so a
-                    // folded panel leaves no extra space under the battery row.
-                    VStack(spacing: 0) {
-                        batteries
-                        SoundOutputCard(buds: buds)
-                        Collapsible(expanded: moreExpanded) {
-                            MoreControls(buds: buds).padding(.top, 10)
-                        }
-                    }
-                } else {
-                    disconnected
-                }
+                BudsControls(buds: buds, expanded: moreExpanded)
             }
         }
         .padding(12)
         .frame(width: 256)
         .onAppear { buds.listPairs() }
-        .animation(.spring(response: 0.42, dampingFraction: 0.74), value: buds.mode)
-        .animation(.snappy(duration: 0.22), value: buds.link)
-        .animation(.snappy(duration: 0.22), value: buds.released)
-        .animation(.spring(response: 0.38, dampingFraction: 0.82), value: moreExpanded)
-    }
-
-    /// Round chevron beside the ••• button, the same size, that folds the More panel open and shut.
-    private var moreToggle: some View {
-        Button {
-            moreExpanded.toggle()
-        } label: {
-            Image(systemName: "chevron.down")
-                .font(.system(size: 9, weight: .bold))
-                .rotationEffect(.degrees(moreExpanded ? 180 : 0))
-                .foregroundStyle(.secondary)
-                .frame(width: 24, height: 24)
-                .circleGlass(interactive: true)
-                .contentShape(Circle())
-        }
-        .buttonStyle(GlowButtonStyle())
-        .help(moreExpanded ? "Fewer controls" : "Equalizer, gestures, Release to phone and more")
-        .accessibilityLabel(moreExpanded ? "Show fewer controls" : "Show more controls")
     }
 
     // MARK: Header
@@ -71,13 +30,13 @@ struct MenuView: View {
             VStack(alignment: .leading, spacing: 0) {
                 Text(buds.title).font(.popoverHeading).lineLimit(1)
                     .minimumScaleFactor(0.85)  // long custom Bluetooth names
-                Text(subtitle).font(.popoverBody).foregroundStyle(.secondary).lineLimit(1)
+                Text(buds.statusLine).font(.popoverBody).foregroundStyle(.secondary).lineLimit(1)
                     .minimumScaleFactor(0.85)
                     .contentTransition(.opacity)
             }
             Spacer(minLength: 0)
             HStack(spacing: 6) {
-                if buds.link == .connected { moreToggle }
+                if buds.link == .connected { MoreToggle(expanded: $moreExpanded) }
                 menu
             }
         }
@@ -85,7 +44,7 @@ struct MenuView: View {
 
     private var menu: some View {
         Menu {
-            Button("Settings…") { openSettings() }.keyboardShortcut(",")
+            Button("Settings…") { SettingsWindow.open(with: openWindow) }.keyboardShortcut(",")
             Button("Reconnect") { buds.reconnect() }
             if buds.pairs.count > 1 {
                 Picker("Switch to", selection: Binding(get: { buds.currentPair ?? "" }, set: { buds.use($0) })) {
@@ -102,34 +61,108 @@ struct MenuView: View {
             }
             Button("Version \(UpdateChecker.currentVersion)") {}.disabled(true)
             Divider()
-            Button("Quit Buds Control") { NSApp.terminate(nil) }.keyboardShortcut("q")
+            Button("Quit \(appName)") { NSApp.terminate(nil) }.keyboardShortcut("q")
         } label: {
-            Image(systemName: "ellipsis")
-                .font(.system(size: 11, weight: .semibold))
+            EllipsisIcon()
+        }
+        .ellipsisMenu()
+    }
+}
+
+/// The ••• button, the same circle as the chevron beside it.
+struct EllipsisIcon: View {
+    var body: some View {
+        Image(systemName: "ellipsis")
+            .font(.system(size: 11, weight: .semibold))
+            .frame(width: 24, height: 24)
+            .circleGlass(interactive: true)
+            // Without this only the three dots take clicks, not the circle around them.
+            .contentShape(Circle())
+    }
+}
+
+extension View {
+    func ellipsisMenu() -> some View {
+        menuStyle(.button).menuIndicator(.hidden).buttonStyle(.plain).fixedSize().hoverGlow()
+    }
+}
+
+/// Round chevron beside the ••• button, the same size, that folds the More panel open and shut.
+struct MoreToggle: View {
+    @Binding var expanded: Bool
+
+    var body: some View {
+        Button {
+            expanded.toggle()
+        } label: {
+            Image(systemName: "chevron.down")
+                .font(.system(size: 9, weight: .bold))
+                .rotationEffect(.degrees(expanded ? 180 : 0))
+                .foregroundStyle(.secondary)
                 .frame(width: 24, height: 24)
                 .circleGlass(interactive: true)
-                // Without this only the three dots take clicks, not the circle around them.
                 .contentShape(Circle())
         }
-        .menuStyle(.button)
-        .menuIndicator(.hidden)
-        .buttonStyle(.plain)
-        .fixedSize()
-        .hoverGlow()
+        .buttonStyle(GlowButtonStyle())
+        .help(expanded ? "Fewer controls" : "Equalizer, gestures, Release to phone and more")
+        .accessibilityLabel(expanded ? "Show fewer controls" : "Show more controls")
     }
+}
 
-    private var subtitle: String {
-        switch buds.link {
+extension BudsController {
+    /// The line under the buds' name.
+    var statusLine: String {
+        switch link {
         case .connected:
             // Short form ("ANC · Max"): the header shares its row with two buttons, and
             // "Noise Cancellation" doesn't fit there.
-            var status = buds.mode?.shortTitle ?? "Connected"
-            if buds.mode == .anc, let level = buds.level { status += " · \(level.title)" }
-            return buds.budsBattery.map { "\($0)% · \(status)" } ?? status
+            var status = state.mode?.shortTitle ?? "Connected"
+            if state.mode == .anc, let level = state.level { status += " · \(level.title)" }
+            return budsBattery.map { "\($0)% · \(status)" } ?? status
         case .connecting: return "Connecting…"
-        case .searching where buds.takingBack: return "Connecting…"
-        case .searching: return buds.released ? "With \(phoneName)" : "Not connected"
+        case .searching where takingBack: return "Connecting…"
+        case .searching: return released ? "With \(phoneName)" : "Not connected"
         }
+    }
+
+    var phoneName: String { otherHostName ?? "your phone" }
+}
+
+/// Everything for the buds under the header: noise modes, battery and the More panel while they're
+/// connected, otherwise a way to get them back.
+struct BudsControls: View {
+    @ObservedObject var buds: BudsController
+    let expanded: Bool
+    /// The row that sends the Mac's sound to the buds; Amplura lists every output instead.
+    var offersOutput = true
+
+    var body: some View {
+        VStack(spacing: 10) {
+            if buds.link == .connected {
+                // Only what this model has: no noise control at all on buds without ANC.
+                if buds.supports(.noiseControl) {
+                    modes
+                    if buds.mode == .anc, !buds.availableLevels.isEmpty {
+                        levels.transition(.blurReplace)
+                    }
+                }
+                // Own stack with no spacing: the gap above the panel is part of the panel, so a
+                // folded panel leaves no extra space under the battery row.
+                VStack(spacing: 0) {
+                    batteries
+                    if offersOutput { SoundOutputCard(buds: buds) }
+                    Collapsible(expanded: expanded) {
+                        MoreControls(buds: buds).padding(.top, 10)
+                    }
+                }
+            } else {
+                disconnected
+            }
+        }
+        .animation(.spring(response: 0.42, dampingFraction: 0.74), value: buds.mode)
+        .animation(.snappy(duration: 0.22), value: buds.link)
+        .animation(.snappy(duration: 0.22), value: buds.released)
+        .animation(.spring(response: 0.38, dampingFraction: 0.82), value: expanded)
     }
 
     // MARK: Modes and levels — lens-style segmented controls (see LiquidSegmented)
@@ -222,7 +255,7 @@ struct MenuView: View {
     private var disconnected: some View {
         HStack(spacing: 8) {
             if connecting { ProgressView().controlSize(.small) }
-            Text(connecting ? "Connecting…" : buds.released ? "\(buds.noun.capitalized) are with \(phoneName)"
+            Text(connecting ? "Connecting…" : buds.released ? "\(buds.noun.capitalized) are with \(buds.phoneName)"
                  : buds.isHeadphones ? "Not connected to this Mac" : "Buds not connected to this Mac")
                 .font(.popoverBody)
                 .foregroundStyle(.secondary)
@@ -242,15 +275,15 @@ struct MenuView: View {
     }
 
     private var connecting: Bool { buds.link == .connecting || buds.takingBack }
+}
 
-    private var phoneName: String { buds.otherHostName ?? "your phone" }
-
-    private func openSettings() {
+enum SettingsWindow {
+    static func open(with openWindow: OpenWindowAction) {
         openWindow(id: "settings")
-        bringSettingsToFront()
+        bringToFront()
     }
 
-    private func bringSettingsToFront() {
+    private static func bringToFront() {
         let focus = {
             NSApp.activate(ignoringOtherApps: true)
             for window in NSApp.windows where window.title.contains("Settings") || window.identifier?.rawValue.contains("settings") == true {
