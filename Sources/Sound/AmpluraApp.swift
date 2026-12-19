@@ -171,12 +171,30 @@ final class MenuBarState: ObservableObject {
             new = MenuBarIcon.image(level: buds.budsBattery, connected: buds.link == .connected, symbol: buds.symbol,
                                     text: battery.text(left: buds.left, right: buds.right, single: buds.single))
         } else {
-            // In steps of 5%: finer ones can't be seen in a ring this small.
-            let level = sound.muted ? 0 : sound.hasVolume ? Int((sound.volume * 20).rounded()) * 5 : 100
-            new = MenuBarIcon.image(level: level, connected: true, symbol: level == 0 ? "speaker.slash.fill" : "speaker.wave.2.fill")
-            new.accessibilityDescription = level == 0 ? "\(appName), muted" : "\(appName), volume \(level)%"
+            new = sound.muted || sound.hasVolume && sound.volume == 0 ? SpeakerIcon.muted : SpeakerIcon.on
         }
         if new !== image { image = new }
+    }
+}
+
+/// The menu bar icon for any other output: just a speaker. Both are the same size, so muting doesn't
+/// move the icons next to it.
+private enum SpeakerIcon {
+    static let on = make("speaker.wave.2.fill", appName)
+    static let muted = make("speaker.slash.fill", "\(appName), muted")
+
+    private static func make(_ symbol: String, _ description: String) -> NSImage {
+        let config = NSImage.SymbolConfiguration(pointSize: 13.5, weight: .medium)
+        let glyph = NSImage(systemSymbolName: symbol, accessibilityDescription: nil)?.withSymbolConfiguration(config)
+        let image = NSImage(size: NSSize(width: 22, height: 18), flipped: false) { rect in
+            guard let glyph else { return false }
+            glyph.draw(at: NSPoint(x: rect.midX - glyph.size.width / 2, y: rect.midY - glyph.size.height / 2),
+                       from: .zero, operation: .sourceOver, fraction: 1)
+            return true
+        }
+        image.isTemplate = true
+        image.accessibilityDescription = description
+        return image
     }
 }
 
