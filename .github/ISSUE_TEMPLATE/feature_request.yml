@@ -1,0 +1,15 @@
+name: Feature or brand request
+description: Suggest a feature, or ask for a brand the app has no controls for
+title: "[Request] "
+body:
+  - type: textarea
+    id: what
+    attributes:
+      label: What would you like?
+    validations:
+      required: true
+  - type: textarea
+    id: links
+    attributes:
+      label: For a brand, any known protocol work
+      description: Links to projects or notes that describe how it talks to its phone app

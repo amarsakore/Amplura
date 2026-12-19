@@ -46,6 +46,17 @@ LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
 OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
 
+## QuickBuds, Gadgetbridge, buds4 and OpenBuds
+
+Protocol facts for OnePlus, OPPO and realme buds (push types, the fit check, Golden Sound, requests from the buds, feature
+switches, and confirmation of the OnePlus Buds 4 commands) were also documented by these projects. No source code from them
+is included.
+
+- [QuickBuds](https://github.com/spizganed/QuickBuds) by spizganed, GNU GPL v3.0
+- [Gadgetbridge](https://codeberg.org/Freeyourgadget/Gadgetbridge), GNU AGPL v3.0
+- [buds4](https://github.com/kusznier/buds4) by kusznier, no licence stated
+- [OpenBuds](https://github.com/Yashasewi/openbuds) by Yashasewi, GNU GPL v3.0
+
 ## Other brands
 
 The drivers in `Sources/Brands/` were written for Buds Control from protocol facts (service IDs, frame
@@ -66,3 +77,8 @@ these projects. No source code from them is included.
 - [sennheiser-desktop-client](https://github.com/Oein/sennheiser-desktop-client), no licence stated
 - [Boat-hearables-desktop](https://github.com/jaydeeppatil23/Boat-hearables-desktop), GNU GPL v3.0
 - [Gadgetbridge](https://codeberg.org/Freeyourgadget/Gadgetbridge), GNU AGPL v3.0
+
+## Google Fast Pair
+
+`Sources/BasicDriver.swift` reads the battery message described in Google's public
+[Fast Pair message stream specification](https://developers.google.com/nearby/fast-pair/specifications/extensions/messagestream).

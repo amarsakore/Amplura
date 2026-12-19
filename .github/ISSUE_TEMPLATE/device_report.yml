@@ -1,0 +1,56 @@
+name: Device report
+description: Tell us how Buds Control works with your earbuds or headphones, good or bad
+title: "[Device] "
+body:
+  - type: markdown
+    attributes:
+      value: Thank you! Reports like this are how a model gets marked as tested.
+  - type: input
+    id: model
+    attributes:
+      label: Model
+      description: Brand and full model name
+      placeholder: Sony WH-1000XM5
+    validations:
+      required: true
+  - type: input
+    id: firmware
+    attributes:
+      label: Firmware
+      description: In Settings › Setup, if it's shown there
+  - type: input
+    id: versions
+    attributes:
+      label: Buds Control and macOS versions
+      placeholder: Buds Control 2.0.0, macOS 26.1
+    validations:
+      required: true
+  - type: dropdown
+    id: result
+    attributes:
+      label: How does it work?
+      options:
+        - Everything I tried works
+        - Some controls work
+        - Only the basics (battery, sound output, Release to phone)
+        - It isn't recognised
+        - Something went wrong
+    validations:
+      required: true
+  - type: textarea
+    id: details
+    attributes:
+      label: What works and what doesn't
+      placeholder: |
+        Works: battery, noise cancelling
+        Doesn't: the equalizer changes in the app but not in the headphones
+    validations:
+      required: true
+  - type: textarea
+    id: log
+    attributes:
+      label: Log (optional, but a great help)
+      description: >
+        Quit the app, run `/Applications/BudsControl.app/Contents/MacOS/BudsControl --cli status` in Terminal and paste the
+        result. It can contain the names and Bluetooth addresses of your other devices; replace those first.
+      render: text
