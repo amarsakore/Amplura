@@ -31,7 +31,7 @@ final class Notifier {
     }
 }
 
-/// Warns once per discharge when either bud drops to 20 % or below, and again at 10 %.
+/// Warns once per discharge when the lower bud drops to 20 % or below, and again at 10 %.
 struct LowBatteryWatch {
     private var warnedAt: Int?
 
@@ -42,6 +42,6 @@ struct LowBatteryWatch {
         guard let threshold, warnedAt.map({ threshold < $0 }) ?? true else { return }
         warnedAt = threshold
         Notifier.shared.post(.lowBattery, title: "\(deviceName) battery low",
-                             body: "\(level)% left. Put them in the case soon.", id: "lowBattery")
+                             body: "\(level)% left. Charge them soon.", id: "lowBattery")
     }
 }

@@ -30,6 +30,8 @@ struct BudsState: Equatable {
     var firmware: String?
     var left: Battery?
     var right: Battery?
+    /// One level for the whole pair, from headphones and buds that don't tell left from right.
+    var single: Battery?
     /// The case's live level; nil while the lid is closed, since the buds can't see the case then.
     var caseBattery: Battery?
     var wear: [EarSide: Wear] = [:]
@@ -62,6 +64,16 @@ struct BudsState: Equatable {
     var fitTestRunning = false
     var fitResult: [EarSide: FitResult] = [:]
     var fitTestError: String?
+}
+
+/// One battery reading; nil where a level isn't known.
+struct BatteryLevels: Equatable {
+    var left: BudsState.Battery?
+    var right: BudsState.Battery?
+    var single: BudsState.Battery?
+    var caseBattery: BudsState.Battery?
+
+    var isEmpty: Bool { self == BatteryLevels() }
 }
 
 /// Settings that only some buds have. The popover shows one only when the driver says the buds

@@ -1,14 +1,20 @@
 import Foundation
 import IOBluetooth
 
-/// The brands the app can talk to. A new brand is a BudsDriver subclass added to this list.
+/// The brands the app can talk to. A new brand is a BudsDriver subclass added to this list; any
+/// other earbuds get BasicDriver.
 enum BudsDrivers {
-    static let all: [BudsDriver.Type] = [OppoDriver.self]
+    /// `--basic` on the command line leaves them all out, to try BasicDriver on any buds.
+    static let all: [BudsDriver.Type] = CommandLine.arguments.contains("--basic") ? [] : [OppoDriver.self]
 
-    /// The driver for a Bluetooth device, or nil if it isn't earbuds the app knows. A driver whose
+    /// The driver for a Bluetooth device, or nil if it isn't earbuds or headphones. A driver whose
     /// control service the device advertises wins over one that only knows the name.
     static func type(for device: IOBluetoothDevice) -> BudsDriver.Type? {
-        all.first { $0.hasControlService(device) } ?? all.first { $0.recognises(device) }
+        if let type = all.first(where: { $0.hasControlService(device) }) { return type }
+        // An OPPO phone has the brand in its name too.
+        let major = Int(device.deviceClassMajor)
+        guard major != kBluetoothDeviceClassMajorPhone, major != kBluetoothDeviceClassMajorComputer else { return nil }
+        return all.first { $0.recognises(device) } ?? (BasicDriver.recognises(device) ? BasicDriver.self : nil)
     }
 
     static func hasControlService(_ device: IOBluetoothDevice) -> Bool {
@@ -33,6 +39,8 @@ protocol BudsLink: AnyObject {
     var deviceName: String { get }
     /// Key for settings kept per pair of buds.
     var deviceAddress: String? { get }
+    /// The battery levels macOS has for the buds, while they're connected.
+    var macBattery: BatteryLevels? { get }
 
     func write(_ bytes: [UInt8])
     /// Reconnects if the buds stay silent for the next few seconds. Call it after sending something
@@ -73,10 +81,13 @@ class BudsDriver {
     class func controlChannels(on device: IOBluetoothDevice) -> [BluetoothRFCOMMChannelID] { [] }
     /// Channels to try when it advertises none.
     class var fallbackChannels: [BluetoothRFCOMMChannelID] { [] }
+    /// Whether the buds are only of use with a control channel. If not, they count as connected
+    /// while macOS has them, with or without one.
+    class var needsChannel: Bool { true }
 
     // MARK: The link
 
-    /// The channel is open: identify the buds and read their settings.
+    /// The buds are connected, and the channel is open if there is one: identify the buds and read their settings.
     func linkOpened() {}
     /// The channel is gone: drop anything that was waiting for an answer.
     func linkClosed() {}
@@ -139,7 +150,7 @@ class BudsDriver {
     /// The buds left this Mac, so their levels are no longer live.
     final func forgetBatteries() {
         var new = state
-        new.left = nil; new.right = nil; new.caseBattery = nil
+        new.left = nil; new.right = nil; new.single = nil; new.caseBattery = nil
         state = new
     }
 }

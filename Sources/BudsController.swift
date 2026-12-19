@@ -50,6 +50,8 @@ final class BudsController: NSObject, ObservableObject, BudsLink, IOBluetoothRFC
     var availableModes: [NoiseMode] { driver?.noiseModes ?? NoiseMode.allCases }
     var availableLevels: [ANCLevel] { driver?.ancLevels ?? [] }
     var modelName: String { driver?.modelName ?? deviceName }
+    /// These buds have no driver of their own, only what works for every brand.
+    var isBasic: Bool { driver is BasicDriver }
     func supports(_ feature: DeviceFeature) -> Bool { driver?.supports(feature) ?? false }
     /// The OPPO driver, for the developer tools that work on its frames.
     var oppo: OppoDriver? { driver as? OppoDriver }
@@ -87,7 +89,8 @@ final class BudsController: NSObject, ObservableObject, BudsLink, IOBluetoothRFC
 
     var activeCustomEQ: CustomEQ? { state.customEQs.first { $0.id == state.eqID } }
     /// Lowest earbud level, for the menu bar ring.
-    var budsBattery: Int? { [state.left?.level, state.right?.level].compactMap { $0 }.min() }
+    var budsBattery: Int? { [state.left?.level, state.right?.level, state.single?.level].compactMap { $0 }.min() }
+    var budsCharging: Bool { [state.left, state.right, state.single].contains { $0?.charging == true } }
 
     /// Receives a line for every packet sent/received and every connection event.
     var log: ((LogDirection, String) -> Void)?
@@ -141,6 +144,7 @@ final class BudsController: NSObject, ObservableObject, BudsLink, IOBluetoothRFC
             if let name = buds.name { deviceName = name }
             prepareDriver(for: buds)
         }
+        listPairs()
         // Reconnect as soon as the buds come back (taken out of the case, back in range).
         connectNotification = IOBluetoothDevice.register(forConnectNotifications: self,
                                                          selector: #selector(deviceDidConnect(_:device:)))
@@ -203,12 +207,20 @@ final class BudsController: NSObject, ObservableObject, BudsLink, IOBluetoothRFC
         guard link == .connected else { return }
         // Pick up a rename made in System Settings › Bluetooth while connected.
         if let name = device?.name, name != deviceName { deviceName = name }
+        // Without a channel nothing else notices buds that left while the Mac slept.
+        if channel == nil, device?.isConnected() != true {
+            closeChannel()
+            driver?.forgetBatteries()
+            scheduleRetry()
+            return
+        }
         driver?.refresh()
     }
 
     /// Switches immediately: the UI updates before the buds answer, and their acknowledgement
     /// triggers a single confirming query.
     func setMode(_ mode: NoiseMode, level: ANCLevel? = nil) {
+        guard !availableModes.isEmpty else { return }
         guard link == .connected else {
             queuedMode = (mode, level)
             if link == .searching { reconnect() }
@@ -405,10 +417,13 @@ final class BudsController: NSObject, ObservableObject, BudsLink, IOBluetoothRFC
     /// popover can say "Connecting…" instead of Retry while the buds are being paged.
     @Published private(set) var takingBack = false
     private var takeBackUntil = Date.distantPast
+    /// The pair being brought back. Until it's here or time runs out, others don't take its place.
+    private var awaited: String?
     private var takeBackTimer: Timer?
 
     private func beginTakeBack() {
         takingBack = true
+        awaited = pairedBuds()?.addressString
         takeBackUntil = Date() + 30
         lastPage = .distantPast
         pageInFlight = false
@@ -427,6 +442,7 @@ final class BudsController: NSObject, ObservableObject, BudsLink, IOBluetoothRFC
     private func endTakeBack() {
         guard takingBack else { return }
         takingBack = false
+        awaited = nil
         takeBackTimer?.invalidate()
         takeBackTimer = nil
     }
@@ -567,19 +583,99 @@ final class BudsController: NSObject, ObservableObject, BudsLink, IOBluetoothRFC
 
     // MARK: - Connection
 
-    /// Connected buds, preferring ones that advertise their brand's control service.
+    /// Every pair of earbuds or headphones paired with this Mac.
+    private static func paired() -> [IOBluetoothDevice] {
+        ((IOBluetoothDevice.pairedDevices() as? [IOBluetoothDevice]) ?? []).filter { BudsDrivers.type(for: $0) != nil }
+    }
+
+    /// Which buds come first when several are connected: the pair picked in the menu, then buds
+    /// with a driver of their own, best of all if they advertise its control service. Among the
+    /// rest it's the pair this Mac is playing to.
+    private func rank(_ device: IOBluetoothDevice) -> Int {
+        if device.addressString == UserDefaults.standard.string(forKey: Self.chosenKey) { return 4 }
+        if BudsDrivers.hasControlService(device) { return 3 }
+        guard BudsDrivers.type(for: device) == BasicDriver.self else { return 2 }
+        guard let output = BudsAudio.defaultOutput() else { return 0 }
+        return output == BudsAudio.outputDevice(forAddress: device.addressString) ? 1 : 0
+    }
+
+    /// Whether buds that just came should take over from the pair in use. A pair with controls only
+    /// gives way to the one picked in the menu.
+    private func takesOver(_ new: IOBluetoothDevice, from current: IOBluetoothDevice) -> Bool {
+        let now = rank(current)
+        return rank(new) > (now == 2 ? 3 : now)
+    }
+
+    private func best(of devices: [IOBluetoothDevice]) -> IOBluetoothDevice? {
+        devices.count < 2 ? devices.first : devices.map { ($0, rank($0)) }.max { $0.1 < $1.1 }?.0
+    }
+
+    /// The connected buds to use.
     private func findBuds() -> IOBluetoothDevice? {
-        let connected = ((IOBluetoothDevice.pairedDevices() as? [IOBluetoothDevice]) ?? [])
-            .filter { $0.isConnected() && BudsDrivers.type(for: $0) != nil }
-        return connected.first(where: BudsDrivers.hasControlService) ?? connected.first
+        best(of: Self.paired().filter { $0.isConnected() && (awaited == nil || $0.addressString == awaited) })
     }
 
     /// The buds this Mac last talked to, or any paired buds; connected or not.
     private func pairedBuds() -> IOBluetoothDevice? {
-        let paired = ((IOBluetoothDevice.pairedDevices() as? [IOBluetoothDevice]) ?? [])
-            .filter { BudsDrivers.type(for: $0) != nil }
+        let paired = Self.paired()
         let last = UserDefaults.standard.string(forKey: "lastBudsAddress")
-        return paired.first { $0.addressString == last } ?? paired.first
+        return paired.first { $0.addressString == last } ?? best(of: paired)
+    }
+
+    // MARK: Several pairs
+
+    struct Pair: Identifiable, Equatable {
+        let id: String  // the Bluetooth address
+        let name: String
+    }
+
+    private static let chosenKey = "chosenBuds"
+    /// All paired earbuds, so the menu can offer the others.
+    @Published private(set) var pairs: [Pair] = []
+    /// The pair the app is showing.
+    var currentPair: String? { driverAddress }
+
+    func listPairs() {
+        let new = Self.paired().compactMap { device in
+            device.addressString.map { Pair(id: $0, name: device.name ?? $0) }
+        }
+        if new != pairs { pairs = new }
+    }
+
+    /// Switches the app to another pair, asking it to connect if it isn't here yet. From then on it
+    /// comes before the others.
+    func use(_ id: String) {
+        guard id != driverAddress, let buds = Self.paired().first(where: { $0.addressString == id }) else { return }
+        log?(.info, "switching to \(buds.name ?? "other earbuds")")
+        UserDefaults.standard.set(id, forKey: Self.chosenKey)
+        pendingRelease = nil
+        queuedMode = nil
+        endTakeBack()
+        closeChannel()
+        select(buds)
+        if buds.isConnected() {
+            released = false
+            failedOpens = 0
+            restart()
+        } else {
+            useOnThisMac()
+        }
+    }
+
+    /// The Mac plays to another device now. If that's another pair and the app has no controls for
+    /// this one, show the pair in use.
+    func outputChanged() {
+        if isBasic, link == .connected { connectToBest() }
+    }
+
+    /// Connects, or moves on from the pair in use if a better one is here (see rank).
+    private func connectToBest() {
+        if link == .connected, let device {
+            guard let best = findBuds(), best.addressString != device.addressString, takesOver(best, from: device) else { return }
+            log?(.info, "\(best.name ?? "other earbuds") come first, switching")
+            closeChannel()
+        }
+        connect()
     }
 
     /// Asks the buds to connect to this Mac, for Reconnect and Use on this Mac when they're only
@@ -620,9 +716,20 @@ final class BudsController: NSObject, ObservableObject, BudsLink, IOBluetoothRFC
         onDriver?(new)
     }
 
+    /// Makes these the buds the app is about.
+    private func select(_ buds: IOBluetoothDevice) {
+        prepareDriver(for: buds)
+        device = buds
+        deviceName = buds.name ?? deviceName
+        address = buds.addressString?.uppercased().replacingOccurrences(of: "-", with: ":")
+        UserDefaults.standard.set(buds.addressString, forKey: "lastBudsAddress")
+        let saved = Self.loadLastCase(address: buds.addressString)
+        if lastCase != saved { lastCase = saved }
+    }
+
     private func connect() {
         retryTimer?.invalidate()
-        guard channel == nil, link != .connecting else {
+        guard channel == nil, link == .searching else {
             log?(.info, "connect skipped (\(channel == nil ? "no channel" : "channel open"), \(link))")
             return
         }
@@ -638,19 +745,13 @@ final class BudsController: NSObject, ObservableObject, BudsLink, IOBluetoothRFC
             scheduleRetry()
             return
         }
-        prepareDriver(for: buds)
-        device = buds
-        deviceName = buds.name ?? deviceName
-        address = buds.addressString?.uppercased().replacingOccurrences(of: "-", with: ":")
-        UserDefaults.standard.set(buds.addressString, forKey: "lastBudsAddress")
-        let saved = Self.loadLastCase(address: buds.addressString)
-        if lastCase != saved { lastCase = saved }
+        select(buds)
         link = .connecting
 
         // Use the channels the buds advertise; only guess the ones other models use if there are none.
         let type = driver.map { Swift.type(of: $0) }
         var channels = type?.controlChannels(on: buds) ?? []
-        if channels.isEmpty {
+        if channels.isEmpty, needsChannel {
             channels = type?.fallbackChannels ?? []
             buds.performSDPQuery(nil)  // refresh the records for the next attempt
         }
@@ -661,6 +762,11 @@ final class BudsController: NSObject, ObservableObject, BudsLink, IOBluetoothRFC
 
     private func openNextChannel() {
         guard let device, !pendingChannels.isEmpty else {
+            if !needsChannel, device?.isConnected() == true {
+                log?(.info, "connected without a control channel")
+                linkUp()
+                return
+            }
             link = .searching
             openFailed()
             scheduleRetry()
@@ -701,6 +807,8 @@ final class BudsController: NSObject, ObservableObject, BudsLink, IOBluetoothRFC
             openNextChannel()
         }
     }
+
+    private var needsChannel: Bool { driver.map { type(of: $0).needsChannel } ?? true }
 
     private func closeChannel() {
         watchdog?.cancel()
@@ -773,12 +881,19 @@ final class BudsController: NSObject, ObservableObject, BudsLink, IOBluetoothRFC
             DispatchQueue.main.async { self.deviceDidConnect(note, device: device) }
             return
         }
-        guard BudsDrivers.type(for: device) != nil, channel == nil else { return }
+        guard BudsDrivers.type(for: device) != nil else { return }
+        listPairs()
+        let current = self.device.flatMap { $0.addressString == device.addressString ? nil : $0 }
         if released {
             // The disconnect we caused can echo back as a connect; a later one is the user (or the
-            // buds) bringing them back to this Mac.
-            guard Date().timeIntervalSince(releasedAt) > 5 else { return }
+            // buds) bringing them back to this Mac. Other earbuds that only get the basics don't end
+            // the release of buds with controls.
+            guard Date().timeIntervalSince(releasedAt) > 5,
+                  isBasic || BudsDrivers.type(for: device) != BasicDriver.self else { return }
             released = false
+        } else if link != .searching {
+            // Busy with a pair, and only a better one takes its place.
+            guard let current, takesOver(device, from: current) else { return }
         }
         log?(.info, "\(device.name ?? "buds") connected to Mac")
         retryCount = 0
@@ -787,7 +902,7 @@ final class BudsController: NSObject, ObservableObject, BudsLink, IOBluetoothRFC
         // Give the buds a moment to finish setting up audio profiles before opening RFCOMM:
         // at 1.5 s the open hangs; by ~3 s it succeeds in under 0.2 s.
         retryTimer?.invalidate()
-        retryTimer = Timer.common(3, repeats: false) { [weak self] in self?.connect() }
+        retryTimer = Timer.common(3, repeats: false) { [weak self] in self?.connectToBest() }
     }
 
     @objc private func deviceDidDisconnect(_ note: IOBluetoothUserNotification, device: IOBluetoothDevice) {
@@ -795,6 +910,7 @@ final class BudsController: NSObject, ObservableObject, BudsLink, IOBluetoothRFC
             DispatchQueue.main.async { self.deviceDidDisconnect(note, device: device) }
             return
         }
+        guard device.addressString == self.device?.addressString else { return }
         log?(.info, "\(device.name ?? "buds") disconnected from Mac")
         closeChannel()
         driver?.forgetBatteries()
@@ -830,6 +946,11 @@ final class BudsController: NSObject, ObservableObject, BudsLink, IOBluetoothRFC
         guard !(link == .connected && channelID == rfcommChannel.getID()) else { return }
         log?(.info, "connected on channel \(rfcommChannel.getID())")
         channelID = rfcommChannel.getID()
+        linkUp()
+    }
+
+    /// The buds are ready to use, with a channel open if they have one.
+    private func linkUp() {
         cameBackFromRelease = wantDefaultOutput
         link = .connected
         cameBackFromRelease = false
@@ -872,6 +993,13 @@ final class BudsController: NSObject, ObservableObject, BudsLink, IOBluetoothRFC
         }
         guard rfcommChannel === channel else { return }
         log?(.info, "channel closed")
+        if !needsChannel, link == .connected, device?.isConnected() == true {
+            channel = nil
+            channelID = nil
+            driver?.linkClosed()
+            driver?.linkOpened()
+            return
+        }
         closeChannel()
         scheduleRetry()
     }
@@ -897,6 +1025,7 @@ final class BudsController: NSObject, ObservableObject, BudsLink, IOBluetoothRFC
 
     var isConnected: Bool { link == .connected }
     var deviceAddress: String? { device?.addressString }
+    var macBattery: BatteryLevels? { device?.isConnected() == true ? device?.macBattery : nil }
     func note(_ text: String) { log?(.info, text) }
 
     func write(_ bytes: [UInt8]) {
