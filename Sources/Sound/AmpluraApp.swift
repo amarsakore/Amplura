@@ -104,27 +104,54 @@ struct AmpluraMenu: View {
     @ObservedObject var sound: SoundController
     @ObservedObject var model: AppModel
     @AppStorage("moreExpanded") private var moreExpanded = false
+    @Namespace private var glass
+
+    static let width: CGFloat = 256
+    private static let gap: CGFloat = 8
+    private static let flow = Animation.spring(response: 0.4, dampingFraction: 0.82)
 
     /// The buds are here (or just coming), whether or not the sound goes to them.
     private var budsHere: Bool {
         buds.link != .searching || buds.takingBack || sound.current.map(buds.isOutput) ?? false
     }
 
+    /// The second sheet, under the first: what Buds Control folds out below its battery row.
+    private var showsMore: Bool { moreExpanded && buds.link == .connected }
+
     var body: some View {
-        // Spacing 0: glass shapes only blend when they touch, so nothing nearby picks up the lens.
-        GlassEffectContainer(spacing: 0) {
-            VStack(spacing: 10) {
-                header
-                SoundCard(sound: sound, buds: buds)
-                if budsHere {
-                    BudsControls(buds: buds, expanded: moreExpanded, offersOutput: false)
-                        .transition(.opacity.combined(with: .move(edge: .top)))
+        GlassEffectContainer(spacing: Self.gap) {
+            VStack(spacing: Self.gap) {
+                VStack(spacing: 0) {
+                    header.padding(.horizontal, PanelStyle.inset).padding(.vertical, 12)
+                    SoundCard(sound: sound, buds: buds)
+                    if budsHere {
+                        BudsControls(buds: buds, mainOnly: true)
+                            .padding(.horizontal, PanelStyle.inset)
+                            .padding(.top, 10)
+                            .padding(.bottom, 12)
+                            .cardSurface()
+                            .transition(.opacity)
+                    }
                 }
+                .glassSheet("main", in: glass)
+                .background { SheetShadow() }
+                VStack(spacing: 0) {
+                    if showsMore {
+                        // The first card's line would lie on the sheet's edge, so it's left outside.
+                        MoreControls(buds: buds, spacing: 0).padding(.top, -1).glassSheet("more", in: glass)
+                    }
+                }
+                // Not part of the sheet, whose glass is still flowing out of the one above while
+                // the shadow would already be all around where it's going.
+                .background { if showsMore { SheetShadow().transition(.afterGlass) } }
             }
         }
-        .padding(12)
-        .frame(width: 256)
-        .animation(.spring(response: 0.38, dampingFraction: 0.86), value: budsHere)
+        .frame(width: Self.width)
+        .animation(Self.flow, value: showsMore)
+        .animation(Self.flow, value: budsHere)
+        .animation(Self.flow, value: buds.mode)
+        .animation(Self.flow, value: sound.devices)
+        .animation(Self.flow, value: sound.booster)
     }
 
     private var header: some View {
@@ -171,6 +198,41 @@ struct AmpluraMenu: View {
             EllipsisIcon()
         }
         .ellipsisMenu()
+    }
+}
+
+private extension View {
+    /// A sheet of Liquid Glass. What's on it stays inside while it grows or shrinks, and a sheet that
+    /// comes or goes flows out of or into the one beside it.
+    @ViewBuilder func glassSheet(_ id: String, in space: Namespace.ID) -> some View {
+        let sheet = clipShape(RoundedRectangle(cornerRadius: 22, style: .continuous)).roundedRectGlass(cornerRadius: 22)
+        if #available(macOS 26.0, *) {
+            sheet.glassEffectID(id, in: space).glassEffectTransition(.matchedGeometry)
+        } else {
+            sheet
+        }
+    }
+}
+
+private extension AnyTransition {
+    /// In once the glass has nearly arrived, and gone before it leaves.
+    static let afterGlass = asymmetric(insertion: .opacity.animation(.easeOut(duration: 0.2).delay(0.28)),
+                                       removal: .opacity.animation(.easeOut(duration: 0.03)))
+}
+
+/// A soft shadow around a sheet, and only around it: under the glass it would darken it.
+private struct SheetShadow: View {
+    var body: some View {
+        RoundedRectangle(cornerRadius: 22, style: .continuous)
+            .fill(.black.opacity(0.28))
+            .blur(radius: 9)
+            .offset(y: 4)
+            .mask {
+                Rectangle().padding(-GlassPanel.margin)
+                    .overlay { RoundedRectangle(cornerRadius: 22, style: .continuous).blendMode(.destinationOut) }
+                    .compositingGroup()
+            }
+            .allowsHitTesting(false)
     }
 }
 

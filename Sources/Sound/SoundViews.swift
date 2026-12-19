@@ -10,7 +10,6 @@ struct SoundCard: View {
         Card {
             volume
             notice
-            Rectangle().fill(Color.primary.opacity(0.08)).frame(height: 0.5)
             VStack(spacing: 2) {
                 ForEach(sound.devices) { device in
                     OutputRow(symbol: symbol(for: device), name: name(of: device), selected: device.id == sound.current?.id) {
@@ -67,7 +66,7 @@ struct SoundCard: View {
                     .fixedSize(horizontal: false, vertical: true)
                 Spacer(minLength: 4)
                 Button("Allow") { SoundPermission.openSettings() }
-                    .buttonStyle(.glass).controlSize(.small).font(.popoverLabel)
+                    .font(.popoverLabel).panelPillButton()
             }
         case .failed(let why):
             Text("Playing without the booster: \(why).")

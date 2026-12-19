@@ -106,6 +106,75 @@ extension View {
     }
 }
 
+// MARK: - Panel surfaces
+
+/// What the popover's pieces are made of. Buds Control has softly filled cards and glass buttons on
+/// one sheet. Amplura's sheets are glass themselves, so what's on them is flat, with hairlines
+/// between sections: glass can't look through other glass, and stacking it only turns it grey.
+enum PanelStyle {
+    #if AMPLURA
+    /// From the sheet's edge to its icons, text and selectors, all in one line.
+    static let inset: CGFloat = 14
+    static let batteryInset: CGFloat = 0
+    #else
+    static let inset: CGFloat = 10
+    static let batteryInset: CGFloat = 10
+    #endif
+}
+
+extension View {
+    func cardSurface() -> some View {
+        #if AMPLURA
+        overlay(alignment: .top) {
+            Rectangle().fill(Color.primary.opacity(0.1)).frame(height: 0.5).padding(.horizontal, PanelStyle.inset)
+        }
+        #else
+        background(RoundedRectangle(cornerRadius: 14).fill(Color.primary.opacity(0.05)))
+            .overlay(RoundedRectangle(cornerRadius: 14).strokeBorder(Color.primary.opacity(0.07), lineWidth: 0.5))
+        #endif
+    }
+
+    /// The chevron and •••.
+    func headerButtonSurface() -> some View {
+        #if AMPLURA
+        background(Circle().fill(Color.primary.opacity(0.1)))
+        #else
+        circleGlass(interactive: true)
+        #endif
+    }
+
+    /// Play, Stop, Release and the like.
+    func panelPillButton() -> some View {
+        #if AMPLURA
+        buttonStyle(FlatPillButtonStyle())
+        #else
+        buttonStyle(.glass).controlSize(.small)
+        #endif
+    }
+}
+
+#if AMPLURA
+/// A flat pill that brightens under the pointer, the height of the cards' round buttons.
+struct FlatPillButtonStyle: ButtonStyle {
+    func makeBody(configuration: Configuration) -> some View { Pill(configuration: configuration) }
+
+    private struct Pill: View {
+        let configuration: ButtonStyle.Configuration
+        @StateObject private var hover = Hovering()
+
+        var body: some View {
+            configuration.label
+                .padding(.horizontal, 10)
+                .frame(height: CardIconButton.size)
+                .background(Capsule().fill(Color.primary.opacity(configuration.isPressed ? 0.28 : hover.inside ? 0.2 : 0.12)))
+                .contentShape(Capsule())
+                .onHover { hover.inside = $0 }
+                .animation(.easeOut(duration: 0.15), value: hover.inside)
+        }
+    }
+}
+#endif
+
 // MARK: - Round icon buttons
 
 /// Round icon buttons (the chevron, Edit): the hover glow, a little brighter while held down.

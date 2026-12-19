@@ -75,7 +75,7 @@ struct EllipsisIcon: View {
         Image(systemName: "ellipsis")
             .font(.system(size: 11, weight: .semibold))
             .frame(width: 24, height: 24)
-            .circleGlass(interactive: true)
+            .headerButtonSurface()
             // Without this only the three dots take clicks, not the circle around them.
             .contentShape(Circle())
     }
@@ -100,7 +100,7 @@ struct MoreToggle: View {
                 .rotationEffect(.degrees(expanded ? 180 : 0))
                 .foregroundStyle(.secondary)
                 .frame(width: 24, height: 24)
-                .circleGlass(interactive: true)
+                .headerButtonSurface()
                 .contentShape(Circle())
         }
         .buttonStyle(GlowButtonStyle())
@@ -132,9 +132,9 @@ extension BudsController {
 /// connected, otherwise a way to get them back.
 struct BudsControls: View {
     @ObservedObject var buds: BudsController
-    let expanded: Bool
-    /// The row that sends the Mac's sound to the buds; Amplura lists every output instead.
-    var offersOutput = true
+    var expanded = false
+    /// Without More and the row that sends the Mac's sound to the buds: Amplura has both elsewhere.
+    var mainOnly = false
 
     var body: some View {
         VStack(spacing: 10) {
@@ -150,9 +150,11 @@ struct BudsControls: View {
                 // folded panel leaves no extra space under the battery row.
                 VStack(spacing: 0) {
                     batteries
-                    if offersOutput { SoundOutputCard(buds: buds) }
-                    Collapsible(expanded: expanded) {
-                        MoreControls(buds: buds).padding(.top, 10)
+                    if !mainOnly {
+                        SoundOutputCard(buds: buds)
+                        Collapsible(expanded: expanded) {
+                            MoreControls(buds: buds).padding(.top, 10)
+                        }
                     }
                 }
             } else {
@@ -236,7 +238,7 @@ struct BudsControls: View {
                 }
             }
         }
-        .padding(.horizontal, 10)
+        .padding(.horizontal, PanelStyle.batteryInset)
         .animation(.easeOut(duration: 0.2), value: caseLabel == nil)
     }
 
@@ -264,14 +266,15 @@ struct BudsControls: View {
                 Button(buds.released ? "Use on this Mac" : "Retry") {
                     buds.released ? buds.useOnThisMac() : buds.reconnect()
                 }
-                .buttonStyle(.glass)
-                .controlSize(.small)
                 .font(.popoverLabel)
+                .panelPillButton()
             }
         }
+        #if !AMPLURA
         .padding(.horizontal, 10)
         .padding(.vertical, 8)
         .roundedRectGlass(cornerRadius: 14)
+        #endif
     }
 
     private var connecting: Bool { buds.link == .connecting || buds.takingBack }

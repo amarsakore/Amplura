@@ -2,160 +2,57 @@ import AppKit
 import Combine
 import SwiftUI
 
-/// The Liquid Glass panel, as in Amplura 1: a borderless window that is nothing but glass. The one
-/// MenuBarExtra makes puts the content on a flat grey box instead.
+/// The panel's window: clear, and as tall as the screen from the first moment, so it never has to
+/// resize. What grows, shrinks and flows is the glass on it, which SwiftUI moves with everything
+/// else in one animation. Clicks beside the glass go to whatever is behind.
 final class GlassPanel {
-    static let corner: CGFloat = 24
-    /// Clear room around the glass for its shadow.
-    private static let margin: CGFloat = 28
+    /// Clear room around the glass for its shadow and for the bounce at the end of an animation.
+    static let margin: CGFloat = 28
 
     let window = Window(contentRect: .zero, styleMask: [.borderless, .nonactivatingPanel], backing: .buffered, defer: true)
     /// Where the middle of the panel's top edge goes, and the screen area to stay inside.
     private let place: () -> (top: NSPoint, screen: NSRect)?
-    private let hosting = NSHostingView(rootView: AnyView(EmptyView()))
-    private let glass: NSView
-    private let shadow = NSView()
-    /// The content's size, and the height the glass has on its way there.
-    private var size = NSSize(width: 256, height: 200)
-    private var height: CGFloat = 200, speed: CGFloat = 0
-    private var resizing = false
-    private lazy var follower = Follower { [weak self] in self?.follow($0) }
+    private let width: CGFloat
+    private var height: CGFloat = 0
 
-    init(content: some View, place: @escaping () -> (top: NSPoint, screen: NSRect)?) {
+    init(width: CGFloat, content: some View, place: @escaping () -> (top: NSPoint, screen: NSRect)?) {
+        self.width = width
         self.place = place
-        // No safe area or size limits of its own: the content is always as tall as it wants to be.
+        let hosting = NSHostingView(rootView: AnyView(EmptyView()))
+        hosting.rootView = AnyView(content
+            .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { [weak self] in self?.height = $0 }
+            .padding(.top, Self.margin)
+            // A least height of 0, or taller content would be centred on the window instead.
+            .frame(minWidth: 0, maxWidth: .infinity, minHeight: 0, maxHeight: .infinity, alignment: .top))
         hosting.safeAreaRegions = []
         hosting.sizingOptions = []
-        if #available(macOS 26.0, *) {
-            let view = NSGlassEffectView()
-            view.cornerRadius = Self.corner
-            view.style = .regular
-            view.contentView = hosting
-            glass = view
-        } else {
-            let view = NSVisualEffectView()
-            view.material = .popover
-            view.blendingMode = .behindWindow
-            view.state = .active
-            view.wantsLayer = true
-            view.layer?.cornerRadius = Self.corner
-            view.layer?.cornerCurve = .continuous
-            view.layer?.masksToBounds = true
-            view.addSubview(hosting)
-            glass = view
-        }
-        hosting.autoresizingMask = [.width, .height]
-
         window.isOpaque = false
         window.backgroundColor = .clear
-        // macOS draws a window's shadow from its rectangle here, which shows as a square outline.
-        window.hasShadow = false
+        window.hasShadow = false  // the glass has its own
         window.level = .popUpMenu
         window.collectionBehavior = [.canJoinAllSpaces, .fullScreenAuxiliary, .transient, .ignoresCycle]
         window.isReleasedWhenClosed = false
         window.title = appName
-        shadow.wantsLayer = true
-        shadow.layer?.shadowColor = NSColor.black.cgColor
-        shadow.layer?.shadowOpacity = 0.25
-        shadow.layer?.shadowRadius = 14
-        shadow.layer?.shadowOffset = CGSize(width: 0, height: -4)
-        let root = NSView()
-        root.wantsLayer = true
-        root.addSubview(shadow)
-        root.addSubview(glass)
-        window.contentView = root
-
-        hosting.rootView = AnyView(content
-            .fixedSize(horizontal: false, vertical: true)
-            .onGeometryChange(for: CGSize.self) { $0.size } action: { [weak self] in self?.contentResized($0) }
-            .frame(maxHeight: .infinity, alignment: .top))  // pinned to the top while the window catches up
+        window.contentView = hosting
     }
 
-    /// Puts the window under the icon, its top edge staying where it is.
-    private func layout() {
-        guard let (top, screen) = place() else { return }
-        let m = Self.margin, size = NSSize(width: size.width, height: height.rounded())
-        let x = min(max(top.x - size.width / 2, screen.minX + 8), max(screen.minX + 8, screen.maxX - size.width - 8))
-        let inner = NSRect(x: m, y: m, width: size.width, height: size.height)
-        CATransaction.begin()
-        CATransaction.setDisableActions(true)
-        window.setFrame(NSRect(x: x - m, y: top.y - size.height - m, width: size.width + 2 * m, height: size.height + 2 * m), display: true)
-        glass.frame = inner
-        shadow.frame = inner
-        let shape = CGPath(roundedRect: CGRect(origin: .zero, size: inner.size), cornerWidth: Self.corner, cornerHeight: Self.corner, transform: nil)
-        shadow.layer?.shadowPath = shape
-        // Only outside the glass, or the shadow would darken it.
-        let outside = CGMutablePath(), mask = CAShapeLayer()
-        outside.addRect(CGRect(origin: .zero, size: inner.size).insetBy(dx: -m, dy: -m))
-        outside.addPath(shape)
-        mask.path = outside
-        mask.fillRule = .evenOdd
-        shadow.layer?.mask = mask
-        CATransaction.commit()
-    }
-
-    /// Ready to be shown: at its full size at once.
+    /// Puts the window under the icon, ready to be shown.
     func prepare() {
-        hosting.layoutSubtreeIfNeeded()
-        settle()
+        guard let (top, screen) = place() else { return }
+        let m = Self.margin
+        let x = min(max(top.x - width / 2, screen.minX + 8), max(screen.minX + 8, screen.maxX - width - 8))
+        window.setFrame(NSRect(x: x - m, y: screen.minY, width: width + 2 * m, height: top.y + m - screen.minY), display: true)
+        window.contentView?.layoutSubtreeIfNeeded()
     }
 
-    private func settle() {
-        follower.stop()
-        (height, speed) = (size.height, 0)
-        layout()
+    /// Where the glass is, in the window's coordinates.
+    private var glass: NSRect {
+        NSRect(x: Self.margin, y: window.frame.height - Self.margin - height, width: width, height: height)
     }
 
-    /// One frame on a spring towards the content's height. SwiftUI gives only the height a change
-    /// ends at, and the glass would jump there while the controls are still sliding in.
-    private func follow(_ time: CFTimeInterval) {
-        let pull: CGFloat = 2 * .pi / 0.36, steps = 4, dt = CGFloat(min(time, 1.0 / 30)) / CGFloat(steps)
-        for _ in 0..<steps {
-            speed += (pull * pull * (size.height - height) - 2 * pull * speed) * dt
-            height += speed * dt
-        }
-        if abs(size.height - height) < 0.5, abs(speed) < 10 { settle() } else { layout() }
-    }
-
-    private func contentResized(_ new: CGSize) {
-        let new = NSSize(width: ceil(new.width), height: ceil(new.height))
-        guard new != size else { return }
-        size = new
-        guard !resizing else { return }
-        resizing = true
-        // On the next turn: resizing while SwiftUI still handles a click leaves its button stuck.
-        DispatchQueue.main.async { [weak self] in
-            guard let self else { return }
-            self.resizing = false
-            self.window.isVisible ? self.follower.start(on: self.glass) : self.settle()
-        }
-    }
-
-    /// Calls back on every frame the display draws.
-    private final class Follower: NSObject {
-        private let frame: (CFTimeInterval) -> Void
-        private var link: CADisplayLink?
-        private var last: CFTimeInterval = 0
-
-        init(frame: @escaping (CFTimeInterval) -> Void) { self.frame = frame }
-
-        func start(on view: NSView) {
-            guard link == nil else { return }
-            last = CACurrentMediaTime()
-            link = view.displayLink(target: self, selector: #selector(tick))
-            link?.add(to: .main, forMode: .common)
-        }
-
-        func stop() {
-            link?.invalidate()
-            link = nil
-        }
-
-        @objc private func tick() {
-            let now = CACurrentMediaTime()
-            defer { last = now }
-            frame(now - last)
-        }
+    /// Clicks on the clear parts never come here, but those on the shadow do.
+    func isBesideGlass(_ event: NSEvent) -> Bool {
+        event.window === window && !glass.contains(event.locationInWindow)
     }
 
     /// Takes the keyboard for Escape and the slider without bringing the app forward.
@@ -163,6 +60,8 @@ final class GlassPanel {
         var onEscape: () -> Void = {}
         override var canBecomeKey: Bool { true }
         override func cancelOperation(_ sender: Any?) { onEscape() }
+        // Or macOS would move it down: its clear top edge is behind the menu bar.
+        override func constrainFrameRect(_ frameRect: NSRect, to screen: NSScreen?) -> NSRect { frameRect }
     }
 }
 
@@ -180,7 +79,7 @@ final class StatusPanel: NSObject {
         self.menu = menu
         self.onShow = onShow
         super.init()
-        panel = GlassPanel(content: content) { [weak self] in
+        panel = GlassPanel(width: AmpluraMenu.width, content: content) { [weak self] in
             guard let frame = self?.iconFrame else { return nil }
             let screen = self?.item.button?.window?.screen ?? NSScreen.main
             return (NSPoint(x: frame.midX, y: frame.minY - 6), screen?.visibleFrame ?? .zero)
@@ -228,7 +127,8 @@ final class StatusPanel: NSObject {
                 self.hide()
             },
             NSEvent.addLocalMonitorForEvents(matching: clicks) { [weak self] event in
-                if event.window?.styleMask.contains(.titled) == true { self?.hide() }  // the Settings window
+                // The Settings window, or the faint shadow beside the glass.
+                if event.window?.styleMask.contains(.titled) == true || self?.panel.isBesideGlass(event) == true { self?.hide() }
                 return event
             },
         ].compactMap { $0 }

@@ -5,10 +5,11 @@ import SwiftUI
 /// gestures and Release to phone. Which gesture does what is set in Settings.
 struct MoreControls: View {
     @ObservedObject var buds: BudsController
+    var spacing: CGFloat = 8
     @StateObject private var eqEdit = EQEditState()
 
     var body: some View {
-        VStack(spacing: 8) {
+        VStack(spacing: spacing) {
             equalizer
             // While the equalizer is being edited it has the panel to itself.
             if !eqEdit.editing {
@@ -250,10 +251,10 @@ struct Card<Content: View>: View {
             }
             content()
         }
-        .padding(10)
+        .padding(.vertical, 10)
+        .padding(.horizontal, PanelStyle.inset)
         .frame(maxWidth: .infinity, alignment: .leading)
-        .background(RoundedRectangle(cornerRadius: 14).fill(Color.primary.opacity(0.05)))
-        .overlay(RoundedRectangle(cornerRadius: 14).strokeBorder(Color.primary.opacity(0.07), lineWidth: 0.5))
+        .cardSurface()
     }
 }
 
@@ -292,8 +293,7 @@ private struct RowButton: View {
         Button(action: action) {
             Text(title).font(.popoverLabel).frame(minWidth: 42)
         }
-        .buttonStyle(.glass)
-        .controlSize(.small)
+        .panelPillButton()
         .tint(tint)
     }
 }
