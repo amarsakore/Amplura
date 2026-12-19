@@ -43,7 +43,7 @@ struct MoreControls: View {
         if Self.namesFitAsButtons(choices.map(\.name)) {
             LiquidSegmented(items: choices, selection: current, height: 22, onSelect: onSelect, label: { preset, selected in
                 Text(preset.name)
-                    .font(.popoverBody.weight(selected ? .semibold : .medium))
+                    .font(selected ? .popoverSelected : .popoverLabel)
                     .foregroundStyle(selected ? Color.primary : Color.secondary)
                     .lineLimit(1)
                     .minimumScaleFactor(0.8)  // last resort if the labels can't all fit
@@ -290,7 +290,7 @@ private struct RowButton: View {
 
     var body: some View {
         Button(action: action) {
-            Text(title).font(.popoverBody.weight(.medium)).frame(minWidth: 42)
+            Text(title).font(.popoverLabel).frame(minWidth: 42)
         }
         .buttonStyle(.glass)
         .controlSize(.small)
@@ -323,7 +323,7 @@ private struct PickerRow: View {
                 }
             } label: {
                 HStack(spacing: 4) {
-                    Text(value).font(.popoverBody.weight(.medium))
+                    Text(value).font(.popoverLabel)
                     Image(systemName: "chevron.up.chevron.down").font(.system(size: 7, weight: .bold))
                 }
                 .foregroundStyle(.secondary)

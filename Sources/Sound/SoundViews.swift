@@ -45,10 +45,14 @@ struct SoundCard: View {
             .buttonStyle(.plain)
             .help(sound.muted ? "Unmute" : "Mute")
             .accessibilityLabel(sound.muted ? "Unmute" : "Mute")
-            VolumeSlider(value: sound.muted ? 0 : sound.volume, onChange: sound.setVolume, onDrag: sound.volumeDrag)
-                .opacity(sound.hasVolume ? 1 : 0.4)
-                .allowsHitTesting(sound.hasVolume)
+            // The Mac's own slider, as in Amplura 1: its knob turns to glass while it's dragged.
+            Slider(value: Binding(get: { sound.muted ? 0 : sound.volume }, set: sound.setVolume), in: 0...1,
+                   onEditingChanged: sound.volumeDrag)
+                .controlSize(.small)
+                .tint(.white)
+                .disabled(!sound.hasVolume)
                 .help(sound.hasVolume ? "" : "This output sets its own volume")
+                .accessibilityLabel("Volume")
             BoostButton(on: sound.isBoostOn, strength: sound.strength) { sound.toggleBoost() }
         }
     }
@@ -63,7 +67,7 @@ struct SoundCard: View {
                     .fixedSize(horizontal: false, vertical: true)
                 Spacer(minLength: 4)
                 Button("Allow") { SoundPermission.openSettings() }
-                    .buttonStyle(.glass).controlSize(.small).font(.popoverBody.weight(.medium))
+                    .buttonStyle(.glass).controlSize(.small).font(.popoverLabel)
             }
         case .failed(let why):
             Text("Playing without the booster: \(why).")
@@ -93,9 +97,10 @@ private struct OutputRow: View {
                     .font(.system(size: 10, weight: .medium))
                     .foregroundStyle(selected ? Color.accentColor : Color.primary)
                     .frame(width: 20, height: 20)
-                    .background(Circle().fill(selected ? AnyShapeStyle(.white) : AnyShapeStyle(Color.primary.opacity(0.12))))
+                    .background(Circle().fill(selected ? AnyShapeStyle(.white) : AnyShapeStyle(Color.primary.opacity(0.07))))
+                    .overlay(Circle().strokeBorder(Color.primary.opacity(0.08), lineWidth: 0.5))
                     .frame(width: 18)  // the icon column of every other row
-                Text(name).font(.popoverBody.weight(selected ? .semibold : .regular)).lineLimit(1)
+                Text(name).font(.popoverBody).lineLimit(1)
                 Spacer(minLength: 4)
                 if let detail { Text(detail).font(.popoverBody).foregroundStyle(.secondary).lineLimit(1) }
             }
@@ -152,48 +157,6 @@ private struct BoostButton: View {
             return path
         }
     }
-}
-
-/// A thin track with a round knob, like Control Center's. It follows the pointer at once and takes a
-/// click anywhere on it.
-private struct VolumeSlider: View {
-    let value: Double
-    let onChange: (Double) -> Void
-    let onDrag: (Bool) -> Void
-    @StateObject private var drag = SliderHold()
-
-    var body: some View {
-        GeometryReader { geo in
-            let knob: CGFloat = 14, span = max(1, geo.size.width - knob), x = span * min(max(value, 0), 1)
-            ZStack(alignment: .leading) {
-                Capsule().fill(Color.primary.opacity(0.15)).frame(height: 4)
-                Capsule().fill(.white).frame(width: x + knob / 2, height: 4)
-                Circle().fill(.white)
-                    .shadow(color: .black.opacity(0.3), radius: 1.5, y: 0.5)
-                    .frame(width: knob, height: knob)
-                    .offset(x: x)
-            }
-            .frame(maxHeight: .infinity)
-            .contentShape(Rectangle())
-            .gesture(
-                DragGesture(minimumDistance: 0)
-                    .onChanged { g in
-                        if !drag.held { drag.held = true; onDrag(true) }
-                        onChange(min(max((g.location.x - knob / 2) / span, 0), 1))
-                    }
-                    .onEnded { _ in drag.held = false; onDrag(false) }
-            )
-        }
-        .frame(height: 20)
-        .accessibilityElement()
-        .accessibilityLabel("Volume")
-        .accessibilityValue("\(Int((value * 100).rounded())) percent")
-        .accessibilityAdjustableAction { onChange(min(max(value + ($0 == .increment ? 0.0625 : -0.0625), 0), 1)) }
-    }
-}
-
-private final class SliderHold: ObservableObject {
-    var held = false
 }
 
 extension SoundController {

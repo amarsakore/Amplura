@@ -6,8 +6,6 @@ import SwiftUI
 /// looks and works like Buds Control, whatever the output; without them only the sound part is there.
 struct AmpluraApp: App {
     @NSApplicationDelegateAdaptor(AmpluraDelegate.self) private var delegate
-    @ObservedObject private var model = AppModel.shared
-    @ObservedObject private var icon = MenuBarState.shared
 
     init() {
         SoundController.shared.log = { text in
@@ -17,26 +15,86 @@ struct AmpluraApp: App {
         AppModel.shared.start()
     }
 
+    /// Only Settings is a window of SwiftUI's; the icon and its glass panel are the delegate's.
     var body: some Scene {
-        MenuBarExtra {
-            AmpluraMenu(buds: model.buds, sound: .shared, model: model)
-        } label: {
-            Image(nsImage: icon.image)
-        }
-        .menuBarExtraStyle(.window)
-
         Window("\(appName) Settings", id: "settings") {
-            SettingsView(model: model)
+            SettingsView(model: .shared)
         }
         .windowResizability(.contentSize)
         .windowToolbarStyle(.unified)
         .defaultSize(width: 560, height: 600)
         .defaultPosition(.center)
+        .closedAtLaunch()
+        .commands { CommandGroup(replacing: .appSettings) { SettingsCommand() } }
+    }
+}
+
+private extension Scene {
+    func closedAtLaunch() -> some Scene {
+        if #available(macOS 15.0, *) { return defaultLaunchBehavior(.suppressed).restorationBehavior(.disabled) }
+        return self
+    }
+}
+
+/// ⌘, in the app's menu. Only views inside a scene can open windows, so this also keeps the way to
+/// open Settings for the panel, which is outside of them.
+private struct SettingsCommand: View {
+    @Environment(\.openWindow) private var openWindow
+
+    var body: some View {
+        let _ = (AmpluraDelegate.openWindow = openWindow)
+        Button("Settings…") { SettingsWindow.open(with: openWindow) }.keyboardShortcut(",")
     }
 }
 
 final class AmpluraDelegate: NSObject, NSApplicationDelegate {
+    static var openWindow: OpenWindowAction?
+    private static var panel: StatusPanel?
+
+    func applicationDidFinishLaunching(_ notification: Notification) {
+        if #unavailable(macOS 15.0) { NSApp.windows.filter { $0.styleMask.contains(.titled) }.forEach { $0.close() } }
+        let model = AppModel.shared, sound = SoundController.shared
+        Self.panel = StatusPanel(content: AmpluraMenu(buds: model.buds, sound: sound, model: model), menu: contextMenu) {
+            model.buds.listPairs()
+            sound.recheckBoost()
+        }
+    }
+
     func applicationWillTerminate(_ notification: Notification) { SoundController.shared.shutdown() }
+
+    /// Without a MenuBarExtra, closing the panel or Settings would count as closing the app.
+    func applicationShouldTerminateAfterLastWindowClosed(_ sender: NSApplication) -> Bool { false }
+
+    /// Opening the app again while it runs shows the panel.
+    func applicationShouldHandleReopen(_ sender: NSApplication, hasVisibleWindows: Bool) -> Bool {
+        Self.panel?.show()
+        return false
+    }
+
+    static func openSettings() {
+        panel?.hide()
+        openWindow.map(SettingsWindow.open)
+    }
+
+    static func openSoundSettings() {
+        panel?.hide()
+        SystemSound.openSettings()
+    }
+
+    // A right click on the icon.
+    private func contextMenu() -> NSMenu {
+        let menu = NSMenu()
+        let login = NSMenuItem(title: "Start at Login", action: #selector(toggleLogin), keyEquivalent: "")
+        login.state = AppModel.shared.launchAtLogin ? .on : .off
+        let items = [NSMenuItem(title: "Settings…", action: #selector(settings), keyEquivalent: ""), login]
+        items.forEach { $0.target = self; menu.addItem($0) }
+        menu.addItem(.separator())
+        menu.addItem(NSMenuItem(title: "Quit \(appName)", action: #selector(NSApplication.terminate(_:)), keyEquivalent: ""))
+        return menu
+    }
+
+    @objc private func settings() { Self.openSettings() }
+    @objc private func toggleLogin() { AppModel.shared.launchAtLogin.toggle() }
 }
 
 // MARK: - Panel
@@ -45,7 +103,6 @@ struct AmpluraMenu: View {
     @ObservedObject var buds: BudsController
     @ObservedObject var sound: SoundController
     @ObservedObject var model: AppModel
-    @Environment(\.openWindow) private var openWindow
     @AppStorage("moreExpanded") private var moreExpanded = false
 
     /// The buds are here (or just coming), whether or not the sound goes to them.
@@ -67,10 +124,6 @@ struct AmpluraMenu: View {
         }
         .padding(12)
         .frame(width: 256)
-        .onAppear {
-            buds.listPairs()
-            sound.recheckBoost()
-        }
         .animation(.spring(response: 0.38, dampingFraction: 0.86), value: budsHere)
     }
 
@@ -100,8 +153,8 @@ struct AmpluraMenu: View {
 
     private var menu: some View {
         Menu {
-            Button("Settings…") { SettingsWindow.open(with: openWindow) }.keyboardShortcut(",")
-            Button("Sound Settings…") { SystemSound.openSettings() }
+            Button("Settings…") { AmpluraDelegate.openSettings() }.keyboardShortcut(",")
+            Button("Sound Settings…") { AmpluraDelegate.openSoundSettings() }
             Toggle("Start at Login", isOn: Binding(get: { model.launchAtLogin }, set: { model.launchAtLogin = $0 }))
             Divider()
             Button("Reconnect \(buds.title)") { buds.reconnect() }
@@ -144,9 +197,9 @@ private struct VolumeRing: View {
 
 // MARK: - Menu bar icon
 
-/// The menu bar icon: the buds in their battery ring while they're the output, and on anything else
-/// a speaker in the same ring, filled with the volume. Kept apart so dragging the volume only
-/// redraws the menu bar when the icon really changes.
+/// The menu bar icon: the buds in their battery ring while they're the output, and a plain speaker
+/// on anything else. Kept apart so dragging the volume only redraws the menu bar when the icon
+/// really changes.
 final class MenuBarState: ObservableObject {
     static let shared = MenuBarState()
     @Published private(set) var image = NSImage()
@@ -177,8 +230,8 @@ final class MenuBarState: ObservableObject {
     }
 }
 
-/// The menu bar icon for any other output: just a speaker. Both are the same size, so muting doesn't
-/// move the icons next to it.
+/// The menu bar icon for any other output: just a speaker. The same size as the buds' ring, so
+/// switching outputs or muting doesn't move the icons next to it.
 private enum SpeakerIcon {
     static let on = make("speaker.wave.2.fill", appName)
     static let muted = make("speaker.slash.fill", "\(appName), muted")
@@ -186,7 +239,7 @@ private enum SpeakerIcon {
     private static func make(_ symbol: String, _ description: String) -> NSImage {
         let config = NSImage.SymbolConfiguration(pointSize: 13.5, weight: .medium)
         let glyph = NSImage(systemSymbolName: symbol, accessibilityDescription: nil)?.withSymbolConfiguration(config)
-        let image = NSImage(size: NSSize(width: 22, height: 18), flipped: false) { rect in
+        let image = NSImage(size: NSSize(width: 20, height: 18), flipped: false) { rect in
             guard let glyph else { return false }
             glyph.draw(at: NSPoint(x: rect.midX - glyph.size.width / 2, y: rect.midY - glyph.size.height / 2),
                        from: .zero, operation: .sourceOver, fraction: 1)

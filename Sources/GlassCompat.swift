@@ -178,5 +178,12 @@ struct CardIconButton: View {
 extension Font {
     /// The popover's two text sizes: headings (the buds' name, card titles) and everything else.
     static let popoverHeading = Font.subheadline.weight(.semibold)
+    #if AMPLURA
+    // One weight for all of it: what's selected shows in its colour and its pill, not in bolder text.
+    static let popoverBody = Font.caption.weight(.medium)
+    static let popoverLabel = popoverBody, popoverSelected = popoverBody
+    #else
     static let popoverBody = Font.caption
+    static let popoverLabel = Font.caption.weight(.medium), popoverSelected = Font.caption.weight(.semibold)
+    #endif
 }

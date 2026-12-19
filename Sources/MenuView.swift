@@ -176,7 +176,7 @@ struct BudsControls: View {
                     .symbolEffect(.bounce, value: selected)
                 if selected {
                     Text(mode.shortTitle)
-                        .font(.popoverBody.weight(.semibold))
+                        .font(.popoverSelected)
                         .lineLimit(1)
                         .fixedSize()
                         .transition(.scale(scale: 0.6).combined(with: .opacity))
@@ -192,7 +192,7 @@ struct BudsControls: View {
         LiquidSegmented(items: buds.availableLevels, selection: buds.level, height: 22,
                         onSelect: { buds.setMode(.anc, level: $0) }, label: { level, selected in
             Text(level.title)
-                .font(.popoverBody.weight(selected ? .semibold : .medium))
+                .font(selected ? .popoverSelected : .popoverLabel)
                 .foregroundStyle(selected ? Color.primary : Color.secondary)
                 .lineLimit(1)
                 .minimumScaleFactor(0.8)  // five levels (with Adaptive) are a tight fit
@@ -266,7 +266,7 @@ struct BudsControls: View {
                 }
                 .buttonStyle(.glass)
                 .controlSize(.small)
-                .font(.popoverBody.weight(.medium))
+                .font(.popoverLabel)
             }
         }
         .padding(.horizontal, 10)
