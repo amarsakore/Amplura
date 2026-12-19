@@ -2,7 +2,7 @@
 
 The full notes for each version are on the [releases page](https://github.com/amarsakore/BudsControl/releases).
 
-## Unreleased
+## 2.0.1 (2026-12-19)
 
 **Added**, on OnePlus, OPPO and realme buds that have them
 - Choose which noise modes touch & hold switches between.

@@ -188,12 +188,13 @@ last level stays, dimmed, with its time in the tooltip.
 There's no test target in the repository yet. Changes are checked with a harness that replaces the Bluetooth, clock and
 audio layers with simulated ones and runs the app's real sources:
 
-| Check | Result for 2.0.0 |
+| Check | Result |
 |---|---|
 | Drivers against recorded messages (8 Samsung, 4 Sony, 24 Soundcore), over 1,000 Xiaomi login vectors and garbage input | 631 passed |
 | Ten models of other brands through the whole app: connect, read, change, disconnect, release, silent and refused channels | 202 passed |
 | Connection scenarios: sleep, several pairs, hand-over, fallback | 46 passed |
-| Randomized OnePlus, OPPO and realme sessions, old version against new | 2,000 identical |
-| Real OnePlus Buds 4: read everything, switch noise control, EQ and low latency, release and take back | passed |
+| Touch & hold modes and dual connection, with simulated OnePlus, OPPO and realme buds | 143 passed |
+| Randomized OnePlus, OPPO and realme sessions, 1.5.0 against 2.0.0 | 2,000 identical |
+| Real OnePlus Buds 4: read everything, switch noise control, EQ and low latency, release and take back | passed on 2.0.0 |
 
 The recordings belong to other projects and aren't included here.
