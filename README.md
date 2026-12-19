@@ -35,9 +35,10 @@ Noise control, battery, equalizer, gestures and phone switching, for every brand
 - **Equalizer:** built-in presets, and your own with 3 to 10 band sliders. Name them, and add as many as you like.
 - **Switch to your phone and back:** *Release to phone* hands the audio over and *Use on this Mac* brings it
   back, by click, by shortcut, or on its own.
-- **Gestures:** choose what each tap, hold and slide does, or stop them all with one button.
-- **Sound extras** where the buds have them: low latency, 3D audio, bass boost, smart volume, auto pause, ear tip
-  fit check, Golden Sound and find my earbuds.
+- **Gestures:** choose what each tap, hold and slide does and which noise modes a hold goes through, or stop them all
+  with one button.
+- **Extras** where the buds have them: low latency, 3D audio, bass boost, smart volume, auto pause, dual connection, ear
+  tip fit check, Golden Sound and find my earbuds.
 - **Global shortcuts** with an on-screen display. No Accessibility permission needed.
 - **Earbuds or headphones:** icons, wording and battery follow what's connected, and with several pairs you pick
   which one the app shows.

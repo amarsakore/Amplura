@@ -25,7 +25,7 @@ body:
     id: versions
     attributes:
       label: Buds Control and macOS versions
-      placeholder: Buds Control 2.0.0, macOS 26.1
+      placeholder: Buds Control 2.0.1, macOS 26.1
     validations:
       required: true
   - type: textarea
