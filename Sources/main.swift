@@ -70,14 +70,14 @@ if args.contains("--sdp") {
     let label = args.count > i + 1 ? args[i + 1] : "scan"
     let buds = BudsController()
     var replies: [UInt16: [UInt8]] = [:]
-    buds.onFrame = { f in replies[f.command] = f.payload }
+    buds.onDriver = { ($0 as? OppoDriver)?.onFrame = { f in replies[f.command] = f.payload } }
     buds.start()
     var queries: [(UInt16, [UInt8])] = (UInt16(0x0101)...UInt16(0x0120)).map { ($0, []) }
     queries.append((0x010C, [0x01, 0x01]))
     queries.append((0x010D, [0x2F] + Array(UInt8(1)...UInt8(0x2F))))
     DispatchQueue.main.asyncAfter(deadline: .now() + 4) {
         for (n, q) in queries.enumerated() {
-            DispatchQueue.main.asyncAfter(deadline: .now() + Double(n) * 0.09) { buds.sendRaw(command: q.0, payload: q.1) }
+            DispatchQueue.main.asyncAfter(deadline: .now() + Double(n) * 0.09) { buds.oppo?.sendRaw(command: q.0, payload: q.1) }
         }
         DispatchQueue.main.asyncAfter(deadline: .now() + Double(queries.count) * 0.09 + 2) {
             for cmd in replies.keys.sorted() {
@@ -101,7 +101,7 @@ if args.contains("--sdp") {
         DispatchQueue.main.asyncAfter(deadline: .now() + 4 + Double(n) * 2.5) {
             let digits = Array(parts.count > 1 ? parts[1] : "")
             let payload = stride(from: 0, to: digits.count - 1, by: 2).compactMap { UInt8(String(digits[$0...$0 + 1]), radix: 16) }
-            buds.sendRaw(command: UInt16(parts[0], radix: 16) ?? 0, payload: payload)
+            buds.oppo?.sendRaw(command: UInt16(parts[0], radix: 16) ?? 0, payload: payload)
         }
     }
     DispatchQueue.main.asyncAfter(deadline: .now() + 6 + Double(commands.count) * 2.5) { exit(0) }
@@ -178,7 +178,7 @@ if args.contains("--sdp") {
     DispatchQueue.main.asyncAfter(deadline: .now() + 5) {
         print("device:  \(buds.deviceName) [\(buds.productID ?? "?")] \(buds.link)")
         print("mode:    \(buds.mode?.rawValue ?? "unknown")\(buds.level.map { " (\($0.rawValue))" } ?? "")"
-              + (buds.noiseBit.map { " [bit \($0)]" } ?? ""))
+              + (buds.oppo?.noiseBit.map { " [bit \($0)]" } ?? ""))
         print("battery: L \(buds.left?.level ?? -1)%  R \(buds.right?.level ?? -1)%  case \(buds.caseBattery?.level ?? -1)%"
               + (buds.caseBattery == nil ? buds.lastCase.map { " (last \($0.level)% at \($0.date))" } ?? "" : ""))
         print("eq:      \(buds.eqID.map(String.init) ?? "?") \(buds.currentEQ?.name ?? "")"
@@ -187,9 +187,9 @@ if args.contains("--sdp") {
         print("switches: " + BudsSwitch.allCases.map { "\($0)=\(buds.switches[$0].map { $0 ? "on" : "off" } ?? "-")" }
               .joined(separator: " "))
         print("prompt:  \(buds.promptVolume.map(String.init) ?? "-")  bass level: \(buds.bassLevel.map(String.init) ?? "-")"
-              + "  firmware: \(buds.firmware ?? "-")  events: " + buds.offeredEvents.sorted().map { String(format: "%02X", $0) }.joined(separator: " "))
-        print("model:   \(buds.model.name.isEmpty ? "not in catalog" : buds.model.name), capability bits: "
-              + (buds.capabilities.map { "\($0.count)" } ?? "none"))
+              + "  firmware: \(buds.firmware ?? "-")  events: " + (buds.oppo?.offeredEvents ?? []).sorted().map { String(format: "%02X", $0) }.joined(separator: " "))
+        print("model:   \(buds.driver?.modelName ?? "not in catalog"), capability bits: "
+              + (buds.oppo?.capabilities.map { "\($0.count)" } ?? "none"))
         print("modes:   \(buds.availableModes.map(\.rawValue)) levels: \(buds.availableLevels.map(\.rawValue))")
         print("shows:   " + DeviceFeature.allCases.filter(buds.supports).map { "\($0)" }.joined(separator: " "))
         for side in EarSide.allCases {

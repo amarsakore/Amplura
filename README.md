@@ -165,6 +165,21 @@ bit 7 is smart and bit 11 is adaptive. The buds report some modes with a differe
 set them (transparency comes back as bit 8, off as bit 3), and the layout differs between models; the
 device catalog has each model's.
 
+### Adding a brand
+
+Each brand's protocol lives in its own driver, so support for other earbuds can be added without
+touching the rest of the app:
+
+- `Sources/BudsDriver.swift` is the base class and the list of drivers. A driver says which Bluetooth
+  devices are its own and which channel to open, reads the buds' state and changes their settings.
+- `Sources/BudsModel.swift` is the state every brand shares: battery, noise modes, EQ, gestures and so on.
+  The app shows a control only for what a driver reports, so a first version can be battery and noise control.
+- `Sources/OppoDriver.swift` is the OnePlus, OPPO and realme driver, with its protocol in
+  `Sources/OppoProtocol.swift` and its models in `Sources/OppoDevices.swift`.
+
+Connecting, switching between the Mac and a phone, saved EQ presets and remembered settings are in
+`Sources/BudsController.swift` and work the same for every brand.
+
 ## Credits
 
 ### Contributors

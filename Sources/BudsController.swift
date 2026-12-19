@@ -1,16 +1,15 @@
 import AppKit
 import IOBluetooth
 
-/// Owns the RFCOMM link to the earbuds and the state shown in the UI.
+/// The app's one connection to a pair of buds: finds them, keeps the RFCOMM link up, hands them to
+/// the phone and back, and keeps what the app remembers about them. What's said over the link is the
+/// brand's driver's business (BudsDriver); its `state` is published here, so views read
+/// `buds.left` or `buds.mode` whatever the brand.
 /// IOBluetooth delivers its callbacks on the main run loop, so everything here lives on the main thread.
-final class BudsController: NSObject, ObservableObject, IOBluetoothRFCOMMChannelDelegate {
+@dynamicMemberLookup
+final class BudsController: NSObject, ObservableObject, BudsLink, IOBluetoothRFCOMMChannelDelegate {
     enum LinkState: Equatable {
         case searching, connecting, connected
-    }
-
-    struct Battery: Equatable {
-        var level: Int
-        var charging: Bool
     }
 
     /// The case's level as last reported, and when.
@@ -19,17 +18,6 @@ final class BudsController: NSObject, ObservableObject, IOBluetoothRFCOMMChannel
         var charging: Bool
         var date: Date
     }
-
-    /// A device the buds are paired with (multipoint), from command 0x0112 / push type 6.
-    struct Host: Identifiable, Equatable {
-        var id: String { address }
-        var address: String  // AA:BB:CC:DD:EE:FF
-        var name: String
-        var connected: Bool
-        var isThisMac: Bool
-    }
-
-    enum Wear: Int { case inCase = 0, outOfEar = 1, inEar = 3 }
 
     @Published private(set) var link: LinkState = .searching {
         didSet {
@@ -43,89 +31,35 @@ final class BudsController: NSObject, ObservableObject, IOBluetoothRFCOMMChannel
     /// Not persisted: after a relaunch the app talks to the buds again if they're connected.
     @Published private(set) var released = false
     private var releasedAt = Date.distantPast
-    @Published private(set) var productID: String?
-    @Published private(set) var mode: NoiseMode?
-    @Published private(set) var level: ANCLevel? {
-        didSet { if let level { UserDefaults.standard.set(level.rawValue, forKey: "lastANCLevel") } }
-    }
-    @Published private(set) var noiseBit: Int?
-    @Published private(set) var left: Battery?
-    @Published private(set) var right: Battery?
-    /// The case's level right now. The buds only report it while the lid is open.
-    @Published private(set) var caseBattery: Battery?
+    /// What the buds have reported; empty until they connect, and kept while the link is down.
+    @Published private(set) var state = BudsState()
+    /// Speaks these buds' protocol. Made for the paired buds at launch, and again when others connect.
+    private(set) var driver: BudsDriver?
+    private var driverAddress: String?
     /// The last level the case reported, kept after the lid closes and across launches, for these buds.
     @Published private(set) var lastCase: CaseReading? = BudsController.loadLastCase(
         address: UserDefaults.standard.string(forKey: "lastBudsAddress"))
-    /// Low-latency ("game") mode.
-    @Published private(set) var gameMode: Bool?
-    /// Golden Sound applies the hearing profile stored on the buds. Nil if the buds don't have it.
-    @Published private(set) var goldenSound: Bool?
-    /// The stored hearing profile's name; HeyMelody names it after the test's date and time.
-    @Published private(set) var hearingProfile: String?
-    /// The other on/off settings the buds reported; a setting they don't have is absent.
-    @Published private(set) var switches: [BudsSwitch: Bool] = [:]
-    /// Loudness of the buds' own sounds (connect tone, low battery), 1-10.
-    @Published private(set) var promptVolume: Int?
-    /// Bass boost strength, -5 to +5.
-    @Published private(set) var bassLevel: Int?
-    /// Firmware version as HeyMelody shows it, such as 138.138.105.
-    @Published private(set) var firmware: String?
-    /// The push types the buds offer; 04 means they can run a fit check.
-    @Published private(set) var offeredEvents: Set<UInt8> = []
-    @Published private(set) var fitTestRunning = false
-    @Published private(set) var fitResult: [EarSide: FitResult] = [:]
-    @Published private(set) var fitTestError: String?
-    private var fitTimer: Timer?
-    @Published private(set) var eqID: UInt8?
-    @Published private(set) var customEQs: [CustomEQ] = []
     /// The app's own custom EQs for these buds; the one playing sits in the buds' custom slot.
     @Published private(set) var savedEQs: [SavedEQ] = []
-    @Published private(set) var gestures: [EarSide: [Gesture: GestureAction]] = [:]
-    @Published private(set) var callGestures: [EarSide: [CallGesture: CallAction]] = [:]
-    /// Slide on each bud's stem; absent when the buds don't report one.
-    @Published private(set) var slides: [EarSide: SlideAction] = [:]
-    /// Taps and holds are switched off on these buds by Stop gestures, with their own settings kept.
-    @Published private(set) var gesturesPaused = false
-    @Published private(set) var findingBuds = false
-    @Published private(set) var hosts: [Host] = []
-    @Published private(set) var wear: [Int: Wear] = [:]  // 1 left, 2 right
     @Published private(set) var channelID: BluetoothRFCOMMChannelID?
     @Published private(set) var address: String?
 
-    /// Capability bits from the buds' reply to hello (0x8100); nil until (or unless) they send one.
-    @Published private(set) var capabilities: Set<Int>?
+    subscript<T>(dynamicMember key: KeyPath<BudsState, T>) -> T { state[keyPath: key] }
 
-    /// What this model supports: the catalog entry for its product ID, or a safe generic one.
-    var model: DeviceModel { DeviceCatalog.model(productID: productID, deviceName: deviceName) }
-    /// Every bit -> modeType the buds may report (the developer view lists these).
-    var layout: [Int: Int] { model.reportedBits }
-    var availableModes: [NoiseMode] {
-        NoiseMode.allCases.filter { mode in model.modeTypes.contains { ModeType.mode($0) == mode } }
-    }
-    var availableLevels: [ANCLevel] { ANCLevel.allCases.filter { model.modeTypes.contains($0.modeType) } }
-
-    /// Whether to show a setting: nothing may rule it out (catalog, capability bit), and the buds must
-    /// have answered for it, so a control never appears for something the model can't do.
-    func supports(_ feature: DeviceFeature) -> Bool {
-        if let features = model.features, !features.contains(feature) { return false }
-        if let capabilities, !capabilities.contains(feature.capabilityBit) { return false }
-        switch feature {
-        case .noiseControl: return mode != nil && !availableModes.isEmpty
-        case .equalizer: return eqID != nil && !eqChoices.isEmpty
-        case .customEQ: return !customEQs.isEmpty
-        case .lowLatency: return gameMode != nil
-        case .gestures: return !gestures.isEmpty
-        // No query to confirm it, so it needs positive word from the catalog or the capability bits.
-        case .findBuds: return model.features != nil || capabilities != nil
-        }
-    }
+    /// Until buds have been paired there's nothing to go by, so every mode is offered.
+    var availableModes: [NoiseMode] { driver?.noiseModes ?? NoiseMode.allCases }
+    var availableLevels: [ANCLevel] { driver?.ancLevels ?? [] }
+    var modelName: String { driver?.modelName ?? deviceName }
+    func supports(_ feature: DeviceFeature) -> Bool { driver?.supports(feature) ?? false }
+    /// The OPPO driver, for the developer tools that work on its frames.
+    var oppo: OppoDriver? { driver as? OppoDriver }
 
     /// Built-in presets for this model, then the saved EQs (or, until those are known, the custom
     /// EQs as the buds report them).
     var eqChoices: [EQPreset] {
-        model.eqPresets.map { EQPreset(id: .buds($0.0), name: EQPresets.name(forModeType: $0.1)) }
+        (driver?.eqPresets ?? [])
             + (savedEQs.isEmpty
-                ? customEQs.map { EQPreset(id: .buds($0.id), name: $0.name) }
+                ? state.customEQs.map { EQPreset(id: .buds($0.id), name: $0.name) }
                 : savedEQs.indices.map { EQPreset(id: .saved($0), name: savedEQs[$0].name) })
     }
 
@@ -134,7 +68,7 @@ final class BudsController: NSObject, ObservableObject, IOBluetoothRFCOMMChannel
         if activeCustomEQ != nil, !savedEQs.isEmpty {
             return activeSavedEQ.map { EQPreset(id: .saved($0), name: savedEQs[$0].name) }
         }
-        guard let eqID else { return nil }
+        guard let eqID = state.eqID else { return nil }
         return eqChoices.first { $0.id == .buds(eqID) }
     }
 
@@ -151,58 +85,23 @@ final class BudsController: NSObject, ObservableObject, IOBluetoothRFCOMMChannel
         }
     }
 
-    /// Gesture actions for this brand (realme has its own assistant code and no noise-control
-    /// gesture), plus noise control / low latency only when the buds have them.
-    func gestureActions(for gesture: Gesture, current: GestureAction?) -> [GestureAction] {
-        // A single tap only plays and pauses (HeyMelody offers nothing else for it).
-        if gesture == .singleTap {
-            return [.none, .playPause] + (current.map { [.none, .playPause].contains($0) ? [] : [$0] } ?? [])
-        }
-        var actions: [GestureAction] = model.brand == .realme
-            ? [.none, .playPause, .previous, .next, .volumeUp, .volumeDown, .assistantRealme]
-            : [.none, .playPause, .assistant, .previous, .next, .volumeUp, .volumeDown]
-        if model.brand != .realme, supports(.noiseControl) { actions.append(.noiseControl) }
-        if supports(.lowLatency) { actions.append(.lowLatency) }
-        if let current, !actions.contains(current) { actions.append(current) }
-        return actions
-    }
-    var activeCustomEQ: CustomEQ? { customEQs.first { $0.id == eqID } }
+    var activeCustomEQ: CustomEQ? { state.customEQs.first { $0.id == state.eqID } }
     /// Lowest earbud level, for the menu bar ring.
-    var budsBattery: Int? { [left?.level, right?.level].compactMap { $0 }.min() }
+    var budsBattery: Int? { [state.left?.level, state.right?.level].compactMap { $0 }.min() }
 
     /// Receives a line for every packet sent/received and every connection event.
     var log: ((LogDirection, String) -> Void)?
     enum LogDirection { case sent, received, info }
     /// Called whenever the multipoint host list changes.
-    var onHostsChange: (([Host]) -> Void)?
-    /// Every decoded frame from the buds (developer tooling).
-    var onFrame: ((Frame) -> Void)?
+    var onHostsChange: (([BudsState.Host]) -> Void)?
+    /// Called with each new driver, before it talks to the buds (developer tooling).
+    var onDriver: ((BudsDriver) -> Void)? { didSet { if let driver { onDriver?(driver) } } }
 
-    // HeyMelody advertises both UUIDs on different generations of buds.
-    private static let serviceUUIDs = [
-        IOBluetoothSDPUUID(bytes: [
-            0x00, 0x00, 0x07, 0x9A, 0xD1, 0x02, 0x11, 0xE1, 0x9B, 0x23, 0x00, 0x02, 0x5B, 0x00, 0xA5, 0xA5,
-        ] as [UInt8], length: 16),
-        IOBluetoothSDPUUID(bytes: [
-        0x00, 0x00, 0x11, 0x07, 0xD1, 0x02, 0x11, 0xE1, 0x9B, 0x23, 0x00, 0x02, 0x5B, 0x00, 0xA5, 0xA5,
-        ] as [UInt8], length: 16)
-    ]
-    /// realme buds take control commands on the standard serial-port service (Gadgetbridge).
-    private static let standardSPP = IOBluetoothSDPUUID(uuid16: 0x1101)
-    private static let fallbackChannels: [BluetoothRFCOMMChannelID] = [15, 12, 13]
     private static let retryDelays: [TimeInterval] = [1, 2, 3, 5, 8]
 
     private var device: IOBluetoothDevice?
     private var channel: IOBluetoothRFCOMMChannel?
     private var pendingChannels: [BluetoothRFCOMMChannelID] = []
-    private var parser = FrameParser()
-    private var seq: UInt8 = 0
-    /// Counts opened links, so a timer from an earlier link doesn't act on this one.
-    private var linkNumber = 0
-    /// Whether the connect-time reads went out for this link, and which replies they wait for.
-    private var sessionStarted = false
-    private var helloAnswered = false
-    private var eventsAnswered = false
     private var retryTimer: Timer?
     private var retryCount = 0
     /// Control-channel opens that failed in a row, and when the next one may start. If the buds
@@ -221,7 +120,6 @@ final class BudsController: NSObject, ObservableObject, IOBluetoothRFCOMMChannel
     private var openingChannelID: BluetoothRFCOMMChannelID?
     private var connectingWatchdog: DispatchWorkItem?
     private var lastPage = Date.distantPast
-    private var findTimer: Timer?
     private var channelOpenNotification: IOBluetoothUserNotification?
     /// RFCOMM channel IDs that carry the control protocol on the current buds.
     private var controlChannelIDs: Set<BluetoothRFCOMMChannelID> = []
@@ -233,21 +131,16 @@ final class BudsController: NSObject, ObservableObject, IOBluetoothRFCOMMChannel
     private var restoreNoise = false
     private var restoreLowLatency = false
 
-    /// Noise queries still in flight. Answers to queries sent before the latest mode change describe
-    /// the old mode, so they're dropped instead of flipping the UI back for a moment.
-    private var outstandingNoiseQueries: Set<UInt8> = []
-    private var staleNoiseQueries: Set<UInt8> = []
-    /// In-flight EQ changes awaiting confirmation from the buds.
-    private var pendingEQID: UInt8?
-    private var eqGeneration: Int = 0
-    private var eqWatchdog: DispatchWorkItem?
     /// A mode change requested while the link was down; sent as soon as it comes up.
     private var queuedMode: (NoiseMode, ANCLevel?)?
 
     override init() {
         super.init()
         // Show the buds' Bluetooth name straight away, even before they connect.
-        if let name = pairedBuds()?.name { deviceName = name }
+        if let buds = pairedBuds() {
+            if let name = buds.name { deviceName = name }
+            prepareDriver(for: buds)
+        }
         // Reconnect as soon as the buds come back (taken out of the case, back in range).
         connectNotification = IOBluetoothDevice.register(forConnectNotifications: self,
                                                          selector: #selector(deviceDidConnect(_:device:)))
@@ -276,22 +169,15 @@ final class BudsController: NSObject, ObservableObject, IOBluetoothRFCOMMChannel
         NotificationCenter.default.addObserver(forName: NSApplication.willTerminateNotification, object: nil,
                                                queue: .main) { [weak self] _ in self?.restoreMutedOutput() }
         connect()
-        pollTimer = Self.timer(30, repeats: true) { [weak self] in self?.refresh() }
+        pollTimer = Timer.common(30, repeats: true) { [weak self] in self?.refresh() }
         // Safety net for every path above: if the buds are connected to this Mac but the app
         // isn't talking to them, connect — no Retry click needed.
-        healthTimer = Self.timer(3, repeats: true) { [weak self] in
+        healthTimer = Timer.common(3, repeats: true) { [weak self] in
             guard let self, !self.released, self.link == .searching, Date() >= self.nextOpen, self.findBuds() != nil else { return }
             self.log?(.info, "buds are connected but the app isn't, connecting")
             self.retryCount = 0
             self.connect()
         }
-    }
-
-    /// Timers in the common run-loop modes, so they also fire while a menu or the popover is open.
-    private static func timer(_ interval: TimeInterval, repeats: Bool, _ block: @escaping () -> Void) -> Timer {
-        let timer = Timer(timeInterval: interval, repeats: repeats) { _ in block() }
-        RunLoop.main.add(timer, forMode: .common)
-        return timer
     }
 
     /// Asked for (or the link just broke), so it also skips any wait from earlier failures.
@@ -317,10 +203,7 @@ final class BudsController: NSObject, ObservableObject, IOBluetoothRFCOMMChannel
         guard link == .connected else { return }
         // Pick up a rename made in System Settings › Bluetooth while connected.
         if let name = device?.name, name != deviceName { deviceName = name }
-        send(Command.battery)
-        queryNoise()
-        queryHosts()
-        expectReply()
+        driver?.refresh()
     }
 
     /// Switches immediately: the UI updates before the buds answer, and their acknowledgement
@@ -335,170 +218,55 @@ final class BudsController: NSObject, ObservableObject, IOBluetoothRFCOMMChannel
         // models without levels use their plain ANC mode.
         var level = level
         if mode == .anc, level == nil, !availableLevels.isEmpty {
-            level = self.level ?? UserDefaults.standard.string(forKey: "lastANCLevel").flatMap(ANCLevel.init(rawValue:))
+            level = state.level ?? UserDefaults.standard.string(forKey: "lastANCLevel").flatMap(ANCLevel.init(rawValue:))
             if level.map(availableLevels.contains) != true { level = availableLevels.first }
         }
-        let type = switch mode {
-        case .off: ModeType.off
-        case .transparency: ModeType.transparency
-        case .anc: level?.modeType ?? ModeType.anc
-        }
-        guard let bit = model.bit(forType: type) else {
-            log?(.info, "mode \(mode) not supported by \(productID ?? "unknown model")")
-            return
-        }
-        self.mode = mode
-        self.level = mode == .anc ? level : nil
+        guard driver?.setNoise(mode, level: level) == true else { return }
         remember { $0.mode = mode.rawValue; $0.level = level?.rawValue }
-        setNoiseBit(bit)
     }
 
     func cycleMode() {
         let order: [NoiseMode] = [.anc, .transparency, .off].filter(availableModes.contains)
         guard !order.isEmpty else { return }
-        let next = order[((order.firstIndex(of: mode ?? .off) ?? order.count - 1) + 1) % order.count]
+        let next = order[((order.firstIndex(of: state.mode ?? .off) ?? order.count - 1) + 1) % order.count]
         setMode(next)
     }
 
-    /// Developer: set any bit of the noise-mode mask, including ones the UI doesn't name.
-    func setNoiseBit(_ bit: Int) {
-        // Payload: 01 01 <little-endian bitmask with the mode's bit set>
-        let mask = 1 << bit
-        var payload: [UInt8] = [0x01, 0x01]
-        for i in 0...(bit / 8) { payload.append(UInt8((mask >> (8 * i)) & 0xFF)) }
-        staleNoiseQueries.formUnion(outstandingNoiseQueries)
-        noiseBit = bit
-        if let type = layout[bit] {
-            mode = ModeType.mode(type)
-            if let lvl = ANCLevel(modeType: type) { level = lvl }
-        }
-        send(Command.setNoise, payload)
-        expectReply()
-    }
-
-    /// Developer: low-latency "game mode" switch (misc config 0x06).
+    /// Low-latency "game mode".
     func setGameMode(_ on: Bool) {
-        gameMode = on
         remember { $0.lowLatency = on }
-        send(Command.setSwitch, [Feature.lowLatency, on ? 1 : 0])
-        expectReply()
+        driver?.setGameMode(on)
     }
 
-    func setGoldenSound(_ on: Bool) {
-        guard goldenSound != nil else { return }
-        goldenSound = on
-        send(Command.setSwitch, [Feature.goldenSound, on ? 1 : 0])
-        expectReply()
-        // No push confirms this switch, so read it back once the buds have applied it.
-        DispatchQueue.main.asyncAfter(deadline: .now() + 1) { [weak self] in
-            guard let self, self.link == .connected else { return }
-            self.send(Command.switchQuery, [0x01, Feature.goldenSound])
-        }
+    func setGoldenSound(_ on: Bool) { driver?.setGoldenSound(on) }
+    func setSwitch(_ setting: BudsSwitch, _ on: Bool) { driver?.setSwitch(setting, on) }
+    func setPromptVolume(_ level: Int) { driver?.setPromptVolume(level) }
+    func setBassLevel(_ level: Int) { driver?.setBassLevel(level) }
+    func findBuds(_ start: Bool) { driver?.findBuds(start) }
+
+    var supportsFitTest: Bool { driver?.supportsFitTest ?? false }
+    func startFitTest() { driver?.startFitTest() }
+    func stopFitTest() { driver?.stopFitTest() }
+
+    func gestureActions(for gesture: Gesture, current: GestureAction?) -> [GestureAction] {
+        driver?.gestureActions(for: gesture, current: current) ?? []
     }
-
-    /// Turns one of the other switches on or off, then reads it back once the buds have applied it.
-    func setSwitch(_ setting: BudsSwitch, _ on: Bool) {
-        guard switches[setting] != nil else { return }
-        switches[setting] = on
-        send(Command.setSwitch, [setting.rawValue, on ? 1 : 0])
-        expectReply()
-        DispatchQueue.main.asyncAfter(deadline: .now() + 1.2) { [weak self] in
-            guard let self, self.link == .connected else { return }
-            self.send(Command.switchQuery, [0x01, setting.rawValue])
-        }
+    func callActions(for gesture: CallGesture, current: CallAction?) -> [CallAction] {
+        driver?.callActions(for: gesture, current: current) ?? []
     }
-
-    /// Each change plays a prompt at the new volume, so the slider sends only when let go.
-    func setPromptVolume(_ level: Int) {
-        guard promptVolume != nil, (1...10).contains(level) else { return }
-        promptVolume = level
-        send(Command.setPromptVolume, [UInt8(level)])
-        expectReply()
+    func setGesture(_ action: GestureAction, for gesture: Gesture, side: EarSide) {
+        driver?.setGesture(action, for: gesture, side: side)
     }
-
-    func setBassLevel(_ level: Int) {
-        guard bassLevel != nil else { return }
-        let level = max(-5, min(5, level))
-        bassLevel = level
-        send(Command.setBassLevel, [0xFB, 0x05, UInt8(bitPattern: Int8(level))])
-        expectReply()
+    func setSlide(_ action: SlideAction, side: EarSide) { driver?.setSlide(action, side: side) }
+    func setCallGesture(_ action: CallAction, for gesture: CallGesture, side: EarSide) {
+        driver?.setCallGesture(action, for: gesture, side: side)
     }
+    func pauseGestures() { driver?.pauseGestures() }
+    func resumeGestures() { driver?.resumeGestures() }
 
-    // MARK: - Fit check
+    // MARK: - Equalizer
 
-    var supportsFitTest: Bool { offeredEvents.contains(0x04) }
-
-    /// Plays a sound in both ears and measures the seal. The buds push the result about 9 s later.
-    func startFitTest() {
-        guard link == .connected, supportsFitTest, !fitTestRunning else { return }
-        fitResult = [:]
-        fitTestError = nil
-        fitTestRunning = true
-        send(Command.fitTest, [0x01])
-        expectReply()
-        fitTimer?.invalidate()
-        fitTimer = Self.timer(15, repeats: false) { [weak self] in
-            self?.finishFitTest(error: "The buds didn't send a result. Try again.")
-        }
-    }
-
-    func stopFitTest() {
-        if fitTestRunning { finishFitTest(error: nil) }
-    }
-
-    private func finishFitTest(error: String?) {
-        fitTimer?.invalidate()
-        fitTimer = nil
-        if fitTestRunning, link == .connected { send(Command.fitTest, [0x00]) }
-        fitTestRunning = false
-        if let error { fitTestError = error }
-    }
-
-    /// Push: 04 (<side> <result>)*
-    private func parseFit(_ p: [UInt8]) {
-        var result: [EarSide: FitResult] = [:]
-        var i = 1
-        while i + 1 < p.count {
-            if let side = EarSide(rawValue: p[i]) { result[side] = FitResult(code: p[i + 1]) }
-            i += 2
-        }
-        fitResult = result
-        finishFitTest(error: nil)
-    }
-
-    /// Payload: 00 03 0C (<side> <freq> <value>)×12 <id, 4 bytes> <name>
-    private func parseHearingProfile(_ p: [UInt8]) {
-        guard p.count >= 3, p[0] == 0 else { hearingProfile = nil; return }
-        let end = 3 + Int(p[2]) * 3
-        guard p[2] > 0, p.count >= end + 4 else { hearingProfile = nil; return }
-        let name = String(decoding: p[(end + 4)...], as: UTF8.self)
-            .trimmingCharacters(in: .whitespacesAndNewlines.union(.controlCharacters))
-        hearingProfile = name.isEmpty ? "a saved test" : name
-    }
-
-    /// Waits for the buds to confirm `id`: a 0x0504 push or a matching read-back clears it;
-    /// otherwise re-read after 1.2 s and take whatever the buds report.
-    private func expectEQ(_ id: UInt8, list: Bool = false) {
-        pendingEQID = id
-        eqGeneration &+= 1
-        let gen = eqGeneration
-        eqWatchdog?.cancel()
-        let work = DispatchWorkItem { [weak self] in
-            guard let self, self.eqGeneration == gen else { return }
-            self.pendingEQID = nil
-            self.send(Command.eqQuery)
-            if list { self.send(Command.eqListQuery, [0x01, 0x05]) }
-        }
-        eqWatchdog = work
-        DispatchQueue.main.asyncAfter(deadline: .now() + 1.2, execute: work)
-    }
-
-    func setEQ(_ id: UInt8) {
-        eqID = id
-        expectEQ(id)
-        send(Command.setEQ, [id])
-        expectReply()
-    }
+    func setEQ(_ id: UInt8) { driver?.setEQ(id) }
 
     /// Band gains from the sliders, for the custom EQ that's playing and the saved EQ it holds.
     func setCustomEQ(gains: [Int]) {
@@ -510,30 +278,11 @@ final class BudsController: NSObject, ObservableObject, IOBluetoothRFCOMMChannel
         }
     }
 
-    /// Loads a name and band gains into the buds' custom slot, which also makes it the active EQ
-    /// (HeyMelody setEqInfo, action 2 = apply existing).
-    /// Payload: 02 <min> <max> <id> <name len> <name> <band count> (<Hz lo> <Hz hi> <gain>)*
+    /// Loads a name and band gains into the buds' custom slot, which also makes it the active EQ.
     private func writeCustomSlot(name: String? = nil, gains: [Int]) {
-        guard var eq = activeCustomEQ ?? customEQs.first,
-              let index = customEQs.firstIndex(where: { $0.id == eq.id }) else { return }
-        if let name { eq.name = name }
-        for i in eq.bands.indices where i < gains.count {
-            eq.bands[i].gain = min(max(gains[i], eq.minGain), eq.maxGain)
-        }
-        customEQs[index] = eq
-        eqID = eq.id
+        guard let driver, !state.customEQs.isEmpty else { return }
         eqWriteAt = Date()
-        expectEQ(eq.id, list: true)
-        let name = Array(eq.name.utf8.prefix(255))
-        var payload: [UInt8] = [0x02, UInt8(bitPattern: Int8(eq.minGain)), UInt8(bitPattern: Int8(eq.maxGain)), eq.id,
-                                UInt8(name.count)]
-        payload += name
-        payload.append(UInt8(eq.bands.count))
-        for band in eq.bands {
-            payload += [UInt8(band.hz & 0xFF), UInt8((band.hz >> 8) & 0xFF), UInt8(bitPattern: Int8(band.gain))]
-        }
-        send(Command.setCustomEQ, payload)
-        expectReply()
+        driver.setCustomEQ(name: name, gains: gains)
     }
 
     // MARK: - Saved EQs
@@ -569,7 +318,7 @@ final class BudsController: NSObject, ObservableObject, IOBluetoothRFCOMMChannel
 
     /// Adds a saved EQ with the bands in the custom slot and switches to it.
     func addSavedEQ() {
-        guard let slot = activeCustomEQ ?? customEQs.first else { return }
+        guard let slot = activeCustomEQ ?? state.customEQs.first else { return }
         let taken = Set(savedEQs.map { $0.name.lowercased() })
         var n = savedEQs.count + 1
         while taken.contains("preset \(n)") { n += 1 }
@@ -591,7 +340,7 @@ final class BudsController: NSObject, ObservableObject, IOBluetoothRFCOMMChannel
     /// slot's name, and a slot name the list doesn't have is added. Replies that may predate our
     /// own last write are left out.
     private func syncSavedEQs() {
-        guard let slot = customEQs.first, let key = device?.addressString else { return }
+        guard let slot = state.customEQs.first, let key = device?.addressString else { return }
         var list = savedEQs.isEmpty ? (Self.loadSavedEQs()[key] ?? []) : savedEQs
         let gains = slot.bands.map(\.gain)
         let settled = Date().timeIntervalSince(eqWriteAt) > 2
@@ -618,125 +367,10 @@ final class BudsController: NSObject, ObservableObject, IOBluetoothRFCOMMChannel
             .flatMap { try? JSONDecoder().decode([String: [SavedEQ]].self, from: $0) } ?? [:]
     }
 
-    /// Plays the buds' locator sound. It's loud; it stops by itself after 30 s.
-    func findBuds(_ start: Bool) {
-        findingBuds = start
-        send(Command.findBuds, [start ? 1 : 0])
-        findTimer?.invalidate()
-        if start {
-            findTimer = Self.timer(30, repeats: false) { [weak self] in self?.findBuds(false) }
-        }
-    }
-
-    func setGesture(_ action: GestureAction, for gesture: Gesture, side: EarSide) {
-        gestures[side, default: [:]][gesture] = action
-        writeGestures([[side.rawValue, 0x01, gesture.rawValue, action.rawValue]])
-    }
-
-    /// What a call gesture can do: each has one action besides None, as in HeyMelody.
-    func callActions(for gesture: CallGesture, current: CallAction?) -> [CallAction] {
-        let actions: [CallAction] = gesture == .doubleTap ? [.none, .answerOrEnd] : [.none, .decline]
-        if let current, !actions.contains(current) { return actions + [current] }
-        return actions
-    }
-
-    func setSlide(_ action: SlideAction, side: EarSide) {
-        slides[side] = action
-        writeGestures([[side.rawValue, 0x01, 0x05, action.rawValue]])
-    }
-
-    func setCallGesture(_ action: CallAction, for gesture: CallGesture, side: EarSide) {
-        callGestures[side, default: [:]][gesture] = action
-        writeGestures([[side.rawValue, 0x06, gesture.rawValue, action.rawValue]])
-    }
-
-    /// Payload: <count> (<side> <context 01 = music, 06 = call> <gesture> <action>)*. The buds take several
-    /// at once and answer once; the reply asks for the list again.
-    private func writeGestures(_ entries: [[UInt8]]) {
-        guard !entries.isEmpty else { return }
-        gestureWriteAt = Date()
-        send(Command.setGesture, [UInt8(entries.count)] + entries.flatMap { $0 })
-        expectReply()
-    }
-
-    // MARK: - Stopping gestures
-
-    /// Every music-context gesture the buds report, as side → gesture code → action code.
-    private var musicGestures: [EarSide: [UInt8: UInt8]] = [:]
-    private var gestureWriteAt = Date.distantPast
-    /// Single tap, double tap, triple tap and touch & hold. Slide (05) has its own picker and is
-    /// left as it is.
-    private static let stoppableGestures: ClosedRange<UInt8> = 1...4
-    /// Saved gestures per pair of buds, "side-gesture" → action, while they're stopped.
-    private static let pausedGesturesKey = "pausedGestures"
-
-    /// Sets every tap and hold to None, keeping what they did so Resume can put it back, even
-    /// after the app or the Mac restarts.
-    func pauseGestures() {
-        guard link == .connected, !gesturesPaused, let key = device?.addressString else { return }
-        var saved: [String: Int] = [:]
-        var entries: [[UInt8]] = []
-        for side in EarSide.allCases {
-            for (code, action) in (musicGestures[side] ?? [:]).sorted(by: { $0.key < $1.key })
-            where Self.stoppableGestures.contains(code) && action != 0 {
-                saved["\(side.rawValue)-\(code)"] = Int(action)
-                entries.append([side.rawValue, 0x01, code, 0x00])
-            }
-        }
-        guard !entries.isEmpty else { return }
-        Self.setPausedGestures(saved, for: key)
-        log?(.info, "stopping \(entries.count) gestures")
-        gesturesPaused = true
-        writeGestures(entries)
-    }
-
-    func resumeGestures() {
-        guard link == .connected, let key = device?.addressString else { return }
-        let saved = Self.pausedGestures()[key] ?? [:]
-        Self.setPausedGestures(nil, for: key)
-        gesturesPaused = false
-        let entries = saved.keys.sorted().compactMap { name -> [UInt8]? in
-            let parts = name.split(separator: "-").compactMap { UInt8($0) }
-            guard parts.count == 2, let action = saved[name] else { return nil }
-            return [parts[0], 0x01, parts[1], UInt8(truncatingIfNeeded: action)]
-        }
-        log?(.info, "resuming \(entries.count) gestures")
-        writeGestures(entries)
-    }
-
-    /// Stopped means gestures were saved here and the buds still have every tap and hold off. If
-    /// one is back on (set in the phone app, say), the stop is over and the saved copy goes.
-    private func syncGesturePause() {
-        guard let key = device?.addressString, Self.pausedGestures()[key] != nil else {
-            if gesturesPaused { gesturesPaused = false }
-            return
-        }
-        let anyOn = musicGestures.values.contains { $0.contains { Self.stoppableGestures.contains($0.key) && $0.value != 0 } }
-        if !anyOn {
-            if !gesturesPaused { gesturesPaused = true }
-        } else if Date().timeIntervalSince(gestureWriteAt) > 2 {
-            // Not a reply racing our own write: they really were turned back on elsewhere.
-            Self.setPausedGestures(nil, for: key)
-            if gesturesPaused { gesturesPaused = false }
-        }
-    }
-
-    private static func pausedGestures() -> [String: [String: Int]] {
-        UserDefaults.standard.dictionary(forKey: pausedGesturesKey) as? [String: [String: Int]] ?? [:]
-    }
-
-    private static func setPausedGestures(_ saved: [String: Int]?, for key: String) {
-        var all = pausedGestures()
-        all[key] = saved
-        UserDefaults.standard.set(all, forKey: pausedGesturesKey)
-    }
-
-    func queryHosts() { send(Command.multipointQuery) }
-
     // MARK: - Switching between devices
 
     /// A phone (or other device) besides this Mac is connected to the buds.
-    var otherHostConnected: Bool { hosts.contains { !$0.isThisMac && $0.connected } }
+    var otherHostConnected: Bool { state.hosts.contains { !$0.isThisMac && $0.connected } }
 
     /// Let go of the buds so the phone can have the audio. The Mac stays paired, and "Use on this
     /// Mac" (or connecting from System Settings) brings them back.
@@ -752,7 +386,7 @@ final class BudsController: NSObject, ObservableObject, IOBluetoothRFCOMMChannel
         retryTimer?.invalidate()
         let target = device ?? pairedBuds()
         closeChannel()
-        left = nil; right = nil; caseBattery = nil
+        driver?.forgetBatteries()
         if let target, target.isConnected() { target.closeConnection() }
     }
 
@@ -780,7 +414,7 @@ final class BudsController: NSObject, ObservableObject, IOBluetoothRFCOMMChannel
         pageInFlight = false
         takeBackTimer?.invalidate()
         // A page can fail or time out (the phone is busy with the buds); keep asking every 4 s.
-        takeBackTimer = Self.timer(4, repeats: true) { [weak self] in
+        takeBackTimer = Timer.common(4, repeats: true) { [weak self] in
             guard let self, self.takingBack else { return }
             if Date() >= self.takeBackUntil { self.endTakeBack(); return }
             guard self.link != .connected, self.link != .connecting, self.findBuds() == nil else { return }
@@ -835,11 +469,11 @@ final class BudsController: NSObject, ObservableObject, IOBluetoothRFCOMMChannel
     private var idleTimer: Timer?
 
     /// The phone the buds would go to, for messages.
-    var otherHostName: String? { hosts.first { !$0.isThisMac && $0.connected }?.name }
+    var otherHostName: String? { state.hosts.first { !$0.isThisMac && $0.connected }?.name }
 
     private func startIdleMonitor() {
         idleTimer?.invalidate()
-        idleTimer = Self.timer(1, repeats: true) { [weak self] in
+        idleTimer = Timer.common(1, repeats: true) { [weak self] in
             guard let self else { return }
             if self.released { self.takeBackTick() } else { self.idleTick() }
         }
@@ -931,32 +565,19 @@ final class BudsController: NSObject, ObservableObject, IOBluetoothRFCOMMChannel
         BudsAudio.setMuted(id, false)
     }
 
-    /// Developer: send an arbitrary command.
-    func sendRaw(command: UInt16, payload: [UInt8]) {
-        send(command, payload)
-    }
-
-    /// Developer: fire every 0x01xx query and let the packet log show what answers.
-    func scanQueries() {
-        for (i, cmd) in (UInt16(0x0101)...UInt16(0x0120)).enumerated() {
-            DispatchQueue.main.asyncAfter(deadline: .now() + Double(i) * 0.08) { [weak self] in
-                self?.send(cmd)
-            }
-        }
-    }
-
     // MARK: - Connection
 
-    /// Connected buds, preferring ones that advertise the HeyMelody control service.
+    /// Connected buds, preferring ones that advertise their brand's control service.
     private func findBuds() -> IOBluetoothDevice? {
         let connected = ((IOBluetoothDevice.pairedDevices() as? [IOBluetoothDevice]) ?? [])
-            .filter { $0.isConnected() && Self.looksLikeBuds($0) }
-        return connected.first(where: Self.hasControlService) ?? connected.first
+            .filter { $0.isConnected() && BudsDrivers.type(for: $0) != nil }
+        return connected.first(where: BudsDrivers.hasControlService) ?? connected.first
     }
 
     /// The buds this Mac last talked to, or any paired buds; connected or not.
     private func pairedBuds() -> IOBluetoothDevice? {
-        let paired = ((IOBluetoothDevice.pairedDevices() as? [IOBluetoothDevice]) ?? []).filter(Self.looksLikeBuds)
+        let paired = ((IOBluetoothDevice.pairedDevices() as? [IOBluetoothDevice]) ?? [])
+            .filter { BudsDrivers.type(for: $0) != nil }
         let last = UserDefaults.standard.string(forKey: "lastBudsAddress")
         return paired.first { $0.addressString == last } ?? paired.first
     }
@@ -986,19 +607,17 @@ final class BudsController: NSObject, ObservableObject, IOBluetoothRFCOMMChannel
         // On success the connect notification takes it from here.
     }
 
-    /// OnePlus, OPPO, realme (and DIZO) buds: either they advertise the HeyMelody service, which
-    /// also catches renamed buds, or their name carries the brand. A bare "buds" isn't enough, so
-    /// other makers' earbuds are left alone.
-    private static func looksLikeBuds(_ d: IOBluetoothDevice) -> Bool {
-        if hasControlService(d) { return true }
-        let name = (d.name ?? "").lowercased()
-        return ["oneplus", "oppo", "enco", "realme", "dizo"].contains { name.contains($0) }
-    }
-
-    private static func hasControlService(_ d: IOBluetoothDevice) -> Bool {
-        let records = (d.services as? [IOBluetoothSDPServiceRecord]) ?? []
-        return records.contains { ($0.getServiceName() ?? "").lowercased().contains("enco") }
-            || serviceUUIDs.contains { d.getServiceRecord(for: $0) != nil }
+    /// A driver for these buds, unless they're the ones the app already has a driver for. A new one
+    /// starts with nothing known, so nothing from the previous buds is left.
+    private func prepareDriver(for buds: IOBluetoothDevice) {
+        guard let type = BudsDrivers.type(for: buds) else { return }
+        if let driver, driverAddress == buds.addressString, Swift.type(of: driver) == type { return }
+        let new = type.init(link: self)
+        driver = new
+        driverAddress = buds.addressString
+        savedEQs = []
+        state = new.state
+        onDriver?(new)
     }
 
     private func connect() {
@@ -1019,7 +638,7 @@ final class BudsController: NSObject, ObservableObject, IOBluetoothRFCOMMChannel
             scheduleRetry()
             return
         }
-        if let previous = device, previous.addressString != buds.addressString { resetDeviceState() }
+        prepareDriver(for: buds)
         device = buds
         deviceName = buds.name ?? deviceName
         address = buds.addressString?.uppercased().replacingOccurrences(of: "-", with: ":")
@@ -1028,22 +647,11 @@ final class BudsController: NSObject, ObservableObject, IOBluetoothRFCOMMChannel
         if lastCase != saved { lastCase = saved }
         link = .connecting
 
-        // Use the channel advertised by the "enco link" SDP record (15 on the Buds 4) or the
-        // HeyMelody SPP UUID; only guess the channels other models use if neither is there.
-        var channels: [BluetoothRFCOMMChannelID] = []
-        let records = (buds.services as? [IOBluetoothSDPServiceRecord]) ?? []
-        let named = records.filter { ($0.getServiceName() ?? "").lowercased().contains("enco") }
-        var uuidRecords = Self.serviceUUIDs.compactMap { buds.getServiceRecord(for: $0) }
-        // realme: the standard serial port, but only when there's no HeyMelody service to use.
-        if named.isEmpty, uuidRecords.isEmpty, let spp = buds.getServiceRecord(for: Self.standardSPP) {
-            uuidRecords.append(spp)
-        }
-        for record in named + uuidRecords {
-            var id: BluetoothRFCOMMChannelID = 0
-            if record.getRFCOMMChannelID(&id) == kIOReturnSuccess, !channels.contains(id) { channels.append(id) }
-        }
+        // Use the channels the buds advertise; only guess the ones other models use if there are none.
+        let type = driver.map { Swift.type(of: $0) }
+        var channels = type?.controlChannels(on: buds) ?? []
         if channels.isEmpty {
-            channels = Self.fallbackChannels
+            channels = type?.fallbackChannels ?? []
             buds.performSDPQuery(nil)  // refresh the records for the next attempt
         }
         pendingChannels = channels
@@ -1103,12 +711,7 @@ final class BudsController: NSObject, ObservableObject, IOBluetoothRFCOMMChannel
         channel?.close()
         channel = nil
         channelID = nil
-        parser = FrameParser()
-        outstandingNoiseQueries = []
-        staleNoiseQueries = []
-        pendingEQID = nil
-        eqWatchdog?.cancel()
-        eqWatchdog = nil
+        driver?.linkClosed()
         if link != .searching { link = .searching }
     }
 
@@ -1147,12 +750,12 @@ final class BudsController: NSObject, ObservableObject, IOBluetoothRFCOMMChannel
         retryTimer?.invalidate()
         let delay = Self.retryDelays[min(retryCount, Self.retryDelays.count - 1)]
         retryCount += 1
-        retryTimer = Self.timer(delay, repeats: false) { [weak self] in self?.connect() }
+        retryTimer = Timer.common(delay, repeats: false) { [weak self] in self?.connect() }
     }
 
     /// If the buds don't answer a request within 3 s the link is dead (sleep, out of range
     /// without a close callback…), so start over.
-    private func expectReply() {
+    func expectReply() {
         guard link == .connected else { return }
         let sent = Date()
         watchdog?.cancel()
@@ -1170,7 +773,7 @@ final class BudsController: NSObject, ObservableObject, IOBluetoothRFCOMMChannel
             DispatchQueue.main.async { self.deviceDidConnect(note, device: device) }
             return
         }
-        guard Self.looksLikeBuds(device), channel == nil else { return }
+        guard BudsDrivers.type(for: device) != nil, channel == nil else { return }
         if released {
             // The disconnect we caused can echo back as a connect; a later one is the user (or the
             // buds) bringing them back to this Mac.
@@ -1184,7 +787,7 @@ final class BudsController: NSObject, ObservableObject, IOBluetoothRFCOMMChannel
         // Give the buds a moment to finish setting up audio profiles before opening RFCOMM:
         // at 1.5 s the open hangs; by ~3 s it succeeds in under 0.2 s.
         retryTimer?.invalidate()
-        retryTimer = Self.timer(3, repeats: false) { [weak self] in self?.connect() }
+        retryTimer = Timer.common(3, repeats: false) { [weak self] in self?.connect() }
     }
 
     @objc private func deviceDidDisconnect(_ note: IOBluetoothUserNotification, device: IOBluetoothDevice) {
@@ -1194,7 +797,7 @@ final class BudsController: NSObject, ObservableObject, IOBluetoothRFCOMMChannel
         }
         log?(.info, "\(device.name ?? "buds") disconnected from Mac")
         closeChannel()
-        left = nil; right = nil; caseBattery = nil
+        driver?.forgetBatteries()
         retryCount = 0
         scheduleRetry()
     }
@@ -1238,77 +841,9 @@ final class BudsController: NSObject, ObservableObject, IOBluetoothRFCOMMChannel
         restoreNoise = rememberSettings() && queuedMode == nil
         restoreLowLatency = rememberSettings()
         applyDefaultOutputIfWanted()
-        // First what the buds are: their command list, product ID and the pushes they offer. The rest
-        // waits for those answers, so nothing goes out that the buds haven't listed. Buds that don't
-        // answer within a second get what this app has always sent.
-        linkNumber &+= 1
-        let thisLink = linkNumber
-        sessionStarted = false
-        helloAnswered = false
-        eventsAnswered = false
-        send(Command.hello)
-        send(Command.productID)
-        send(Command.eventsOffered)
-        DispatchQueue.main.asyncAfter(deadline: .now() + 1) { [weak self] in
-            guard let self, self.linkNumber == thisLink else { return }
-            self.startSession()
-        }
+        driver?.linkOpened()
         // A mode requested while disconnected waits for the product ID, so it uses the right layout.
         DispatchQueue.main.asyncAfter(deadline: .now() + 1.5) { [weak self] in self?.applyQueuedMode() }
-    }
-
-    /// Subscribes to pushes and reads the buds' state, once per link.
-    private func startSession() {
-        guard link == .connected, !sessionStarted else { return }
-        sessionStarted = true
-        // Pushes: battery, wear, noise mode, the fit check's result and the multipoint host list,
-        // kept to the ones the buds offer. The host list isn't offered by Buds 4, which still push it.
-        var events: [UInt8] = [0x01, 0x02, 0x03, 0x04]
-        if !offeredEvents.isEmpty { events = events.filter(offeredEvents.contains) }
-        if allowed(Command.multipointQuery) { events.append(0x06) }
-        if allowed(Command.subscribe) {
-            // The first byte is the number of ids, not a byte count.
-            send(Command.subscribe, [UInt8(events.count)] + events)
-        } else {
-            for event in events { send(Command.subscribeOne, [event]) }
-        }
-        send(Command.wearStatus)
-        send(Command.multipointQuery)
-        send(Command.eqQuery)
-        send(Command.eqListQuery, [0x01, 0x05])
-        // One id per query: a long list makes some buds drop the link. Buds leave out ids they lack.
-        for id in [Feature.lowLatency, Feature.goldenSound] + BudsSwitch.allCases.map(\.rawValue) {
-            send(Command.switchQuery, [0x01, id])
-        }
-        send(Command.gestureQuery)
-        send(Command.firmware)
-        send(Command.promptVolumeQuery)
-        send(Command.bassLevelQuery)
-        refresh()
-    }
-
-    /// Commands that need a bit in the buds' command list (the reply to hello), per HeyMelody's
-    /// table as written up by QuickBuds. Commands not listed here are always allowed.
-    private static let commandBits: [UInt16: Int] = [
-        Command.firmware: 0, Command.gestureQuery: 3, Command.setGesture: 3, Command.wearStatus: 4,
-        Command.findBuds: 5, Command.setSwitch: 7, Command.noiseQuery: 8, Command.setNoise: 8,
-        Command.fitTest: 9, Command.eqQuery: 10, Command.setEQ: 10, Command.hearingProfile: 19,
-        Command.subscribe: 22, Command.multipointQuery: 29, Command.multipointSet: 29,
-        Command.eqListQuery: 34, Command.setCustomEQ: 34, Command.bassLevelQuery: 38,
-        Command.setBassLevel: 38, Command.promptVolumeQuery: 57, Command.setPromptVolume: 57,
-    ]
-
-    /// Commands this app added after learning the table; they wait for the buds' list.
-    private static let listedOnly: Set<UInt16> = [
-        Command.firmware, Command.bassLevelQuery, Command.setBassLevel,
-        Command.promptVolumeQuery, Command.setPromptVolume,
-    ]
-
-    /// Whether the buds take this command. Without their list, only what this app always sent.
-    private func allowed(_ command: UInt16) -> Bool {
-        guard let bit = Self.commandBits[command] else { return true }
-        guard let capabilities else { return !Self.listedOnly.contains(command) }
-        return capabilities.contains(bit)
     }
 
     /// Takes over an already-open control channel (ours, or one IOBluetooth reopened by itself).
@@ -1355,25 +890,18 @@ final class BudsController: NSObject, ObservableObject, IOBluetoothRFCOMMChannel
         failedOpens = 0
         nextOpen = .distantPast
         log?(.received, hex(bytes))
-        for frame in parser.feed(bytes) { handle(frame) }
+        driver?.received(bytes)
     }
 
-    // MARK: - Frames
+    // MARK: - What the driver reports
 
-    private func send(_ command: UInt16, _ payload: [UInt8] = []) {
-        guard let channel, allowed(command) else { return }
-        seq &+= 1
-        write(Frame(command: command, seq: seq, payload: payload), on: channel)
-    }
+    var isConnected: Bool { link == .connected }
+    var deviceAddress: String? { device?.addressString }
+    func note(_ text: String) { log?(.info, text) }
 
-    /// Answers a request from the buds: the same command with the reply bit, and their seq.
-    private func reply(to request: Frame, _ payload: [UInt8]) {
+    func write(_ bytes: [UInt8]) {
         guard let channel else { return }
-        write(Frame(command: request.command | 0x8000, seq: request.seq, payload: payload), on: channel)
-    }
-
-    private func write(_ frame: Frame, on channel: IOBluetoothRFCOMMChannel) {
-        var data = [UInt8](frame.encoded())
+        var data = bytes
         log?(.sent, hex(data))
         let result = channel.writeSync(&data, length: UInt16(data.count))
         if result != kIOReturnSuccess {
@@ -1382,225 +910,28 @@ final class BudsController: NSObject, ObservableObject, IOBluetoothRFCOMMChannel
         }
     }
 
-    private func queryNoise() {
-        guard allowed(Command.noiseQuery) else { return }
-        send(Command.noiseQuery, [0x01, 0x01])
-        outstandingNoiseQueries.insert(seq)
+    func driverChanged() {
+        guard let driver else { return }
+        let old = state
+        state = driver.state
+        if let level = state.level, level != old.level { UserDefaults.standard.set(level.rawValue, forKey: "lastANCLevel") }
+        if state.hosts != old.hosts { onHostsChange?(state.hosts) }
     }
 
-    private func handle(_ frame: Frame) {
-        onFrame?(frame)
-        let p = frame.payload
-        switch frame.command {
-        case Command.productID | 0x8000:
-            if p.count >= 4, p[0] == 0 {
-                let pid = DeviceCatalog.normalised(productID: String(format: "%02X%02X%02X", p[3], p[2], p[1]))
-                productID = pid
-                if !model.name.isEmpty, device?.name == nil || deviceName == "Earbuds" || deviceName == "OnePlus Buds" { deviceName = model.name }
-                applyQueuedMode()
-            }
-        case Command.hello | 0x8000:
-            parseCapabilities(p)
-            helloAnswered = true
-            if eventsAnswered { startSession() }
-        case Command.battery | 0x8000:
-            parseBattery(p, complete: true)
-        case Command.noiseQuery | 0x8000:
-            outstandingNoiseQueries.remove(frame.seq)
-            if staleNoiseQueries.remove(frame.seq) != nil { return }
-            parseNoise(p, prefix: 0x00)
-        case Command.setNoise | 0x8000:
-            // Acknowledged: read back which level the buds actually picked.
-            if p.first != 0 { log?(.info, "mode change rejected: \(hex(p))") }
-            queryNoise()
-        case Command.setSwitch | 0x8000:
-            // An accepted switch is confirmed by a push about half a second later; reading it back
-            // straight away still returns the old value and flicks the toggle. Re-read only on refusal.
-            if p.first != 0 {
-                log?(.info, "switch rejected: \(hex(p))")
-                send(Command.switchQuery, [0x01, Feature.lowLatency])
-                if goldenSound != nil { send(Command.switchQuery, [0x01, Feature.goldenSound]) }
-                for s in switches.keys { send(Command.switchQuery, [0x01, s.rawValue]) }
-            }
-        case Command.switchQuery | 0x8000:
-            parseSwitches(p)
-        case Command.eventsOffered | 0x8000:
-            if p.count >= 2, p[0] == 0 { offeredEvents = Set(p.dropFirst(2).prefix(Int(p[1]))) }
-            eventsAnswered = true
-            if helloAnswered { startSession() }
-        case Command.hearingProfile | 0x8000:
-            parseHearingProfile(p)
-        case Command.fitTest | 0x8000:
-            // 0 started (or stopped); 14 means a bud isn't in an ear.
-            if let status = p.first, status != 0, fitTestRunning {
-                finishFitTest(error: status == 14 ? "Put both buds in your ears first."
-                                                  : "The buds couldn't start the check (\(status)).")
-            }
-        case Command.eqQuery | 0x8000:
-            if p.count >= 2, p[0] == 0 {
-                let reported = p[1]
-                if let pending = pendingEQID {
-                    if reported == pending {
-                        // The buds confirmed the preset we asked for.
-                        pendingEQID = nil
-                        eqWatchdog?.cancel()
-                        eqID = reported
-                    }
-                    // Anything else is a reply from before the switch finished, so it's ignored.
-                } else {
-                    // Nothing pending, so this is what the buds are playing.
-                    eqID = reported
-                }
-            }
-        case Command.eqListQuery | 0x8000:
-            parseEQList(p)
-        case Command.setEQ | 0x8000, Command.setCustomEQ | 0x8000:
-            let custom = (frame.command & ~0x8000) == Command.setCustomEQ
-            if p.first != 0 {
-                log?(.info, "\(custom ? "custom " : "")EQ change rejected: \(hex(p))")
-                eqWatchdog?.cancel()
-                pendingEQID = nil
-                send(Command.eqQuery)
-                if custom { send(Command.eqListQuery, [0x01, 0x05]) }
-            } else {
-                let gen = eqGeneration
-                DispatchQueue.main.asyncAfter(deadline: .now() + 0.5) { [weak self] in
-                    guard let self, self.link == .connected, self.eqGeneration == gen else { return }
-                    if self.pendingEQID != nil { self.send(Command.eqQuery) }
-                    if custom { self.send(Command.eqListQuery, [0x01, 0x05]) }
-                }
-            }
-        case Command.gestureQuery | 0x8000:
-            parseGestures(p)
-        case Command.setGesture | 0x8000:
-            if p.first != 0 { log?(.info, "gesture change rejected: \(hex(p))") }
-            send(Command.gestureQuery)
-        case Command.findBuds | 0x8000:
-            // Status 0 accepts a start; the buds answer a stop with 1, so only a start can fail.
-            if findingBuds, p.first != 0 {
-                log?(.info, "find earbuds rejected: \(hex(p))")
-                findingBuds = false
-            }
-        case Command.multipointQuery | 0x8000:
-            parseHosts(p)
-        case Command.multipointSet | 0x8000:
-            if p.first != 0 { log?(.info, "multipoint action rejected: \(hex(p))") }
-        case Command.wearStatus | 0x8000:
-            parseWear(p)
-        case Command.statusPush:
-            handlePush(frame)
-        case Command.switchPush:
-            applySwitches(p)
-        case Command.firmware | 0x8000:
-            parseFirmware(p)
-        case Command.promptVolumeQuery | 0x8000, Command.setPromptVolume | 0x8000:
-            if p.count >= 2, p[0] == 0, (1...10).contains(Int(p[1])) { promptVolume = Int(p[1]) }
-        case Command.bassLevelQuery | 0x8000:
-            // 00 FB 05 <level>: the range tag (-5...+5), then the level.
-            if p.count >= 4, p[0] == 0 { bassLevel = max(-5, min(5, Int(Int8(bitPattern: p[3])))) }
-        case Command.setBassLevel | 0x8000:
-            if p.first != 0 { log?(.info, "bass level rejected: \(hex(p))") }
-            send(Command.bassLevelQuery)
-        // Requests from the buds, answered as HeyMelody answers them. Some firmwares (Nord Buds 3 Pro)
-        // reset the link a few seconds after connecting when the time request goes unanswered.
-        case Command.timeRequest:
-            let now = UInt32(clamping: Int(Date().timeIntervalSince1970))
-            reply(to: frame, [0x00] + withUnsafeBytes(of: now.littleEndian) { Array($0) })
-        case Command.appListRequest:
-            reply(to: frame, [0x00, 0x01, 0x00])  // the app in front isn't on the buds' list
-        case Command.appCapabilityRequest:
-            reply(to: frame, [0x00, 0x00, 0x00])  // no fast discovery
-        case Command.spatialModeRequest:
-            reply(to: frame, [0x01])
-        case Command.eqPush:
-            if let id = p.first {
-                log?(.info, "EQ push: preset \(id)")
-                if let pending = pendingEQID {
-                    // A late push for an earlier pick is ignored.
-                    if id == pending {
-                        eqWatchdog?.cancel()
-                        pendingEQID = nil
-                        eqID = id
-                    }
-                } else {
-                    // Changed elsewhere: a gesture or the phone app.
-                    eqID = id
-                }
-            }
-        default:
-            break
+    func driverRead(_ reading: BudsReading) {
+        switch reading {
+        case .model:
+            if device?.name == nil, let name = driver?.modelName { deviceName = name }
+            applyQueuedMode()
+        case .noise: restoreNoiseMode()
+        case .lowLatency: restoreGameMode()
+        case .customEQs: syncSavedEQs()
+        case .caseBattery: if let battery = state.caseBattery { rememberCase(battery) }
         }
-    }
-
-    /// 0x0204 pushes start with the subscription type; the rest is laid out like the matching reply.
-    private func handlePush(_ frame: Frame) {
-        let p = frame.payload
-        switch p.first {
-        case 0x01: parseBattery(p, complete: false)
-        case 0x02: parseWear(p)
-        case 0x03: parseNoise(p, prefix: 0x03)
-        case 0x04: parseFit(p)
-        case 0x05 where p.count >= 2: gameMode = p[1] != 0
-        case 0x06: parseHosts(p)
-        // Connected-device info and diagnostics: acknowledged as HeyMelody does, nothing to show.
-        case 0xF2: reply(to: frame, [0x00, 0xF2])
-        case 0xF4: reply(to: frame, Self.diagnosticAnswer(Data(p.dropFirst())))
-        case let code? where code >= 0xF0: break  // gesture and debug channels
-        default: refresh()
-        }
-    }
-
-    /// 00 F4 {"cmd":<the push's cmd>}; 01 F4 when the push isn't a JSON object.
-    private static func diagnosticAnswer(_ body: Data) -> [UInt8] {
-        guard !body.isEmpty else { return [0x00, 0xF4] }
-        guard let object = (try? JSONSerialization.jsonObject(with: body)) as? [String: Any] else { return [0x01, 0xF4] }
-        guard let cmd = object["cmd"],
-              let json = try? JSONSerialization.data(withJSONObject: ["cmd": cmd]) else { return [0x00, 0xF4] }
-        return [0x00, 0xF4] + [UInt8](json)
-    }
-
-    /// Payload: 00 <count> then "deviceType,versionType,version" triples in one comma-separated
-    /// string (1 left, 2 right, 3 case). HeyMelody shows the type-2 versions joined by dots.
-    private func parseFirmware(_ p: [UInt8]) {
-        guard p.count > 2, p[0] == 0 else { return }
-        let fields = String(decoding: p.dropFirst(2), as: UTF8.self)
-            .split(separator: ",").map { $0.trimmingCharacters(in: .whitespacesAndNewlines.union(.controlCharacters)) }
-        let triples = stride(from: 0, to: fields.count - 2, by: 3).map { (fields[$0], fields[$0 + 1], fields[$0 + 2]) }
-        let main = triples.filter { $0.1 == "2" }.map(\.2)
-        let versions = main.isEmpty ? triples.map(\.2) : main
-        if !versions.isEmpty { firmware = versions.joined(separator: ".") }
-    }
-
-    /// Payload: <status> <count> (<id> <level | 0x80 if charging>)*  — id 1 left, 2 right, 3 case.
-    /// `complete`: a reply to the battery query, which lists every part the buds can see. A push may
-    /// carry only the part that changed, so a missing case there means nothing.
-    private func parseBattery(_ p: [UInt8], complete: Bool) {
-        guard p.count >= 2 else { return }
-        let count = Int(p[1])
-        var sawCase = false
-        var i = 2
-        for _ in 0..<count where i + 1 < p.count {
-            let battery = Battery(level: Int(p[i + 1] & 0x7F), charging: p[i + 1] & 0x80 != 0)
-            // Assign only on change: every @Published write redraws the popover and the menu bar
-            // label, and the 30 s poll mostly reports the same levels.
-            switch p[i] {
-            case 1: if left != battery { left = battery }
-            case 2: if right != battery { right = battery }
-            case 3:
-                // 0 % without charging: the lid is closed, the buds can't see the case.
-                let value = (battery.level > 0 || battery.charging) ? battery : nil
-                sawCase = value != nil
-                if caseBattery != value { caseBattery = value }
-                if let value { rememberCase(value) }
-            default: break
-            }
-            i += 2
-        }
-        if complete, !sawCase, caseBattery != nil { caseBattery = nil }
     }
 
     /// Saved when the level changes, and at most once a minute while it stays the same.
-    private func rememberCase(_ battery: Battery) {
+    private func rememberCase(_ battery: BudsState.Battery) {
         if let last = lastCase, last.level == battery.level, last.charging == battery.charging,
            Date().timeIntervalSince(last.date) < 60 { return }
         let reading = CaseReading(level: battery.level, charging: battery.charging, date: Date())
@@ -1617,51 +948,6 @@ final class BudsController: NSObject, ObservableObject, IOBluetoothRFCOMMChannel
     private static func loadLastCase(address: String?) -> CaseReading? {
         guard let key = lastCaseKey(address), let data = UserDefaults.standard.data(forKey: key) else { return nil }
         return try? JSONDecoder().decode(CaseReading.self, from: data)
-    }
-
-    /// Payload: <status> <bitmap, LSB first>. Each bit says a group of commands is supported.
-    private func parseCapabilities(_ p: [UInt8]) {
-        guard p.count >= 2, p[0] == 0 else { return }
-        var bits: Set<Int> = []
-        for (byteIndex, byte) in p.dropFirst().enumerated() {
-            for bit in 0..<8 where byte & (1 << bit) != 0 { bits.insert(byteIndex * 8 + bit) }
-        }
-        capabilities = bits
-    }
-
-    /// Forget everything learned about the previous buds when different ones connect.
-    private func resetDeviceState() {
-        productID = nil
-        capabilities = nil
-        mode = nil
-        level = nil
-        noiseBit = nil
-        left = nil; right = nil; caseBattery = nil
-        gameMode = nil
-        goldenSound = nil
-        hearingProfile = nil
-        switches = [:]
-        promptVolume = nil
-        bassLevel = nil
-        firmware = nil
-        offeredEvents = []
-        fitTimer?.invalidate()
-        fitTimer = nil
-        fitTestRunning = false
-        fitResult = [:]
-        fitTestError = nil
-        eqID = nil
-        pendingEQID = nil
-        eqGeneration &+= 1
-        eqWatchdog?.cancel()
-        customEQs = []
-        savedEQs = []
-        gestures = [:]
-        callGestures = [:]
-        slides = [:]
-        musicGestures = [:]
-        gesturesPaused = false
-        hosts = []
     }
 
     private func applyQueuedMode() {
@@ -1696,179 +982,27 @@ final class BudsController: NSObject, ObservableObject, IOBluetoothRFCOMMChannel
 
     /// Once the buds have said what they're set to, changes back only what differs from the
     /// remembered settings, so a link that comes back as it was sends nothing.
-    private func restoreSettings() {
-        guard restoreNoise || restoreLowLatency else { return }
-        guard link == .connected, let key = device?.addressString,
-              let saved = Self.loadRemembered()[key] else {
-            restoreNoise = false
-            restoreLowLatency = false
-            return
-        }
-        if restoreNoise, let current = mode {
-            restoreNoise = false
-            if let savedMode = saved.mode.flatMap(NoiseMode.init(rawValue:)), availableModes.contains(savedMode) {
-                let savedLevel = saved.level.flatMap(ANCLevel.init(rawValue:)).flatMap { availableLevels.contains($0) ? $0 : nil }
-                if savedMode != current || (savedMode == .anc && savedLevel != nil && savedLevel != level) {
-                    log?(.info, "restoring \(savedMode.rawValue)\(savedLevel.map { " (\($0.rawValue))" } ?? "")")
-                    setMode(savedMode, level: savedLevel)
-                }
-            }
-        }
-        if restoreLowLatency, let current = gameMode {
-            restoreLowLatency = false
-            if let on = saved.lowLatency, on != current, supports(.lowLatency) {
-                log?(.info, "restoring low latency \(on ? "on" : "off")")
-                setGameMode(on)
-            }
-        }
+    private func restoreNoiseMode() {
+        guard restoreNoise, let current = state.mode else { return }
+        restoreNoise = false
+        guard let saved = remembered, let mode = saved.mode.flatMap(NoiseMode.init(rawValue:)),
+              availableModes.contains(mode) else { return }
+        let level = saved.level.flatMap(ANCLevel.init(rawValue:)).flatMap { availableLevels.contains($0) ? $0 : nil }
+        guard mode != current || (mode == .anc && level != nil && level != state.level) else { return }
+        log?(.info, "restoring \(mode.rawValue)\(level.map { " (\($0.rawValue))" } ?? "")")
+        setMode(mode, level: level)
     }
 
-    /// Payload: <status> <count> (<feature id> <0 off | 1 on>)*
-    private func parseSwitches(_ p: [UInt8]) {
-        guard p.count >= 2, p[0] == 0 else { return }
-        applySwitches(Array(p.dropFirst()))
-        restoreSettings()
+    private func restoreGameMode() {
+        guard restoreLowLatency, let current = state.gameMode else { return }
+        restoreLowLatency = false
+        guard let on = remembered?.lowLatency, on != current, supports(.lowLatency) else { return }
+        log?(.info, "restoring low latency \(on ? "on" : "off")")
+        setGameMode(on)
     }
 
-    /// <count> (<id> <value>)*: a switch query's reply without its status byte, or a switch push.
-    private func applySwitches(_ p: [UInt8]) {
-        guard let count = p.first else { return }
-        var i = 1
-        for _ in 0..<Int(count) where i + 1 < p.count {
-            let id = p[i], on = p[i + 1] == 1
-            switch id {
-            case Feature.lowLatency: gameMode = on
-            case Feature.goldenSound:
-                if goldenSound == nil { send(Command.hearingProfile) }
-                goldenSound = on
-            default:
-                if let known = BudsSwitch(rawValue: id), switches[known] != on { switches[known] = on }
-            }
-            i += 2
-        }
-    }
-
-    /// Payload: <status> <count> (<selected> <min dB> <max dB> <id> <name len> <name> <band count>
-    /// (<Hz lo> <Hz hi> <gain dB>)*)*. Only custom EQs are listed; built-in presets aren't.
-    private func parseEQList(_ p: [UInt8]) {
-        guard p.count >= 2, p[0] == 0 else { return }
-        var result: [CustomEQ] = []
-        var i = 2
-        for _ in 0..<Int(p[1]) {
-            guard i + 5 <= p.count else { break }
-            let minGain = Int(Int8(bitPattern: p[i + 1])), maxGain = Int(Int8(bitPattern: p[i + 2]))
-            let id = p[i + 3], nameLen = Int(p[i + 4])
-            i += 5
-            guard i + nameLen < p.count else { break }
-            let name = String(decoding: p[i..<(i + nameLen)], as: UTF8.self)
-            i += nameLen
-            let count = Int(p[i])
-            i += 1
-            guard i + count * 3 <= p.count else { break }
-            let bands = (0..<count).map { n in
-                (hz: Int(p[i + n * 3]) | Int(p[i + n * 3 + 1]) << 8, gain: Int(Int8(bitPattern: p[i + n * 3 + 2])))
-            }
-            i += count * 3
-            result.append(CustomEQ(id: id, name: name.isEmpty ? "Custom" : name, minGain: minGain, maxGain: maxGain,
-                                   bands: bands))
-        }
-        if result != customEQs { customEQs = result }
-        syncSavedEQs()
-    }
-
-    /// Payload: <status> <count> (<side> <context> <gesture> <action>)*. Music-context taps and hold
-    /// and the call-context double tap and long hold are surfaced; the rest are left alone.
-    private func parseGestures(_ p: [UInt8]) {
-        guard p.count >= 2, p[0] == 0 else { return }
-        var result: [EarSide: [Gesture: GestureAction]] = [:]
-        var calls: [EarSide: [CallGesture: CallAction]] = [:]
-        var slideResult: [EarSide: SlideAction] = [:]
-        var slideInMusic: Set<EarSide> = [], slideElsewhere: Set<EarSide> = []
-        var music: [EarSide: [UInt8: UInt8]] = [:]
-        var i = 2
-        for _ in 0..<Int(p[1]) where i + 3 < p.count {
-            if let side = EarSide(rawValue: p[i]) {
-                switch p[i + 1] {
-                case 0x01:
-                    music[side, default: [:]][p[i + 2]] = p[i + 3]
-                    if let gesture = Gesture(rawValue: p[i + 2]), let action = GestureAction(rawValue: p[i + 3]) {
-                        result[side, default: [:]][gesture] = action
-                    }
-                    if p[i + 2] == 0x05 {
-                        slideInMusic.insert(side)
-                        slideResult[side] = SlideAction(rawValue: p[i + 3])
-                    }
-                case 0x02, 0x03:
-                    // Slide set to None: reported as 02-05 / 03-05 instead of 01-05.
-                    if p[i + 2] == 0x05 { slideElsewhere.insert(side) }
-                case 0x06:
-                    if let gesture = CallGesture(rawValue: p[i + 2]), let action = CallAction(rawValue: p[i + 3]) {
-                        calls[side, default: [:]][gesture] = action
-                    }
-                default: break
-                }
-            }
-            i += 4
-        }
-        for side in slideElsewhere.subtracting(slideInMusic) { slideResult[side] = SlideAction.none }
-        musicGestures = music
-        if result != gestures { gestures = result }
-        if calls != callGestures { callGestures = calls }
-        if slideResult != slides { slides = slideResult }
-        syncGesturePause()
-    }
-
-    /// Payload: <status> <count> (<side> <0 in case | 1 out of ear | 3 in ear>)*
-    private func parseWear(_ p: [UInt8]) {
-        guard p.count >= 2 else { return }
-        var result = wear
-        var i = 2
-        for _ in 0..<Int(p[1]) where i + 1 < p.count {
-            result[Int(p[i])] = Wear(rawValue: Int(p[i + 1]))
-            i += 2
-        }
-        if result != wear { wear = result }
-    }
-
-    private func parseNoise(_ p: [UInt8], prefix: UInt8) {
-        guard let bit = NoiseModeReport.activeBit(in: p, prefix: prefix) else { return }
-        // Some models report a different bit than the one used to set a mode.
-        guard let type = model.reportedBits[bit] else {
-            log?(.info, "unknown noise bit \(bit) for \(productID ?? "unknown model")")
-            return
-        }
-        // Assign only on change: every @Published write redraws the popover and the menu bar
-        // label, and the 30 s poll mostly reports the mode that's already shown.
-        let newMode = ModeType.mode(type)
-        let newLevel = ANCLevel(modeType: type) ?? (newMode == .anc ? level : nil)
-        if noiseBit != bit { noiseBit = bit }
-        if mode != newMode { mode = newMode }
-        if level != newLevel { level = newLevel }
-        restoreSettings()
-    }
-
-    /// Payload: <status> <count> (<address, reversed> <reserved> <2 = connected> <1 = this host> <name len> <name>)*
-    private func parseHosts(_ p: [UInt8]) {
-        guard p.count >= 2 else { return }
-        var result: [Host] = []
-        var i = 2
-        for _ in 0..<Int(p[1]) {
-            guard i + 10 <= p.count else { break }
-            let addr = p[i..<(i + 6)].reversed().map { String(format: "%02X", $0) }.joined(separator: ":")
-            let nameLen = Int(p[i + 9])
-            guard i + 10 + nameLen <= p.count else { break }
-            let name = String(decoding: p[(i + 10)..<(i + 10 + nameLen)], as: UTF8.self)
-            // Empty slots come back as an all-zero address with no name.
-            if !p[i..<(i + 6)].allSatisfy({ $0 == 0 }) {
-                result.append(Host(address: addr, name: name, connected: p[i + 7] == 2, isThisMac: p[i + 8] == 1))
-            }
-            i += 10 + nameLen
-        }
-        if result != hosts { hosts = result }
-        onHostsChange?(result)
-    }
-
-    private func hex(_ bytes: [UInt8]) -> String {
-        bytes.map { String(format: "%02X", $0) }.joined(separator: " ")
+    private var remembered: Remembered? {
+        guard link == .connected, let key = device?.addressString else { return nil }
+        return Self.loadRemembered()[key]
     }
 }

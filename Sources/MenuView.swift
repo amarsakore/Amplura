@@ -238,7 +238,7 @@ struct MenuView: View {
 
 private struct BatteryLabel: View {
     let symbol: String
-    let battery: BudsController.Battery?
+    let battery: BudsState.Battery?
     /// Set when `battery` is a remembered reading rather than a live one.
     var lastSeen: Date? = nil
 
