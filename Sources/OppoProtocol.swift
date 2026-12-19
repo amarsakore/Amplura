@@ -58,6 +58,7 @@ enum Feature {
     static let spatialAudio: UInt8 = 0x1B  // 3D audio made by the buds
     static let smartVolume: UInt8 = 0x1C
     static let bassBoost: UInt8 = 0x1D  // HeyMelody's BassWave
+    static let dualConnection: UInt8 = 0x11  // multipoint; off leaves the buds with one device
 }
 
 extension FitResult {
@@ -140,6 +141,13 @@ struct FrameParser {
 // MARK: - Noise control modes
 
 enum NoiseModeReport {
+    /// The touch & hold set: query 010C with 02 01, reply 00 02 01 <mask LE>, push 03 02 01 <mask LE>,
+    /// set with 0404 02 01 <mask LE>. Same bits as the mode mask.
+    static func holdMask(in payload: [UInt8], prefix: UInt8) -> Int? {
+        guard payload.count >= 4, payload[0] == prefix, payload[1] == 0x02, payload[2] == 0x01 else { return nil }
+        return Int(payload[3]) | (payload.count >= 5 ? Int(payload[4]) << 8 : 0)
+    }
+
     /// Reply: 00 01 01 <mask LE>. Push: 03 01 01 <mask LE>.
     /// Pushes starting with 03 02 describe the gesture cycle, and 03 04 reports Smart's chosen level.
     static func activeBit(in payload: [UInt8], prefix: UInt8) -> Int? {

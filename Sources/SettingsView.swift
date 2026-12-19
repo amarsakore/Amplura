@@ -68,6 +68,7 @@ private struct SetupSettings: View {
                 if buds.supportsFitTest { fitCheck }
                 if buds.supports(.gestures) { GestureSettings(buds: buds) }
                 if !shown(Self.budsSwitches).isEmpty || buds.promptVolume != nil { budsSettings }
+                if buds.switches[.dualConnection] != nil { dualConnection }
                 about
             }
         }
@@ -107,6 +108,22 @@ private struct SetupSettings: View {
             if let volume = buds.promptVolume {
                 StepSlider(title: "Prompt volume", detail: "The \(buds.noun)' own sounds, such as the connect tone.",
                            range: 1...10, value: volume, label: { "\($0)" }, commit: buds.setPromptVolume)
+            }
+        }
+    }
+
+    /// The switch and the devices the buds know, as HeyMelody's Dual connection screen has them.
+    private var dualConnection: some View {
+        Section("Dual connection") {
+            toggle(.dualConnection)
+            ForEach(buds.hosts) { host in
+                LabeledContent {
+                    Text(host.connected ? "Connected" : "Not connected").foregroundStyle(.secondary)
+                } label: {
+                    // The buds don't say what kind of device each one is, so no icon guesses at it.
+                    Text(host.name.isEmpty ? host.address : host.name)
+                    if host.isThisMac { Text("This Mac") }
+                }
             }
         }
     }
@@ -227,15 +244,8 @@ private struct GestureSettings: View {
                 .pickerStyle(.segmented)
                 .disabled(buds.gesturesPaused)
             }
-            ForEach(Gesture.allCases.filter { buds.gestures[side]?[$0] != nil }) { gesture in
-                let current = buds.gestures[side]?[gesture]
-                Picker(gesture.title, selection: Binding(get: { current ?? GestureAction.none },
-                                                         set: { buds.setGesture($0, for: gesture, side: side) })) {
-                    ForEach(buds.gestureActions(for: gesture, current: current)) { action in
-                        Label(action.title, systemImage: action.symbol).tag(action)
-                    }
-                }
-                .disabled(buds.gesturesPaused)
+            ForEach(Gesture.allCases.filter { $0 != .hold && buds.gestures[side]?[$0] != nil }) { gesture in
+                gesturePicker(gesture, side: side)
             }
             // Stop gestures leaves the slide alone, like HeyMelody's own pause of taps.
             if let slide = buds.slides[side] {
@@ -245,9 +255,12 @@ private struct GestureSettings: View {
                     }
                 }
             }
+            // Last, right above the section of modes it switches between.
+            if buds.gestures[side]?[.hold] != nil { gesturePicker(.hold, side: side) }
         } header: {
             Text("Gestures")
         }
+        holdModes(side: side)
         // Stop gestures leaves these alone, so a call can still be answered from the buds.
         if let calls = buds.callGestures[side], !calls.isEmpty {
             Section {
@@ -263,6 +276,42 @@ private struct GestureSettings: View {
             } header: {
                 Text("During a call")
             }
+        }
+    }
+
+    private func gesturePicker(_ gesture: Gesture, side: EarSide) -> some View {
+        let current = buds.gestures[side]?[gesture]
+        return Picker(gesture.title, selection: Binding(get: { current ?? GestureAction.none },
+                                                        set: { buds.setGesture($0, for: gesture, side: side) })) {
+            ForEach(buds.gestureActions(for: gesture, current: current)) { action in
+                Label(action.title, systemImage: action.symbol).tag(action)
+            }
+        }
+        .disabled(buds.gesturesPaused)
+    }
+
+    /// Which modes touch & hold goes through, any number as in HeyMelody. Shown under the bud picked
+    /// above while its touch & hold is Noise control; the set itself is one for both buds.
+    @ViewBuilder private func holdModes(side: EarSide) -> some View {
+        let choices = buds.holdModeChoices
+        if buds.gestures[side]?[.hold] == .noiseControl, let modes = buds.holdModes, !choices.isEmpty {
+            Section {
+                ForEach(choices) { mode in
+                    let on = modes.contains(mode)
+                    Toggle(mode.title, isOn: Binding(get: { on }, set: { new in
+                        buds.setHoldModes(new ? modes.union([mode]) : modes.subtracting([mode]))
+                    }))
+                    // The last one stays: with none, touch & hold would do nothing at all.
+                    .disabled(on && modes.count == 1)
+                }
+            } header: {
+                Text("Touch & hold switches between")
+            } footer: {
+                Text("The same on both buds.")
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+            }
+            .disabled(buds.gesturesPaused)
         }
     }
 }

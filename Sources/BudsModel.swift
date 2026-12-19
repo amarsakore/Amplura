@@ -39,6 +39,8 @@ struct BudsState: Equatable {
 
     var mode: NoiseMode?
     var level: ANCLevel?
+    /// The modes touch & hold switches between when it's set to Noise control. One set for both buds.
+    var holdModes: Set<HoldMode>?
     var gameMode: Bool?
     /// Golden Sound: the buds apply the hearing profile from HeyMelody's hearing test.
     var goldenSound: Bool?
@@ -119,11 +121,27 @@ enum ANCLevel: String, CaseIterable, Identifiable {
     var title: String { rawValue.capitalized }
 }
 
+/// A mode touch & hold can switch to, as HeyMelody lists them.
+enum HoldMode: String, CaseIterable, Identifiable {
+    case anc, adaptive, transparency, off
+    var id: String { rawValue }
+
+    var title: String {
+        switch self {
+        case .anc: "Noise cancellation"
+        case .adaptive: "Adaptive"
+        case .transparency: "Transparency"
+        case .off: "Off"
+        }
+    }
+}
+
 // MARK: - Switches and the fit check
 
 /// On/off settings beyond low latency and Golden Sound, shown only when the buds report them.
 enum BudsSwitch: UInt8, CaseIterable, Identifiable {
     case spatialAudio = 0x1B, bassBoost = 0x1D, wearDetection = 0x04, smartVolume = 0x1C, vocalEnhance = 0x09
+    case dualConnection = 0x11
 
     var id: UInt8 { rawValue }
 
@@ -134,6 +152,7 @@ enum BudsSwitch: UInt8, CaseIterable, Identifiable {
         case .wearDetection: "Auto play and pause"
         case .smartVolume: "Smart volume"
         case .vocalEnhance: "Clear voices"
+        case .dualConnection: "Dual connection"
         }
     }
 
@@ -146,6 +165,7 @@ enum BudsSwitch: UInt8, CaseIterable, Identifiable {
                 : "Pauses when you take a bud out and plays when you put it back."
         case .smartVolume: "Adjusts the volume to the noise around you."
         case .vocalEnhance: "Brings voices forward in calls and videos."
+        case .dualConnection: "Stay connected to two devices at once. Turning it off disconnects the other one."
         }
     }
 }
