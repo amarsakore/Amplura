@@ -44,7 +44,7 @@ paired devices. Replies use the request's command with the high bit set (`0106` 
 | `0103` | product ID (Buds 4 = `065414`) |
 | `0105` | firmware: `deviceType,versionType,version` triples (Buds 4: `126.126.105`) |
 | `0106` | battery: `(id, level \| 80 if charging)` pairs; 1 left, 2 right, 3 case |
-| `0109` | wear status |
+| `0109` | wear status: `(id, state)` pairs; 1 left, 2 right, 3 case. Bit 0: out of the case, bit 1: worn. Buds 4 also set bit 2 until they switch off: 7 worn, 5 not worn, 4 in the open case, 0 once its lid is closed |
 | `010C [01 01]` | noise mode → bitmask |
 | `0404 [01 01 <mask>]` | set noise mode |
 | `010C [02 01]` / `0404 [02 01 <mask>]` | read / set the modes touch & hold switches between, with the same mask bits; one set for both buds, pushed as `03 02 01 <mask>`. An accepted set can still lose a bit, so it's read back |

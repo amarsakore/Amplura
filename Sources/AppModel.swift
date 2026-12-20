@@ -57,7 +57,7 @@ final class AppModel: ObservableObject {
                 self?.buds.listPairs()
             }
             .store(in: &observers)
-        updates.startAutomaticChecks { UserDefaults.standard.bool(forKey: "autoCheckUpdates") }
+        updates.startAutomaticChecks()
     }
 
     private func observeForNotifications() {

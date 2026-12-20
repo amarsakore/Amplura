@@ -80,6 +80,15 @@ final class HeadphoneCatalog: ObservableObject {
         }
     }
 
+    /// Thousands of headphones nobody is looking at. Opening the search again has them back from the cache,
+    /// with what was typed.
+    func letGo() {
+        guard status == .ready else { return }
+        entries = []
+        results = []
+        status = .idle
+    }
+
     /// `- [Name](./source/type/Name) by Source on Rig`; the path itself can have brackets in it.
     static func parse(_ text: String) -> [Entry] {
         text.split(whereSeparator: \.isNewline).compactMap { line in

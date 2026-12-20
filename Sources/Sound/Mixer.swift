@@ -357,9 +357,10 @@ final class Mixer: ObservableObject {
 
     // MARK: Groups
 
-    /// Loopback devices come last, so they never lead.
+    /// Virtual devices come last, so they never lead.
     func connected(_ group: OutputGroup) -> [SoundDevice] {
-        [sound.devices, sound.loopbacks].flatMap { list in group.members.compactMap { uid in list.first { $0.uid == uid } } }
+        let members = group.members.compactMap { uid in (sound.devices + sound.hidden).first { $0.uid == uid } }
+        return members.filter { !$0.isVirtual } + members.filter(\.isVirtual)
     }
 
     var currentGroup: OutputGroup? { group.flatMap { id in groups.first { $0.id == id } } }
@@ -398,8 +399,7 @@ final class Mixer: ObservableObject {
     func volumeChanged(_ value: Double) {
         if let uid = sound.current?.uid, settings(output: uid).fullSound { replan() }
         guard let currentGroup else { return }
-        // A loopback device passes the sound on as it is.
-        for device in connected(currentGroup) where device.id != sound.current?.id && !sound.loopbacks.contains(device) {
+        for device in connected(currentGroup) where device.id != sound.current?.id && !device.isDriver {
             OutputVolume.set(device.id, Float(value))
         }
     }
@@ -415,7 +415,7 @@ final class Mixer: ObservableObject {
     func route(_ settings: SourceSettings) -> [SoundDevice] {
         guard let route = settings.route else { return [] }
         if let group = groups.first(where: { $0.id == route }) { return connected(group) }
-        return (sound.devices + sound.loopbacks).filter { $0.uid == route }
+        return (sound.devices + sound.hidden).filter { $0.uid == route }
     }
 
     func replan() {
@@ -482,7 +482,7 @@ final class Mixer: ObservableObject {
     /// Where the Mac should play now that outputs came or went, if that's not where macOS went.
     func preferred(of list: [SoundDevice], before: [SoundDevice], now: SoundDevice?) -> SoundDevice? {
         guard preferredOutputs.count > 1, group == nil else { return nil }
-        let came = list.filter { !before.contains($0) }, left = before.filter { !list.contains($0) }
+        let came = list.filter { !before.contains($0) && !$0.isVirtual }, left = before.filter { !list.contains($0) }
         guard !came.isEmpty || left.contains(where: { $0.uid == sound.current?.uid }) else { return nil }
         let best = preferredOutputs.lazy.compactMap { wanted in list.first { $0.uid == wanted.uid } }.first
         return best == now ? nil : best
@@ -512,7 +512,16 @@ final class Mixer: ObservableObject {
         case .up: editAudible { $0.volume = min(1, $0.volume + 1.0 / 16); $0.muted = false }
         case .down: editAudible { $0.volume = max(0, $0.volume - 1.0 / 16) }
         case .mute: editAudible { $0.muted.toggle() }
+        case .outputUp: changeOutput { $0.setVolume(min(1, $0.level.heard + 1.0 / 16)) }
+        case .outputDown: changeOutput { $0.setVolume(max(0, $0.level.heard - 1.0 / 16)) }
+        case .outputMute: changeOutput { $0.toggleMute() }
         }
+    }
+
+    private func changeOutput(_ change: (SoundController) -> Void) {
+        guard let output = sound.current, sound.hasVolume else { NSSound.beep(); return }
+        change(sound)
+        tell(sound.volumeSymbol, AppModel.shared.buds.name(of: output), sound.level.muted ? "Muted" : "\(sound.level.percent)%", tinted: !sound.level.muted)
     }
 
     private func editAudible(_ change: (inout SourceSettings) -> Void) {
@@ -529,8 +538,8 @@ final class Mixer: ObservableObject {
 
     /// The one after the current, of those in the panel.
     private func nextOutput() {
-        let list = visibleOutputs
-        guard list.count > 1 else { NSSound.beep(); return }
+        let list = visibleOutputs.filter { !$0.isVirtual }  // where nothing might be heard
+        guard list.count > (list.contains { $0 == sound.current } ? 1 : 0) else { NSSound.beep(); return }
         let next = list[((list.firstIndex { $0 == sound.current } ?? -1) + 1) % list.count], buds = AppModel.shared.buds
         select(next)
         tell(buds.symbol(for: next), buds.name(of: next), "Sound output")
@@ -762,26 +771,28 @@ enum Quieter: Double, Codable, CaseIterable, Identifiable {
 
 /// What a shortcut can do to the sound.
 enum SoundAction: String, CaseIterable, Identifiable {
-    case nextOutput, microphone, up, down, mute
+    case nextOutput, microphone, up, down, mute, outputUp, outputDown, outputMute
     /// The ones for whichever app is playing.
     static let playing: [SoundAction] = [.up, .down, .mute]
+    /// The keyboard's volume keys do nothing on outputs without a volume of their own. These always work.
+    static let output: [SoundAction] = [.outputUp, .outputDown, .outputMute, .nextOutput]
     var id: String { rawValue }
     var title: String {
         switch self {
         case .nextOutput: "Switch to the next output"
         case .microphone: "Mute the microphone"
-        case .up: "Louder"
-        case .down: "Quieter"
-        case .mute: "Mute"
+        case .up, .outputUp: "Louder"
+        case .down, .outputDown: "Quieter"
+        case .mute, .outputMute: "Mute"
         }
     }
     var symbol: String {
         switch self {
         case .nextOutput: "hifispeaker.2"
         case .microphone: "mic.slash"
-        case .up: "speaker.plus"
-        case .down: "speaker.minus"
-        case .mute: "speaker.slash"
+        case .up, .outputUp: "speaker.plus"
+        case .down, .outputDown: "speaker.minus"
+        case .mute, .outputMute: "speaker.slash"
         }
     }
 }

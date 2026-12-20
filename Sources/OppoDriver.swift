@@ -970,19 +970,16 @@ final class OppoDriver: BudsDriver {
         syncGesturePause()
     }
 
-    /// Payload: <status> <count> (<side> <0 in case | 1 out of ear | 3 in ear>)*
+    /// Payload: <status> <count> (<side> <state>)*, and the case as a third side. Bit 0 says the bud is
+    /// out of the case and bit 1 that it's worn. Bit 2, where there is one, says it's on: Buds 4 send 7
+    /// worn, 5 not worn, 4 in the open case and 0 once the lid is closed. Others send 3, 1 and 0.
     private func parseWear(_ p: [UInt8]) {
         guard p.count >= 2 else { return }
         var result = state.wear
         var i = 2
         for _ in 0..<Int(p[1]) where i + 1 < p.count {
             if let side = EarSide(rawValue: p[i]) {
-                result[side] = switch p[i + 1] {
-                case 0: .inCase
-                case 1: .outOfEar
-                case 3: .inEar
-                default: nil
-                }
+                result[side] = p[i + 1] & 1 == 0 ? .inCase : p[i + 1] & 2 != 0 ? .inEar : .outOfEar
             }
             i += 2
         }

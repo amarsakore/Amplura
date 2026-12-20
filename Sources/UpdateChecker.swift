@@ -4,8 +4,8 @@ import Foundation
 /// Looks for a newer release on GitHub and, when asked, installs it: downloads Amplura.zip, checks
 /// it's an Amplura bundle, swaps it in for the running app and relaunches.
 ///
-/// Nothing is contacted unless the user turns on automatic checks (off by default) or presses
-/// "Check for updates". The app is ad-hoc signed, so the download can't be verified beyond its
+/// GitHub is asked once a day, unless that's turned off in Settings, and for "Check for Updates".
+/// Nothing is installed without asking. The app is ad-hoc signed, so the download can't be verified beyond its
 /// bundle ID and version: it trusts the zip attached to this repo's latest release.
 final class UpdateChecker: ObservableObject {
     struct Release: Equatable {
@@ -30,15 +30,18 @@ final class UpdateChecker: ObservableObject {
         Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? "0"
     }
 
-    /// Checks at launch and then every 24 h, while automatic checks are on (off unless the user enabled them).
-    func startAutomaticChecks(enabled: @escaping () -> Bool) {
+    static let automaticKey = "autoCheckUpdates"
+    private static var isAutomatic: Bool { UserDefaults.standard.object(forKey: automaticKey) as? Bool ?? true }
+
+    /// Checks at launch and then every 24 h, while automatic checks are on.
+    func startAutomaticChecks() {
         timer?.invalidate()
         let t = Timer(timeInterval: 24 * 3600, repeats: true) { [weak self] _ in
-            if enabled() { self?.check() }
+            if Self.isAutomatic { self?.check() }
         }
         RunLoop.main.add(t, forMode: .common)
         timer = t
-        if enabled() { check() }
+        if Self.isAutomatic { check() }
     }
 
     func check() {

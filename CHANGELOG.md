@@ -3,6 +3,27 @@
 The full notes for each version are on the [releases page](https://github.com/amarsakore/Amplura/releases). Up to 2.0.1 the
 app was called Buds Control.
 
+## 3.1.0 (2026-12-20)
+
+**Added**
+- Virtual devices, such as BlackHole, Zoom's or a Multi-Output Device, are in the lists of outputs and microphones. A switch in
+  Settings › Outputs hides them.
+- Shortcuts for the output's volume. They also work on TVs and monitors, where the keyboard's volume keys do nothing.
+- A bud that's in the case says "In case". The battery ring and the menu bar count the one you're using. The wear reports of
+  OnePlus Buds 4 weren't understood before.
+
+**Changed**
+- Uses far less memory: 13 MB after it starts, and half as much as before after heavy use. What's on the panel and in
+  Settings is let go after they close, and nothing is made in advance.
+- Looks for a new version once a day, unless you turn that off in Settings. It still asks before it installs.
+- The big panel shows the battery in the same three cells as the small one.
+- Virtual devices are listed with the other outputs of an app, instead of under "To Other Apps".
+
+**Fixed**
+- The small panel names your earbuds once: no heading of their own when the list of outputs already has them.
+- While they come back from your phone, "Connecting…" shows once.
+- Outputs with a volume that can only be read get one from Amplura, as those without any do.
+
 ## 3.0.0 (2026-12-20)
 
 Buds Control is now **Amplura**: the same controls for your earbuds, and a whole audio suite for the Mac around them.

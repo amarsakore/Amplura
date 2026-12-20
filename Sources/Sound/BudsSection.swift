@@ -2,7 +2,7 @@ import SwiftUI
 
 /// One control of the buds in the big panel. All are as high as a row.
 enum BudsCell: Hashable, Identifiable {
-    case modes, levels, presets, lowLatency, setting(BudsSwitch), find, gestures, release, settings
+    case modes, levels, batteries, presets, lowLatency, setting(BudsSwitch), find, gestures, release, settings
     var id: Self { self }
 }
 
@@ -17,6 +17,7 @@ struct BudsGrid: Equatable {
         if noise { left.append(.modes) }
         if equalizer { right.append(.presets) }
         if noise, levels { if equalizer { left.append(.levels) } else { right.append(.levels) } }
+        left.append(.batteries)
         var rest = rest
         if (left.count + right.count + rest.count) % 2 == 1 { rest.append(.settings) }
         let half = (left.count + right.count + rest.count) / 2, more = min(rest.count, max(0, half - left.count))
@@ -155,7 +156,7 @@ struct BudsSection: View {
         VStack(spacing: PanelStyle.rowGap) {
             if buds.severalHere, !equalizer.editing { PairSwitch(buds: buds, sound: sound, wide: true).frame(height: PanelStyle.row) }
             if buds.link != .connected {
-                title { EmptyView() }
+                title
                 BudsControls(buds: buds).frame(minHeight: PanelStyle.row)
             } else if equalizer.editing {
                 BudsEqualizer(buds: buds, edit: equalizer).padding(.vertical, PanelStyle.rowGap)
@@ -185,7 +186,7 @@ struct BudsSection: View {
     @ViewBuilder private func heading(_ grid: BudsGrid) -> some View {
         if grid.right.contains(.presets) {
             HStack(spacing: 2 * PanelStyle.inset) {
-                title { batteries }
+                title
                 SectionLine(symbol: "slider.vertical.3", title: "Equalizer", height: PanelStyle.row) {
                     if buds.supports(.customEQ) {
                         CardIconButton(symbol: "pencil", help: "Edit presets") { equalizer.start(buds) }
@@ -193,33 +194,17 @@ struct BudsSection: View {
                 }
             }
         } else {
-            title { batteries }
+            title
         }
     }
 
-    private func title(@ViewBuilder _ end: () -> some View) -> some View {
+    private var title: some View {
         SectionLine(symbol: buds.symbol, title: isNamedAbove ? (buds.isHeadphones ? "Headphones" : "Earbuds") : buds.title,
-                    height: PanelStyle.row, end: end)
+                    height: PanelStyle.row) { EmptyView() }
     }
 
     /// By the header while they play, or by the switch between two pairs.
     private var isNamedAbove: Bool { buds.severalHere || sound.current.map(buds.isOutput) ?? false }
-
-    private var batteries: some View {
-        HStack(spacing: 14) {
-            if buds.left != nil || buds.right != nil {
-                BatteryLabel(symbol: "airpod.left", battery: buds.left)
-                BatteryLabel(caseOf: buds)
-                BatteryLabel(symbol: "airpod.right", battery: buds.right)
-            } else {
-                if buds.single != nil { BatteryLabel(symbol: buds.isHeadphones ? "headphones" : "earbuds", battery: buds.single) }
-                else { Text("No battery level").font(.panelBody).foregroundStyle(.secondary) }
-                BatteryLabel(caseOf: buds)
-            }
-        }
-        .fixedSize()
-        .padding(.trailing, 4)
-    }
 
     // MARK: Cells
 
@@ -228,6 +213,7 @@ struct BudsSection: View {
             switch cell {
             case .modes: NoiseModePicker(buds: buds)
             case .levels: NoiseLevelPicker(buds: buds)
+            case .batteries: BudsBatteries(buds: buds)
             case .presets: EQPresetRow(buds: buds, choices: buds.eqChoices, width: 290) { buds.selectEQ($0) }
             case .lowLatency:
                 toggle("Low latency", "For games and video", "gamecontroller", on: buds.gameMode ?? false) { buds.setGameMode($0) }
