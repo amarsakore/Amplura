@@ -13,7 +13,7 @@ What works with which earbuds and headphones, and how it was tested. If yours is
 ## OnePlus, Oppo and Realme
 
 The catalog has 128 models and variants, by product ID and Bluetooth name. It says which noise modes, levels and presets a
-model has; the buds' own command list and answers decide the rest.
+model has. Everything else comes from what the buds themselves report.
 
 ### Tested on real hardware
 
@@ -58,8 +58,8 @@ without levels, plus whatever they confirm.
 | AirPods Pro, AirPods Max and other AirPods with ANC | Noise control, Adaptive where the model has it, what press and hold does, ear detection, battery, firmware version | 🧪 |
 | Other AirPods | Ear detection, battery, firmware version | 🧪 |
 
-They work through what macOS itself offers, so there's nothing to connect and no conflict with it. No one has reported on a
-real pair yet. Conversation Awareness, Personalized Volume and Spatial Audio aren't reachable this way; they're in System
+Amplura controls AirPods through macOS, so it doesn't open a connection of its own. Nobody has reported on a real pair yet.
+macOS doesn't let other apps change Conversation Awareness, Personalized Volume and Spatial Audio. You find them in System
 Settings while the AirPods are connected.
 
 ## Other brands
@@ -68,7 +68,7 @@ Settings while the AirPods are connected.
 |---|---|---|
 | Galaxy Buds Pro | [@amarsakore](https://github.com/amarsakore) | Noise control and its strength, battery, with one bud in and both, and beside a second pair |
 
-The others haven't been used with the app on real hardware yet.
+Nobody has reported on the other brands with real hardware yet.
 
 | Brand | Models | Status |
 |---|---|---|
@@ -89,7 +89,7 @@ The others haven't been used with the app on real hardware yet.
 | Ugreen | HiTune Max5c | 📄 |
 | Baseus | Bowie MC1 | 📄 |
 
-The [README](../README.md#other-brands) lists which controls each brand gets.
+The [README](../README.md#works-with) lists which controls each brand gets.
 
 ## Everything else
 
@@ -99,4 +99,5 @@ Any other Bluetooth earbuds or headphones, and any model above whose controls do
 - the Mac's sound output, switched to them in one click
 - Release to phone and Use on this Mac
 
-These were tried on OnePlus Buds 4 with their own driver switched off. Bluetooth speakers and car stereos are left alone.
+These three were tried on OnePlus Buds 4 with their own driver switched off. Amplura doesn't treat Bluetooth speakers and car
+stereos as earbuds.

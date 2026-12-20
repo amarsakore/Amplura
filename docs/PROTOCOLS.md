@@ -53,7 +53,7 @@ paired devices. Replies use the request's command with the high bit set (`0106` 
 | `0205 [count, ids…]` | subscribe to pushes (battery, wear, noise mode and paired devices), kept to the ones `0200` offers |
 | `0204` | push from the buds; the first byte is the subscription type |
 | `0108` / `0401 [count (side context gesture action)…]` | read / set touch gestures, several in one message; context `01` music, `06` during a call |
-| `010D [n ids…]` / `0403 [id on]` | read / set on-off features: `04` auto play and pause, `06` low latency, `09` clear voices, `0B` Golden Sound, `11` dual connection, `1B` 3D audio, `1C` smart volume, `1D` bass boost |
+| `010D [n ids…]` / `0403 [id on]` | read / set features that are on or off: `04` auto play and pause, `06` low latency, `09` clear voices, `0B` Golden Sound, `11` dual connection, `1B` 3D audio, `1C` smart volume, `1D` bass boost |
 | `0503 [n (id value)…]` | push when a feature switch changes |
 | `0124` / `041B [FB 05 level]` | read / set the bass boost level (−5…+5) |
 | `0130` / `0427 [level]` | read / set the prompt volume (1…10) |
