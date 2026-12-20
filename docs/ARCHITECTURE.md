@@ -80,6 +80,12 @@ locks.
   and a clear window below it, never behind the notch. The window reaches the bottom of the screen and doesn't resize
   while it's open; resizing it frame by frame made the panel jitter. Only the glass in it moves, on SwiftUI's own
   animation. Clicks on the clear part go to whatever is behind and close the panel.
+- **Closed windows hold nothing.** SwiftUI keeps the views of a closed window, which is most of the app's memory, so
+  `GlassPanel` throws its hosting view away 20 s after closing and makes it again when the pointer reaches the icon (40 to
+  160 ms). `SettingsWindow` exists only while it's open. For the same reason the app has no SwiftUI scenes: AppKit
+  starts it (`AmpluraApp.main`), and `MainMenu` provides ⌘W, ⌘, and the shortcuts for editing text.
+- **`MallocSpaceEfficient`** in the Info.plist makes macOS's allocator give freed memory back. Apple doesn't document it; where
+  it's unknown it does nothing.
 - **One sheet, two sizes** (`PanelState.big`). Small when the app starts, and after that however it was left.
 - **The header is about what plays:** the buds with their battery ring when the sound goes to them, otherwise the output's
   own symbol and volume. With one output the header already names it, so the list is left out.
@@ -132,7 +138,7 @@ Things that aren't obvious:
 - Amplura plays to the output itself. `BudsAudio.isRunning` therefore asks whether *other* apps are playing (`Playback.routed`), or the buds would never be handed to the phone when the Mac goes silent.
 - Siri's listener (`com.apple.CoreSpeech`) counts as playing on the speakers whenever anything else does, so it's ignored.
 - The booster's 125, 150, 175 and 200% play at 1.5, 2, 2.5 and 3 times the level. Below 100% an app's slider follows the ear (its square).
-- Outputs without a volume of their own get one from Amplura.
+- Outputs without a volume of their own get one from Amplura. So do those whose volume can be read but not set.
 - Even volume measures loudness without the lowest bass, aims for −18 dB, comes down in about a tenth of a second and up over two. Below −50 dB it holds still, so silence isn't turned up to hiss.
 - Crossfeed gives each ear some of the other side's lower sounds, 0.3 ms late. It only touches what differs between the sides, so voices in the middle stay as they are.
 - An app that plays and uses the microphone counts as in a call. Others go down a second after it begins and come back two seconds after it ends. Their own volume isn't changed.
@@ -143,7 +149,9 @@ Things that aren't obvious:
 **Links.** `open "amplura://config/Evening"` does what the panel does, for Shortcuts and scripts: `config/Name`,
 `output/Name`, `volume/50`, `volume/Spotify/50`, `mute`, `mute/Spotify`, `panel`.
 
-**What it can't do without a driver.** An app's sound can only be handed to another app as a microphone through a loopback driver. If one is installed, such as BlackHole, it shows under "To Other Apps" in an app's output menu. Effects on the microphone and groups that show up in System Settings would need one too.
+**Virtual devices.** Loopback drivers and outputs joined in Audio MIDI Setup come last in every list, or not at all if they're switched off (`SoundDevice.virtualKey`); what was already sent to one still goes there. The Mac never switches to one by itself, and they never lead a group. Devices that apps make for themselves, Amplura's own included, are left out.
+
+**What it can't do without a driver.** An app's sound can only be handed to another app as a microphone through a loopback driver, such as BlackHole. If one is installed, it's among an app's outputs. Effects on the microphone and groups that show up in System Settings would need one too.
 
 ## Finding the right driver
 
@@ -263,8 +271,8 @@ last level stays, dimmed, with its time in the tooltip.
   last case level and remembered settings, the last three per pair by Bluetooth address.
 - **From Buds Control:** on the first launch its settings are copied. They're never written to.
 - **Packet log:** in memory only, and only while developer options are on.
-- **Network:** `api.github.com` for an update check and `github.com` for the download, when you ask or with the daily
-  check on (off by default), and `raw.githubusercontent.com` for AutoEq's headphone profiles, when you search for one. The app
+- **Network:** `api.github.com` for an update check, once a day unless that's turned off or when you ask, `github.com` for the
+  download, and `raw.githubusercontent.com` for AutoEq's headphone profiles, when you search for one. The app
   is ad-hoc signed, so an update is checked for the right bundle ID and a newer
   version, not for a signature.
 - **Permissions:** Bluetooth, System Audio Recording once you change an app's sound, and notifications if you turn them on. Shortcuts use Carbon hot keys, which need no
@@ -283,8 +291,9 @@ audio layers with simulated ones and runs the app's real sources:
 | Two pairs at once, with the sound moving between them | 38 passed |
 | Touch & hold modes and dual connection | 143 passed |
 | The sound engine with real apps and real taps, measured at the output: levels, filters, gaps, clicks, two outputs, recording | 41 passed |
-| Mixer, settings and the panel: what's saved, clicks, growing, closing | 90 passed |
-| Every mix of features, pairs and panel states, drawn and searched for gaps and cut-off text | 11,088 drawn, 0 wrong |
+| One bud in the case, replayed from a recording of real Buds 4 | 11 passed |
+| Mixer, settings, virtual devices and the panel: what's saved, clicks, growing, closing | 114 passed |
+| Every mix of features, pairs and panel states, drawn and searched for gaps and cut-off text | 18,480 drawn, 0 wrong |
 | Drivers against recorded messages (8 Samsung, 4 Sony, 24 Soundcore), over 1,000 Xiaomi login vectors and garbage input | 631 passed on 2.0.0 |
 | Randomized OnePlus, Oppo and Realme sessions, 1.5.0 against 2.0.0 | 2,000 identical |
 | Real OnePlus Buds 4 and Galaxy Buds Pro | see [supported devices](SUPPORTED_DEVICES.md) |

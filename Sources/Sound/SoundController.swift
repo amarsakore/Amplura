@@ -12,9 +12,18 @@ struct SoundDevice: Identifiable, Equatable {
 
     var isBluetooth: Bool { transport == kAudioDeviceTransportTypeBluetooth || transport == kAudioDeviceTransportTypeBluetoothLE }
 
+    /// Made by software: a driver that hands what's played on it to other apps, such as BlackHole, or
+    /// outputs joined in Audio MIDI Setup.
+    var isVirtual: Bool { isDriver || transport == kAudioDeviceTransportTypeAggregate || transport == kAudioDeviceTransportTypeAutoAggregate }
+    /// Passes the sound on as it is, so its volume is left alone.
+    var isDriver: Bool { transport == kAudioDeviceTransportTypeVirtual }
+
+    private var isTV: Bool { name.lowercased().split { !$0.isLetter }.contains("tv") }
+
     var symbol: String {
         let n = name.lowercased()
         switch transport {
+        case _ where isTV: return "tv"
         case kAudioDeviceTransportTypeBuiltIn: return n.contains("headphone") ? "headphones" : "laptopcomputer"
         case kAudioDeviceTransportTypeBluetooth, kAudioDeviceTransportTypeBluetoothLE:
             if n.contains("airpods max") { return "airpodsmax" }
@@ -24,6 +33,8 @@ struct SoundDevice: Identifiable, Equatable {
             return n.contains("speaker") || n.contains("boom") ? "hifispeaker.fill" : "headphones"
         case kAudioDeviceTransportTypeHDMI, kAudioDeviceTransportTypeDisplayPort, kAudioDeviceTransportTypeThunderbolt: return "display"
         case kAudioDeviceTransportTypeAirPlay: return "airplayaudio"
+        case kAudioDeviceTransportTypeVirtual: return "app.connected.to.app.below.fill"
+        case kAudioDeviceTransportTypeAggregate, kAudioDeviceTransportTypeAutoAggregate: return "hifispeaker.2.fill"
         case kAudioDeviceTransportTypeUSB: return n.contains("head") ? "headphones" : n.contains("display") ? "display" : "hifispeaker.fill"
         default: return "speaker.wave.2.fill"
         }
@@ -50,23 +61,27 @@ struct SoundDevice: Identifiable, Equatable {
         self.id = id; self.uid = uid; self.name = name; self.transport = transport
     }
 
-    /// Everything to choose from. Aggregates and loopback drivers (meeting apps add those) are left
-    /// out, unless one of them is what's in use now.
-    static func all(current: AudioDeviceID?, scope: AudioObjectPropertyScope = kAudioObjectPropertyScopeOutput) -> [SoundDevice] {
-        every(scope).filter { $0.id == current || ![kAudioDeviceTransportTypeAggregate, kAudioDeviceTransportTypeVirtual].contains($0.transport) }
+    static let virtualKey = "virtualDevices"
+    /// Whether virtual devices are there to choose, which is up to the switch in Settings.
+    static var showsVirtual: Bool { UserDefaults.standard.object(forKey: virtualKey) as? Bool ?? true }
+
+    /// Everything that plays or listens, virtual devices last. `hidden` has those that aren't shown.
+    static func all(current: AudioDeviceID?, scope: AudioObjectPropertyScope = kAudioObjectPropertyScopeOutput) -> (shown: [SoundDevice], hidden: [SoundDevice]) {
+        sort(CA.objects(CA.system, kAudioHardwarePropertyDevices).compactMap { id in
+            guard !CA.objects(id, kAudioDevicePropertyStreams, scope).isEmpty, let device = SoundDevice(id) else { return nil }
+            return id == current || !device.isVirtual || device.canBeChosen(scope) ? device : nil
+        }, current: current, showsVirtual: showsVirtual)
     }
 
-    /// Drivers that hand what's played on them to other apps as a microphone, such as BlackHole.
-    static func loopbacks() -> [SoundDevice] {
-        every(kAudioObjectPropertyScopeOutput).filter {
-            $0.transport == kAudioDeviceTransportTypeVirtual && !CA.objects($0.id, kAudioDevicePropertyStreams, kAudioObjectPropertyScopeInput).isEmpty
-        }
+    static func sort(_ devices: [SoundDevice], current: AudioDeviceID?, showsVirtual: Bool) -> (shown: [SoundDevice], hidden: [SoundDevice]) {
+        let virtual = devices.filter(\.isVirtual)
+        return (devices.filter { !$0.isVirtual } + virtual.filter { showsVirtual || $0.id == current }, virtual.filter { !showsVirtual && $0.id != current })
     }
 
-    private static func every(_ scope: AudioObjectPropertyScope) -> [SoundDevice] {
-        CA.objects(CA.system, kAudioHardwarePropertyDevices).compactMap { id in
-            CA.objects(id, kAudioDevicePropertyStreams, scope).isEmpty ? nil : SoundDevice(id)
-        }
+    /// Not those that apps make for themselves, as Amplura does for what it listens to.
+    private func canBeChosen(_ scope: AudioObjectPropertyScope) -> Bool {
+        !uid.hasPrefix("app.amplura.") && !uid.hasPrefix("CADefaultDeviceAggregate") && CA.uint32(id, kAudioDevicePropertyIsHidden) != 1
+            && CA.uint32(id, kAudioDevicePropertyDeviceCanBeDefaultDevice, scope) != 0
     }
 
     static func makeDefault(_ id: AudioDeviceID, _ role: AudioObjectPropertySelector) {
@@ -102,8 +117,8 @@ final class SoundController: ObservableObject {
 
     @Published private(set) var devices: [SoundDevice] = []
     @Published private(set) var current: SoundDevice?
-    /// Apps can be sent to these, but the Mac itself is never switched to one from here.
-    @Published private(set) var loopbacks: [SoundDevice] = []
+    /// Virtual ones while they're switched off in Settings. What was sent to one still goes there.
+    private(set) var hidden: [SoundDevice] = []
     let level = SoundLevel(0)
     private(set) var volume: Double { get { level.volume } set { level.volume = newValue } }
     private(set) var muted: Bool { get { level.muted } set { level.muted = newValue } }
@@ -152,10 +167,18 @@ final class SoundController: ObservableObject {
         SoundDevice.makeDefault(device.id, kAudioHardwarePropertyDefaultSystemOutputDevice)
     }
 
+    /// Virtual devices were switched on or off in Settings.
+    func virtualChanged() {
+        let now = SoundDevice.all(current: current?.id)
+        hidden = now.hidden
+        devices = now.shown
+        InputController.shared.refresh()
+    }
+
     private func refresh() {
         let now = SoundOutput.shared.current?.id
-        let list = SoundDevice.all(current: now), before = devices, virtual = SoundDevice.loopbacks().filter { $0.id != now }
-        if virtual != loopbacks { loopbacks = virtual }
+        let (list, rest) = SoundDevice.all(current: now), before = devices
+        if rest != hidden { hidden = rest }
         if list != devices { devices = list }
         let new = list.first { $0.id == now }
         if list != before, !before.isEmpty, let better = mixer.preferred(of: list, before: before, now: new) { select(better) }
@@ -243,10 +266,13 @@ enum OutputVolume {
         CA.address(kAudioHardwareServiceDeviceProperty_VirtualMainVolume, scope)
     }
 
+    /// Nothing if it can't be changed: some screens have a volume that's only there to read.
     static func get(_ id: AudioDeviceID, _ scope: AudioObjectPropertyScope = kAudioObjectPropertyScopeOutput) -> Float? {
         for var address in [main(scope)] + [kAudioObjectPropertyElementMain, 1].map({ CA.address(kAudioDevicePropertyVolumeScalar, scope, $0) }) {
             var value: Float32 = 0, size = UInt32(MemoryLayout<Float32>.size)
-            if AudioObjectHasProperty(id, &address), AudioObjectGetPropertyData(id, &address, 0, nil, &size, &value) == noErr { return value }
+            var settable: DarwinBoolean = false
+            if AudioObjectHasProperty(id, &address), AudioObjectIsPropertySettable(id, &address, &settable) == noErr, settable.boolValue,
+               AudioObjectGetPropertyData(id, &address, 0, nil, &size, &value) == noErr { return value }
         }
         return nil
     }

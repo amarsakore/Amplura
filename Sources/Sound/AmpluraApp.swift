@@ -5,10 +5,56 @@ import SwiftUI
 /// The Mac's sound and its earbuds in one place: volume, outputs, a booster, a mixer with each app's
 /// volume, effects and output, and the buds' own controls. Those are there while they're connected, whatever
 /// the output; without them only the sound part is there.
-struct AmpluraApp: App {
-    @NSApplicationDelegateAdaptor(AmpluraDelegate.self) private var delegate
+enum AmpluraApp {
+    private static let delegate = AmpluraDelegate()
 
-    init() {
+    /// AppKit starts the app rather than SwiftUI, whose scenes would keep all of Settings after they close.
+    static func main() {
+        let app = NSApplication.shared
+        app.delegate = delegate
+        app.mainMenu = MainMenu.make()
+        app.run()
+    }
+}
+
+/// Never seen, as the app has no menu bar of its own, but the shortcuts in it work in all its windows.
+private enum MainMenu {
+    static func make() -> NSMenu {
+        let menu = NSMenu()
+        menu.addItem(submenu(appName, [
+            item("Settings…", #selector(AmpluraDelegate.settings), ","),
+            item("Hide \(appName)", #selector(NSApplication.hide), "h"),
+            item("Quit \(appName)", #selector(NSApplication.terminate), "q"),
+        ]))
+        menu.addItem(submenu("File", [item("Close", #selector(NSWindow.performClose), "w")]))
+        menu.addItem(submenu("Edit", [
+            item("Undo", Selector(("undo:")), "z"),
+            item("Redo", Selector(("redo:")), "Z"),
+            item("Cut", #selector(NSText.cut), "x"),
+            item("Copy", #selector(NSText.copy(_:)), "c"),
+            item("Paste", #selector(NSText.paste), "v"),
+            item("Select All", #selector(NSText.selectAll), "a"),
+        ]))
+        menu.addItem(submenu("Window", [item("Minimize", #selector(NSWindow.performMiniaturize), "m")]))
+        return menu
+    }
+
+    private static func item(_ title: String, _ action: Selector, _ key: String) -> NSMenuItem {
+        NSMenuItem(title: title, action: action, keyEquivalent: key)
+    }
+
+    private static func submenu(_ title: String, _ items: [NSMenuItem]) -> NSMenuItem {
+        let item = NSMenuItem(), menu = NSMenu(title: title)
+        items.forEach(menu.addItem)
+        item.submenu = menu
+        return item
+    }
+}
+
+final class AmpluraDelegate: NSObject, NSApplicationDelegate {
+    private static var panel: StatusPanel?
+
+    func applicationDidFinishLaunching(_ notification: Notification) {
         Mixer.shared.log = { text in
             DispatchQueue.main.async { AppModel.shared.buds.log?(.info, "sound: \(text)") }
         }
@@ -17,46 +63,6 @@ struct AmpluraApp: App {
         AlertController.shared.start()
         Mixer.shared.start()
         AppModel.shared.start()
-    }
-
-    /// Only Settings is a window of SwiftUI's; the icon and its glass panel are the delegate's.
-    var body: some Scene {
-        Window("\(appName) Settings", id: "settings") {
-            AmpluraSettings(model: .shared)
-        }
-        .windowResizability(.contentSize)
-        .windowToolbarStyle(.unified)
-        .defaultSize(width: AmpluraSettings.width, height: 620)
-        .defaultPosition(.center)
-        .closedAtLaunch()
-        .commands { CommandGroup(replacing: .appSettings) { SettingsCommand() } }
-    }
-}
-
-private extension Scene {
-    func closedAtLaunch() -> some Scene {
-        if #available(macOS 15.0, *) { return defaultLaunchBehavior(.suppressed).restorationBehavior(.disabled) }
-        return self
-    }
-}
-
-/// ⌘, in the app's menu. Only views inside a scene can open windows, so this also keeps the way to
-/// open Settings for the panel, which is outside of them.
-private struct SettingsCommand: View {
-    @Environment(\.openWindow) private var openWindow
-
-    var body: some View {
-        let _ = (AmpluraDelegate.openWindow = openWindow)
-        Button("Settings…") { SettingsWindow.open(with: openWindow) }.keyboardShortcut(",")
-    }
-}
-
-final class AmpluraDelegate: NSObject, NSApplicationDelegate {
-    static var openWindow: OpenWindowAction?
-    private static var panel: StatusPanel?
-
-    func applicationDidFinishLaunching(_ notification: Notification) {
-        if #unavailable(macOS 15.0) { NSApp.windows.filter { $0.styleMask.contains(.titled) }.forEach { $0.close() } }
         let model = AppModel.shared, sound = SoundController.shared
         Self.panel = StatusPanel(content: AmpluraMenu(buds: model.buds, sound: sound, model: model), menu: contextMenu) {
             model.buds.listPairs()
@@ -69,9 +75,6 @@ final class AmpluraDelegate: NSObject, NSApplicationDelegate {
 
     func applicationWillTerminate(_ notification: Notification) { Mixer.shared.shutdown() }
 
-    /// Without a MenuBarExtra, closing the panel or Settings would count as closing the app.
-    func applicationShouldTerminateAfterLastWindowClosed(_ sender: NSApplication) -> Bool { false }
-
     /// Opening the app again while it runs shows the panel.
     func applicationShouldHandleReopen(_ sender: NSApplication, hasVisibleWindows: Bool) -> Bool {
         Self.panel?.show()
@@ -81,7 +84,7 @@ final class AmpluraDelegate: NSObject, NSApplicationDelegate {
     static func openSettings(_ page: SettingsPages.Page? = nil) {
         panel?.hide()
         if let page { SettingsPages.shared.page = page }
-        openWindow.map(SettingsWindow.open)
+        SettingsWindow.show()
     }
 
     static func openSoundSettings() {
@@ -108,7 +111,7 @@ final class AmpluraDelegate: NSObject, NSApplicationDelegate {
         return menu
     }
 
-    @objc private func settings() { Self.openSettings() }
+    @objc func settings() { Self.openSettings() }
     @objc private func useConfig(_ item: NSMenuItem) {
         Mixer.shared.configs.first { $0.id == item.representedObject as? String }.map(Mixer.shared.apply)
     }
@@ -163,11 +166,11 @@ struct AmpluraMenu: View {
     private var compact: some View {
         VStack(spacing: 0) {
             SoundCard(sound: sound, buds: buds)
-            if budsHere {
+            // On their way back, their row in the list already says so.
+            if budsHere, buds.link == .connected || !buds.isAway(from: sound) {
                 VStack(spacing: PanelStyle.gap) {
-                    // Says whose controls these are, unless the header does.
                     if buds.severalHere { PairSwitch(buds: buds, sound: sound, wide: false) }
-                    else if !budsPlay { SectionLine(symbol: buds.symbol, title: buds.title) { EmptyView() } }
+                    else if !budsPlay { BudsName(buds: buds, sound: sound) }
                     BudsControls(buds: buds)
                 }
                 .modifier(SteadyHeight(buds: buds))
@@ -225,7 +228,7 @@ struct AmpluraMenu: View {
             }
             Divider()
             if let update = updates.available {
-                Button("Update to \(update.version)…") { updates.promptAndInstall() }
+                Button("Update to \(update.version)") { updates.promptAndInstall() }
             } else {
                 Button(updates.checking ? "Checking for Updates…" : "Check for Updates") { updates.check() }.disabled(updates.checking)
             }
@@ -235,6 +238,18 @@ struct AmpluraMenu: View {
             EllipsisIcon()
         }
         .ellipsisMenu()
+    }
+}
+
+/// Whose controls these are, when neither the header nor the list of outputs says it: the buds can
+/// be hidden from that list, or be connected without sound.
+private struct BudsName: View {
+    @ObservedObject var buds: BudsController
+    @ObservedObject var sound: SoundController
+    @ObservedObject private var mixer = Mixer.shared
+
+    var body: some View {
+        if !buds.isListed(by: sound, mixer.visibleOutputs) { SectionLine(symbol: buds.symbol, title: buds.title) { EmptyView() } }
     }
 }
 
@@ -428,7 +443,8 @@ final class MenuBarState: ObservableObject {
         if sound.current.map(buds.isOutput) ?? false {
             let battery = MenuBarBattery(rawValue: UserDefaults.standard.string(forKey: "menuBarBattery") ?? "") ?? .off
             new = MenuBarIcon.image(level: buds.budsBattery, connected: buds.link == .connected, symbol: buds.symbol,
-                                    text: battery.text(left: buds.left, right: buds.right, single: buds.single))
+                                    text: battery.text(left: buds.sideInCase == .left ? nil : buds.left,
+                                                       right: buds.sideInCase == .right ? nil : buds.right, single: buds.single))
         } else {
             new = sound.muted || sound.hasVolume && sound.volume == 0 ? SpeakerIcon.muted : SpeakerIcon.on
         }
@@ -469,7 +485,7 @@ enum FirstLaunch {
         guard !defaults.bool(forKey: done) else { return }
         defaults.set(true, forKey: done)
         for (key, value) in UserDefaults.standard.persistentDomain(forName: domain) ?? [:]
-        where !key.hasPrefix("NSWindow") && !key.hasPrefix("NSStatusItem") && key != "autoCheckUpdates" && defaults.object(forKey: key) == nil {
+        where !key.hasPrefix("NSWindow") && !key.hasPrefix("NSStatusItem") && defaults.object(forKey: key) == nil {
             defaults.set(value, forKey: key)
         }
     }

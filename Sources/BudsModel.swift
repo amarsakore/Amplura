@@ -35,6 +35,14 @@ struct BudsState: Equatable {
     /// The case's live level; nil while the lid is closed, since the buds can't see the case then.
     var caseBattery: Battery?
     var wear: [EarSide: Wear] = [:]
+    /// The bud that's in the case while the other is used. With the lid closed it's off, so its level is
+    /// from before. Both in the case aren't in this: they're connected, so the lid is open.
+    var sideInCase: EarSide? {
+        let sides = EarSide.allCases.filter { wear[$0] == .inCase }
+        return sides.count == 1 ? sides[0] : nil
+    }
+    /// The levels of what's in use.
+    var batteriesInUse: [Battery] { [sideInCase == .left ? nil : left, sideInCase == .right ? nil : right, single].compactMap { $0 } }
     var hosts: [Host] = []
 
     var mode: NoiseMode?

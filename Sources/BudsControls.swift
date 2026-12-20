@@ -55,7 +55,7 @@ struct BudsControls: View {
                         NoiseLevelPicker(buds: buds).transition(.blurReplace)
                     }
                 }
-                batteries
+                BudsBatteries(buds: buds)
             } else {
                 disconnected
             }
@@ -64,34 +64,6 @@ struct BudsControls: View {
         .animation(.snappy(duration: 0.22), value: buds.link)
         .animation(.snappy(duration: 0.22), value: buds.released)
     }
-
-    // MARK: Battery
-
-    /// Cells of one size, as wide together as the selectors above them. The buds report the case only
-    /// while its lid is open; after that its last level shows dimmed, and with no reading at all it's
-    /// left out. Headphones give one level, and so do some earbuds; others give none.
-    private var batteries: some View {
-        HStack(spacing: PanelStyle.gap) {
-            if buds.left != nil || buds.right != nil || (buds.single == nil && !buds.isBasic && !buds.isHeadphones) {
-                BatteryLabel(symbol: "airpod.left", battery: buds.left).batteryCell()
-                caseLabel?.batteryCell().transition(.opacity)
-                BatteryLabel(symbol: "airpod.right", battery: buds.right).batteryCell()
-            } else {
-                Group {
-                    if buds.single == nil {
-                        Text("No battery level").font(.panelBody).foregroundStyle(.secondary)
-                    } else {
-                        BatteryLabel(symbol: buds.isHeadphones ? "headphones" : "earbuds", battery: buds.single)
-                    }
-                }
-                .batteryCell()
-                caseLabel?.batteryCell()
-            }
-        }
-        .animation(.easeOut(duration: 0.2), value: caseLabel == nil)
-    }
-
-    private var caseLabel: BatteryLabel? { BatteryLabel(caseOf: buds) }
 
     // MARK: Disconnected
 
@@ -119,6 +91,37 @@ struct BudsControls: View {
     }
 
     private var connecting: Bool { buds.isComing || buds.link == .connecting || buds.takingBack }
+}
+
+/// How full the buds are, in both panels: cells of one size, as wide together as the selectors above
+/// them. The buds report the case only while its lid is open; after that its last level shows dimmed,
+/// and with no reading at all it's left out. Headphones give one level, and so do some earbuds;
+/// others give none.
+struct BudsBatteries: View {
+    @ObservedObject var buds: BudsController
+
+    var body: some View {
+        HStack(spacing: PanelStyle.gap) {
+            if buds.left != nil || buds.right != nil || (buds.single == nil && !buds.isBasic && !buds.isHeadphones) {
+                BatteryLabel(.left, of: buds).batteryCell()
+                caseLabel?.batteryCell().transition(.opacity)
+                BatteryLabel(.right, of: buds).batteryCell()
+            } else {
+                Group {
+                    if buds.single == nil {
+                        Text("No battery level").font(.panelBody).foregroundStyle(.secondary)
+                    } else {
+                        BatteryLabel(symbol: buds.isHeadphones ? "headphones" : "earbuds", battery: buds.single)
+                    }
+                }
+                .batteryCell()
+                caseLabel?.batteryCell()
+            }
+        }
+        .animation(.easeOut(duration: 0.2), value: caseLabel == nil)
+    }
+
+    private var caseLabel: BatteryLabel? { BatteryLabel(caseOf: buds) }
 }
 
 private extension View {
@@ -171,32 +174,13 @@ struct NoiseLevelPicker: View {
     }
 }
 
-enum SettingsWindow {
-    static func open(with openWindow: OpenWindowAction) {
-        openWindow(id: "settings")
-        bringToFront()
-    }
-
-    private static func bringToFront() {
-        let focus = {
-            NSApp.activate(ignoringOtherApps: true)
-            for window in NSApp.windows where window.title.contains("Settings") || window.identifier?.rawValue.contains("settings") == true {
-                window.makeKeyAndOrderFront(nil)
-                window.orderFrontRegardless()
-            }
-        }
-        focus()
-        DispatchQueue.main.async(execute: focus)
-        DispatchQueue.main.asyncAfter(deadline: .now() + 0.1, execute: focus)
-        DispatchQueue.main.asyncAfter(deadline: .now() + 0.25, execute: focus)
-    }
-}
-
 struct BatteryLabel: View {
     let symbol: String
     let battery: BudsState.Battery?
     /// Set when `battery` is a remembered reading rather than a live one.
     var lastSeen: Date? = nil
+    /// In the case, where the bud is off and `battery` is from before.
+    var isInCase = false
 
     var body: some View {
         HStack(spacing: 5) {
@@ -204,15 +188,21 @@ struct BatteryLabel: View {
             if battery?.charging == true {
                 Image(systemName: "bolt.fill").font(.system(size: 8)).foregroundStyle(.green)
             }
-            Text(battery.map { "\($0.level)%" } ?? "—")
+            Text(isInCase ? "In case" : battery.map { "\($0.level)%" } ?? "—")
                 .font(.panelBody.monospacedDigit())
                 .foregroundStyle(color)
+                .lineLimit(1)
         }
-        .help(lastSeen.map { Self.lastSeenHelp($0) } ?? "")
+        .help(help)
+    }
+
+    private var help: String {
+        if isInCase { return battery.map { "In the case. It had \($0.level)% before." } ?? "In the case" }
+        return lastSeen.map { Self.lastSeenHelp($0) } ?? ""
     }
 
     private var color: Color {
-        if lastSeen != nil { return .secondary }
+        if lastSeen != nil || isInCase { return .secondary }
         return battery.map { $0.level <= 20 && !$0.charging } == true ? .red : .primary
     }
 
@@ -226,6 +216,13 @@ struct BatteryLabel: View {
 }
 
 extension BatteryLabel {
+    /// One bud's level, which is live in the case too while it says it's charging.
+    init(_ side: EarSide, of buds: BudsController) {
+        let battery = side == .left ? buds.left : buds.right
+        self.init(symbol: side == .left ? "airpod.left" : "airpod.right", battery: battery,
+                  isInCase: buds.sideInCase == side && battery?.charging != true)
+    }
+
     /// The case's level, or the last one it had while it's closed.
     init?(caseOf buds: BudsController) {
         if let live = buds.caseBattery {

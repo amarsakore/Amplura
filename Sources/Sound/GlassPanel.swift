@@ -16,16 +16,18 @@ final class GlassPanel {
     /// Where the glass is, from the window's top left corner.
     private var glassFrame = CGRect.zero
     private let layout = PanelLayout()
+    /// All that's on the glass. It's there from when the pointer gets near until a while after the panel
+    /// closed, as it takes more memory than the rest of the app.
+    private var content = AnyView(EmptyView())
+    private var isEmpty = true
+    private var emptying: DispatchWorkItem?
 
     init(width: CGFloat, bigWidth: CGFloat, content: some View, place: @escaping () -> (top: NSPoint, screen: NSRect)?) {
         self.width = width
         self.bigWidth = bigWidth
         self.place = place
-        let hosting = NSHostingView(rootView: AnyView(EmptyView()))
-        hosting.rootView = AnyView(PanelContent(layout: layout, content: content
+        self.content = AnyView(PanelContent(layout: layout, content: content
             .onGeometryChange(for: CGRect.self) { $0.frame(in: .global) } action: { [weak self] in self?.glassFrame = $0 }))
-        hosting.safeAreaRegions = []
-        hosting.sizingOptions = []
         window.isOpaque = false
         window.backgroundColor = .clear
         window.hasShadow = false  // the glass has its own
@@ -33,12 +35,31 @@ final class GlassPanel {
         window.collectionBehavior = [.canJoinAllSpaces, .fullScreenAuxiliary, .transient, .ignoresCycle]
         window.isReleasedWhenClosed = false
         window.title = appName
-        window.contentView = hosting
+    }
+
+    func emptySoon() {
+        emptying?.cancel()
+        let work = DispatchWorkItem { [weak self] in
+            guard let self, !self.window.isVisible else { return }
+            self.isEmpty = true
+            self.window.contentView = NSView()
+            HeadphoneCatalog.shared.letGo()
+        }
+        emptying = work
+        DispatchQueue.main.asyncAfter(deadline: .now() + 20, execute: work)
     }
 
     /// Puts the window under the icon, ready to be shown. The panel grows to the left, so its buttons
     /// stay under the pointer, unless there's no room for it there.
     func prepare() {
+        emptying?.cancel()
+        if isEmpty {
+            isEmpty = false
+            let hosting = NSHostingView(rootView: content)
+            hosting.safeAreaRegions = []
+            hosting.sizingOptions = []
+            window.contentView = hosting
+        }
         guard let (top, screen) = place() else { return }
         let m = Self.margin, least = screen.minX + 8
         let small = min(max(top.x - width / 2, least), max(least, screen.maxX - width - 8))
@@ -136,6 +157,7 @@ final class StatusPanel: NSObject {
             self?.item.button?.setAccessibilityLabel(image.accessibilityDescription ?? appName)
         }.store(in: &observers)
         wheel = MenuBarWheel { [weak self] in self?.item.button?.window }
+        item.button?.addTrackingArea(NSTrackingArea(rect: .zero, options: [.mouseEnteredAndExited, .activeAlways, .inVisibleRect], owner: self))
         // Another app coming forward (System Settings from the panel, ⌘Tab) closes it, like any menu.
         NSWorkspace.shared.notificationCenter.publisher(for: NSWorkspace.didActivateApplicationNotification)
             .sink { [weak self] _ in self?.leave() }.store(in: &observers)
@@ -187,6 +209,10 @@ final class StatusPanel: NSObject {
         item.menu = nil
     }
 
+    /// The panel is made again when the pointer gets to the icon, so it's there at the click.
+    @objc func mouseEntered(_ event: NSEvent) { if !isOpen { panel.prepare() } }
+    @objc func mouseExited(_ event: NSEvent) { if !isOpen { panel.emptySoon() } }
+
     func toggle() { isOpen ? hide() : show() }
 
     func show() {
@@ -223,6 +249,7 @@ final class StatusPanel: NSObject {
         NSAnimationContext.runAnimationGroup({ $0.duration = 0.12; panel.window.animator().alphaValue = 0 }) { [weak self] in
             guard let self, !self.isOpen else { return }
             self.panel.window.orderOut(nil)
+            self.panel.emptySoon()
         }
     }
 }

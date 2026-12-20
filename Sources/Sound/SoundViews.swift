@@ -7,16 +7,12 @@ struct SoundCard: View {
     @ObservedObject var buds: BudsController
     @ObservedObject private var mixer = Mixer.shared
 
-    private var budsAreAway: Bool {
-        (buds.released || buds.takingBack) && !sound.devices.contains(where: { buds.isOutput($0) })
-    }
-
     var body: some View {
         VStack(spacing: PanelStyle.gap) {
             volume
             SoundNotice(sound: sound)
             // The header already names the output in use, so on its own it needs no list.
-            if mixer.visibleOutputs.count > 1 || budsAreAway { outputs }
+            if mixer.visibleOutputs.count > 1 || buds.isAway(from: sound) { outputs }
         }
         .panelSection()
         .animation(.snappy(duration: 0.22), value: sound.devices)
@@ -37,7 +33,7 @@ struct SoundCard: View {
                 }
             }
             // Handed to the phone, the buds are no output of this Mac's. Their row stays, to bring them back.
-            if budsAreAway {
+            if buds.isAway(from: sound) {
                 OutputRow(symbol: "earbuds", name: buds.title,
                           detail: buds.takingBack ? "Connecting…" : "With \(buds.phoneName)", selected: false) {
                     buds.useOnThisMac()
@@ -76,6 +72,18 @@ struct SoundCard: View {
                 .help(sound.hasVolume ? "" : "This output sets its own volume")
                 .accessibilityLabel("Volume")
         }
+    }
+}
+
+extension BudsController {
+    /// Handed to the phone or on their way back: no output of this Mac's, but still in the list.
+    func isAway(from sound: SoundController) -> Bool {
+        (released || takingBack) && !sound.devices.contains(where: isOutput)
+    }
+
+    /// The small panel's list of outputs has a row for them.
+    func isListed(by sound: SoundController, _ outputs: [SoundDevice]) -> Bool {
+        isAway(from: sound) || outputs.count > 1 && outputs.contains(where: isOutput)
     }
 }
 

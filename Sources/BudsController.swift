@@ -113,9 +113,9 @@ final class BudsController: NSObject, ObservableObject, BudsLink, IOBluetoothRFC
     }
 
     var activeCustomEQ: CustomEQ? { state.customEQs.first { $0.id == state.eqID } }
-    /// Lowest earbud level, for the menu bar ring.
-    var budsBattery: Int? { [state.left?.level, state.right?.level, state.single?.level].compactMap { $0 }.min() }
-    var budsCharging: Bool { [state.left, state.right, state.single].contains { $0?.charging == true } }
+    /// Lowest level of the earbuds in use, for the menu bar ring.
+    var budsBattery: Int? { state.batteriesInUse.map(\.level).min() }
+    var budsCharging: Bool { state.batteriesInUse.contains(where: \.charging) }
 
     /// Receives a line for every packet sent/received and every connection event.
     var log: ((LogDirection, String) -> Void)?

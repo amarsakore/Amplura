@@ -35,9 +35,9 @@ final class InputController: ObservableObject {
         refresh()
     }
 
-    private func refresh() {
+    func refresh() {
         let now = CA.uint32(CA.system, kAudioHardwarePropertyDefaultInputDevice)
-        let list = SoundDevice.all(current: now, scope: kAudioObjectPropertyScopeInput)
+        let list = SoundDevice.all(current: now, scope: kAudioObjectPropertyScopeInput).shown
         if list != devices { devices = list }
         let new = list.first { $0.id == now }
         if let new, new.isBluetooth, keepsMacMicrophone, picked != new.id,

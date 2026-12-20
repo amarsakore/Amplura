@@ -11,7 +11,7 @@ struct AmpluraSettings: View {
     @ObservedObject private var ui = SettingsPages.shared
     @ObservedObject private var buds = AppModel.shared.buds
 
-    static let width: CGFloat = 760
+    static let width: CGFloat = 760, minHeight: CGFloat = 520
 
     var body: some View {
         NavigationSplitView {
@@ -37,7 +37,7 @@ struct AmpluraSettings: View {
             page.navigationTitle(ui.page.title(buds))
         }
         .frame(width: Self.width)
-        .frame(minHeight: 520)
+        .frame(minHeight: Self.minHeight)
         .onChange(of: pages) { _, now in if !now.contains(ui.page) { ui.page = now[0] } }
         .onAppear { NSApp.activate(ignoringOtherApps: true) }
     }
@@ -66,6 +66,43 @@ struct AmpluraSettings: View {
         case .alerts: AlertsPage(buds: buds)
         case .budsShortcuts: BudsShortcutsPage(model: model)
         case .developer: DeveloperSettings(buds: buds, log: model.packets)
+        }
+    }
+}
+
+/// The window Settings are in. There's one only while it's open: the pages take more memory than all
+/// the rest of the app.
+final class SettingsWindow: NSWindow, NSWindowDelegate {
+    private static var open: SettingsWindow?
+
+    static func show() {
+        let window = open ?? SettingsWindow()
+        open = window
+        NSApp.activate(ignoringOtherApps: true)
+        window.makeKeyAndOrderFront(nil)
+        window.orderFrontRegardless()
+    }
+
+    private init() {
+        super.init(contentRect: NSRect(x: 0, y: 0, width: AmpluraSettings.width, height: 620),
+                   styleMask: [.titled, .closable, .miniaturizable, .resizable, .fullSizeContentView], backing: .buffered, defer: true)
+        let content = NSHostingController(rootView: AmpluraSettings(model: .shared))
+        content.sceneBridgingOptions = .all  // the title and the toolbar
+        content.sizingOptions = [.minSize, .maxSize]
+        contentViewController = content
+        toolbarStyle = .unified
+        isReleasedWhenClosed = false
+        delegate = self
+        setContentSize(NSSize(width: AmpluraSettings.width, height: 620))
+        center()
+        setFrameAutosaveName("settings")
+    }
+
+    func windowWillClose(_ notification: Notification) {
+        Self.open = nil
+        DispatchQueue.main.async { [self] in
+            setFrameAutosaveName("")  // where it was stays as it is
+            contentViewController = nil
         }
     }
 }
@@ -208,7 +245,7 @@ private struct GeneralPage: View {
     @ObservedObject var model: AppModel
     @AppStorage("showHUD") private var showHUD = true
     @AppStorage(MenuBarWheel.key) private var wheel = false
-    @AppStorage("autoCheckUpdates") private var autoCheck = false
+    @AppStorage(UpdateChecker.automaticKey) private var autoCheck = true
     @ObservedObject private var updates = AppModel.shared.updates
 
     var body: some View {
@@ -225,7 +262,7 @@ private struct GeneralPage: View {
                     case .installing: ProgressView("Installing…").controlSize(.small)
                     case .idle, .failed:
                         if let update = updates.available {
-                            SettingButton("Update to \(update.version)…") { updates.promptAndInstall() }
+                            SettingButton("Update to \(update.version)") { updates.promptAndInstall() }
                         } else {
                             SettingButton(updates.checking ? "Checking…" : "Check Now") { updates.check() }.disabled(updates.checking)
                         }
@@ -249,13 +286,13 @@ private struct ShortcutsPage: View {
         Form {
             Section {
                 row("Show or hide the panel", taken: mixer.takenShortcuts.contains("panel"), Binding(get: { mixer.panelShortcut }, set: { mixer.panelShortcut = $0 }))
-                sound(.nextOutput)
                 sound(.microphone)
             } header: {
                 Text("Anywhere on the Mac")
             } footer: {
                 note(shortcutHelp)
             }
+            Section("The Mac's output") { ForEach(SoundAction.output) { sound($0) } }
             Section("The app that's playing") { ForEach(SoundAction.playing) { sound($0) } }
         }
         .formStyle(.grouped)
@@ -358,6 +395,7 @@ private struct SoundPage: View {
 // MARK: - Outputs
 
 private struct OutputsPage: View {
+    @AppStorage(SoundDevice.virtualKey) private var virtual = true
     @ObservedObject private var mixer = Mixer.shared
     @ObservedObject private var sound = SoundController.shared
     @ObservedObject private var buds = AppModel.shared.buds
@@ -371,6 +409,8 @@ private struct OutputsPage: View {
                     SettingSwitch(buds.name(of: device), device == sound.current ? "Playing here" : nil,
                                   on: Binding(get: { !mixer.hiddenOutputs.contains(device.uid) }, set: { mixer.setHidden(device.uid, !$0) }))
                 }
+                SettingSwitch("Virtual devices", "From other apps, such as BlackHole or Zoom, or made in Audio MIDI Setup.", on: $virtual)
+                    .onChange(of: virtual) { sound.virtualChanged() }
             } header: {
                 Text("Show in the panel")
             }
@@ -398,13 +438,13 @@ private struct OutputsPage: View {
 
     private func setUp() {
         let first = sound.current.map { [$0] } ?? []
-        mixer.setPreferred((first + sound.devices.filter { $0 != sound.current }).map { PreferredOutput(uid: $0.uid, name: buds.name(of: $0)) })
+        mixer.setPreferred((first + sound.devices.filter { $0 != sound.current && !$0.isVirtual }).map { PreferredOutput(uid: $0.uid, name: buds.name(of: $0)) })
     }
 
     /// Outputs the list doesn't know yet go to its end.
     private func addNew() {
         guard ordered else { return }
-        let new = sound.devices.filter { device in !mixer.preferredOutputs.contains { $0.uid == device.uid } }
+        let new = sound.devices.filter { device in !device.isVirtual && !mixer.preferredOutputs.contains { $0.uid == device.uid } }
         if !new.isEmpty { mixer.setPreferred(mixer.preferredOutputs + new.map { PreferredOutput(uid: $0.uid, name: buds.name(of: $0)) }) }
     }
 

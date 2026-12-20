@@ -34,10 +34,12 @@ cat > "$APP/Contents/Info.plist" <<PLIST
     <key>CFBundleExecutable</key><string>Amplura</string>
     <key>CFBundleIconFile</key><string>AppIcon</string>
     <key>CFBundlePackageType</key><string>APPL</string>
-    <key>CFBundleShortVersionString</key><string>3.0.0</string>
-    <key>CFBundleVersion</key><string>15</string>
+    <key>CFBundleShortVersionString</key><string>3.1.0</string>
+    <key>CFBundleVersion</key><string>18</string>
     <key>LSMinimumSystemVersion</key><string>14.2</string>
     <key>LSUIElement</key><true/>
+    <!-- Hands memory out sparingly. Not documented by Apple; where it's unknown it does nothing. -->
+    <key>LSEnvironment</key><dict><key>MallocSpaceEfficient</key><string>1</string></dict>
     <key>NSBluetoothAlwaysUsageDescription</key>
     <string>Amplura talks to your earbuds to switch noise cancellation, equalizer, and settings.</string>
     <key>NSAudioCaptureUsageDescription</key>

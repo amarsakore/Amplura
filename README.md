@@ -44,6 +44,7 @@ Amplura does all of it, from one icon in the menu bar:
 | 🎛 **Shape** | 10-band equalizer, thousands of headphone profiles, crossfeed, even volume, Audio Units |
 | 🎧 **Control** | Noise control, battery, gestures and more, as your pair allows: AirPods and 24 other brands |
 | ⚡️ **Automate** | Quick configs, global shortcuts, links for scripts, switching between Mac and phone |
+| 🪶 **Stay light** | A 5 MB download, 13 MB of memory after it starts and next to no CPU at rest. [How](#light-on-your-mac) |
 
 > [!NOTE]
 > **Why “Amplura”?** *Ampl*ify + *pura*, Latin for *pure*. It began as a sound booster with one rule: louder must still
@@ -68,7 +69,10 @@ The small panel has what you reach for daily. It follows what's connected, and s
 - **Output groups:** play on several outputs at once, kept within 3 ms of each other in our test on two
 - **Microphone and alerts** in the same list, and which app is using the microphone right now
 - **Calls come first:** if you like, other apps step back when a call starts and return when it ends
-- **Outputs without a volume**, such as many HDMI screens, get one
+- **Every output your Mac has:** speakers, headphones, TVs, monitors, AirPlay once macOS is connected to it, and virtual
+  devices such as BlackHole, Zoom's or a Multi-Output Device. One switch hides the virtual ones
+- **A volume for outputs without one**, such as many TVs and monitors, with shortcuts that work where the keyboard's volume
+  keys don't
 - **Record** the whole Mac or a single app, as it plays, to an audio file
 - **Mute for** a while, and an app comes back by itself
 
@@ -94,7 +98,8 @@ The small panel has what you reach for daily. It follows what's connected, and s
 ### Your earbuds, without the phone app
 
 - **Noise control** in one click: Off, Transparency and ANC, with the levels your model has
-- **Battery** for left, right and case, with a ring around the menu bar icon and an alert when it's low
+- **Battery** for left, right and case, with a ring around the menu bar icon and an alert when it's low. A bud that's in
+  the case says so, and the ring counts the one you're using
 - **Their own equalizer:** built-in presets and custom ones, with 3 to 10 bands
 - **Two pairs at once**, side by side. The controls follow the one that plays
 - **Mac to phone and back:** *Release to phone* hands them over, *Use on this Mac* brings them back, by click, shortcut
@@ -108,7 +113,8 @@ The small panel has what you reach for daily. It follows what's connected, and s
 - **Quick configs** save how everything sounds now. Start one by click, by shortcut, when an output connects or when an
   app opens
 - **Your own output order:** when something connects or leaves, the Mac plays on the first one you listed
-- **Global shortcuts** for the panel, outputs, microphone, the playing app and every noise mode. No Accessibility access
+- **Global shortcuts** for the panel, the output and its volume, the microphone, the playing app and every noise mode. No
+  Accessibility access
 - **Links** for Shortcuts, Raycast and scripts, such as `amplura://volume/Spotify/50`
 - **Native:** SwiftUI and Liquid Glass on macOS 26 and later, plain materials before that, light and dark
 
@@ -133,7 +139,7 @@ The small panel has what you reach for daily. It follows what's connected, and s
 There are excellent sound apps for the Mac. As far as we know, none of them combines
 a per-app mixer with the controls of earbuds from many brands.
 
-| | **Amplura 3.0** | SoundSource 6.3 | eqMac 1.9 | Boom 3D 3.0 | FineTune 1.9 | AirBuddy 3 |
+| | **Amplura 3.1** | SoundSource 6.3 | eqMac 1.9 | Boom 3D 3.0 | FineTune 1.9 | AirBuddy 3 |
 |---|:---:|:---:|:---:|:---:|:---:|:---:|
 | **Price** | **Free, MIT** | Paid, free trial | Free; Pro from $3 a month or $40 once | Paid, 15-day trial | Free, GPL-3.0 | $20 |
 | Each app's volume | ✅ | ✅ | Pro | ✅ | ✅ | – |
@@ -155,11 +161,6 @@ a per-app mixer with the controls of earbuds from many brands.
 ([headsets](https://support.airbuddy.app/articles/which-headsets-are-supported-by-airbuddy/)).
 Something out of date? [Tell us](../../issues/new/choose).<br>
 ¹ See [what has been tested on real hardware](#works-with).</sub>
-
-**Where the others are ahead:** SoundSource streams single apps to several AirPlay devices and makes the keyboard's volume
-keys work on any output. eqMac Pro has unlimited bands and a spectrum analyzer. Boom 3D adds virtual surround. FineTune
-sets the hardware volume of external monitors. AirBuddy knows more of the AirPods' own features, and your iPhone's
-battery. And Amplura isn't notarized by Apple, so its [first launch](#install) takes an extra step.
 
 ## Works with
 
@@ -264,17 +265,41 @@ On a MacBook Pro with M1 Pro, 20 December 2026:
 | One app's volume changed | 1.4% of one core |
 | Effects on everything the Mac plays | 1.1 to 1.2% of one core |
 | One app on two outputs | 1.5% of one core |
-| At rest, with the panel closed | 0.2% of one core, 29 MB of memory |
+| At rest, with earbuds connected and the panel closed | 0.04% of one core |
+| Memory after it starts | 13 MB |
+| Memory after the small panel was used and closed | 21 MB |
 | App size, for both Apple silicon and Intel | 14 MB, a 5 MB download |
 
-For 3.0.0, the app's real code ran against simulated Bluetooth devices, and its sound engine against real sound:
+### Light on your Mac
+
+Something that's always in the menu bar shouldn't be felt. Amplura has no driver, no background helper and no bundled
+frameworks. The sound engine runs only while there's sound to change, and the level meters only while you look at them.
+
+**How 3.1 brought the memory down.** Version 3.0 grew to more than 70 MB once its windows had been opened. Most of that
+was the interface, kept after you closed it. To measure each step alone, the app's real code ran with simulated devices,
+without Bluetooth and the sound engine, while a script opened and closed the panel and every page of Settings four times:
+
+| Step | After starting | After heavy use |
+|---|---:|---:|
+| Version 3.0.0 | 27 MB | 81 MB |
+| **Hand memory out sparingly.** macOS's allocator has a mode that gives freed memory back instead of keeping it | 22 MB | 54 MB |
+| **Let go of what's closed.** The panel's contents go 20 seconds after it closes, those of Settings at once | 22 MB | 47 MB |
+| **Build nothing in advance.** AppKit starts the app, the panel is made when the pointer reaches the icon, and Settings are a window that exists only while it's open | **12 MB** | **40 MB** |
+
+What's left after heavy use is macOS's own: symbols it has drawn and tables about its own classes, which it keeps for as long
+as an app runs. It doesn't grow: after three times as much use it was 39 MB. Nothing was cut for this. Every feature, every
+animation and the sound itself are the same, and the sound engine passes the same checks at the same CPU cost.
+
+### Tested
+
+For 3.1.0, the app's real code ran against simulated Bluetooth devices, and its sound engine against real sound:
 
 | Check | Result |
 |---|---|
-| Earbuds: connecting, hand-over, two pairs, AirPods, ten other models, refused and silent channels | 495 checks passed |
+| Earbuds: connecting, hand-over, two pairs, AirPods, ten other models, a bud in the case, refused and silent channels | 506 checks passed |
 | Sound engine, measuring what comes out of the Mac | 41 checks passed |
-| Mixer, settings and the panel's behaviour | 90 checks passed |
-| Every mix of earbud features and panel states, drawn and searched for gaps and cut-off text | 11,088 drawings, 0 wrong |
+| Mixer, settings, virtual devices and the panel's behaviour | 114 checks passed |
+| Every mix of earbud features and panel states, drawn and searched for gaps and cut-off text | 18,480 drawings, 0 wrong |
 
 | Read more | |
 |---|---|
@@ -298,7 +323,7 @@ Needs macOS 14.2 or later, on Apple silicon or Intel. Pair earbuds in System Set
 | macOS | |
 |---|---|
 | 26 and later | Everything, with Liquid Glass |
-| 14.2 to 15 | Everything, with blurred panels instead of Liquid Glass. The look was checked, but 3.0.0 hasn't run on a Mac with these versions yet: [tell us how it goes](../../issues/new/choose) |
+| 14.2 to 15 | Everything, with blurred panels instead of Liquid Glass. The look was checked, but the app hasn't run on a Mac with these versions yet: [tell us how it goes](../../issues/new/choose) |
 | 14.0 and 14.1 | [Buds Control 2.0.1](../../releases/tag/v2.0.1), for earbuds only. macOS added what the mixer needs in 14.2 |
 
 > [!TIP]
@@ -346,7 +371,7 @@ $Amplura --watch 30          # log everything the buds send for 30 s
 ## Privacy
 
 No account, no analytics, no server. Sound is processed on your Mac and never leaves it; recordings are made only when you
-press Record. Amplura goes online for two things: GitHub, when you check for updates or turn on the daily check, and the
+press Record. Amplura goes online for two things: GitHub, to look for a new version once a day (you can turn that off), and the
 AutoEq collection on GitHub, when you search for a headphone profile.
 
 ## Credits

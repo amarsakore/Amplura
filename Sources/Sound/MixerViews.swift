@@ -423,7 +423,7 @@ private struct SystemSection: View {
     }
 
     private func contents(_ choice: String?) -> MenuContents {
-        .init(devices: sound.devices + sound.loopbacks, hidden: mixer.hiddenOutputs, groups: mixer.groups, choice: choice, buds: buds.title)
+        .init(devices: sound.devices, hidden: mixer.hiddenOutputs, groups: mixer.groups, choice: choice, buds: buds.title)
     }
 
     private var microphone: some View { Following(input.level, content: microphone) }
@@ -513,7 +513,7 @@ private struct GroupEditor: View {
                 Button("Cancel") { view.group = nil }.font(.panelBody).panelPillButton()
                 Button("Save") { save() }.font(.panelBody).panelPillButton().disabled(group.members.count < 2)
             }
-            ForEach(sound.devices + sound.loopbacks) { device in
+            ForEach(sound.devices + sound.hidden.filter { group.members.contains($0.uid) }) { device in
                 let on = group.members.contains(device.uid)
                 BoxRow(title: buds.name(of: device), symbol: buds.symbol(for: device)) {
                     if on, mixer.connected(group).first?.uid == device.uid {
@@ -524,7 +524,7 @@ private struct GroupEditor: View {
                     }
                 }
             }
-            Text(sound.devices.count + sound.loopbacks.count < 2 ? "Connect another output to play on both." : "They play together: the quicker ones wait for the slowest.")
+            Text(sound.devices.count < 2 ? "Connect another output to play on both." : "They play together: the quicker ones wait for the slowest.")
                 .font(.panelBody).foregroundStyle(.secondary)
                 .frame(maxWidth: .infinity, alignment: .leading)
                 .padding(.leading, PanelStyle.iconColumn + PanelStyle.iconGap)
@@ -651,7 +651,7 @@ private struct AppRow: View {
             Image(nsImage: AppIcon.image(row.path)).resizable().interpolation(.high).accessibilityHidden(true)
         } device: {
             MenuPill(title: title, symbol: symbol, fills: true,
-                     shows: .init(devices: sound.devices + sound.loopbacks, hidden: mixer.hiddenOutputs, groups: mixer.groups,
+                     shows: .init(devices: sound.devices, hidden: mixer.hiddenOutputs, groups: mixer.groups,
                                   choice: settings.route, buds: buds.title)) {
                 MenuCheck("Same as the Mac", on: settings.route == nil) { mixer.edit(app: row.id) { $0.route = nil } }
                 Divider()
@@ -662,14 +662,6 @@ private struct AppRow: View {
                     Divider()
                     ForEach(mixer.groups) { group in
                         MenuCheck(group.name, on: settings.route == group.id) { mixer.edit(app: row.id) { $0.route = group.id } }
-                    }
-                }
-                if !sound.loopbacks.isEmpty {
-                    Divider()
-                    Menu("To Other Apps") {
-                        ForEach(sound.loopbacks) { device in
-                            MenuCheck(buds.name(of: device), on: settings.route == device.uid) { mixer.edit(app: row.id) { $0.route = device.uid } }
-                        }
                     }
                 }
             }
