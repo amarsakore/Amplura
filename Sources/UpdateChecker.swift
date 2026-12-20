@@ -1,8 +1,8 @@
 import AppKit
 import Foundation
 
-/// Looks for a newer release on GitHub and, when asked, installs it: downloads BudsControl.zip,
-/// checks it's a Buds Control bundle, swaps it in for the running app and relaunches.
+/// Looks for a newer release on GitHub and, when asked, installs it: downloads Amplura.zip, checks
+/// it's an Amplura bundle, swaps it in for the running app and relaunches.
 ///
 /// Nothing is contacted unless the user turns on automatic checks (off by default) or presses
 /// "Check for updates". The app is ad-hoc signed, so the download can't be verified beyond its
@@ -22,8 +22,8 @@ final class UpdateChecker: ObservableObject {
     @Published private(set) var lastResult: String?
     @Published private(set) var install: InstallState = .idle
 
-    private static let endpoint = URL(string: "https://api.github.com/repos/amarsakore/BudsControl/releases/latest")!
-    private static let bundleID = "io.github.amarsakore.budscontrol"
+    private static let endpoint = URL(string: "https://api.github.com/repos/amarsakore/Amplura/releases/latest")!
+    private static let bundleID = "app.amplura.mac"
     private var timer: Timer?
 
     static var currentVersion: String {
@@ -42,14 +42,6 @@ final class UpdateChecker: ObservableObject {
     }
 
     func check() {
-        #if AMPLURA
-        return  // see AppModel.start
-        #else
-        checkGitHub()
-        #endif
-    }
-
-    private func checkGitHub() {
         guard !checking else { return }
         checking = true
         var request = URLRequest(url: Self.endpoint, timeoutInterval: 15)
@@ -63,7 +55,7 @@ final class UpdateChecker: ObservableObject {
                 let version = tag.hasPrefix("v") ? String(tag.dropFirst()) : tag
                 if Self.isNewer(version, than: Self.currentVersion) {
                     let assets = json["assets"] as? [[String: Any]] ?? []
-                    let zip = assets.first { ($0["name"] as? String) == "BudsControl.zip" }?["browser_download_url"] as? String
+                    let zip = assets.first { ($0["name"] as? String) == "Amplura.zip" }?["browser_download_url"] as? String
                     release = Release(version: version, page: page, zip: zip.flatMap(URL.init(string:)),
                                       notes: Self.summary(of: json["body"] as? String ?? ""))
                     message = "Version \(version) is available."
@@ -104,7 +96,7 @@ final class UpdateChecker: ObservableObject {
         guard let release = available else { return }
         NSApp.activate(ignoringOtherApps: true)
         let alert = NSAlert()
-        alert.messageText = "Update to Buds Control \(release.version)?"
+        alert.messageText = "Update to \(appName) \(release.version)?"
         alert.informativeText = String(release.notes.prefix(900))
         alert.addButton(withTitle: release.zip == nil ? "Open Release Page" : "Install and Relaunch")
         alert.addButton(withTitle: "Later")
@@ -132,25 +124,25 @@ final class UpdateChecker: ObservableObject {
     private func installZip(at zip: URL) throws {
         DispatchQueue.main.async { self.install = .installing }
         let fm = FileManager.default
-        let work = fm.temporaryDirectory.appendingPathComponent("BudsControlUpdate-\(UUID().uuidString)")
+        let work = fm.temporaryDirectory.appendingPathComponent("AmpluraUpdate-\(UUID().uuidString)")
         try fm.createDirectory(at: work, withIntermediateDirectories: true)
         try run("/usr/bin/ditto", ["-x", "-k", zip.path, work.path])
 
-        // Find the app inside and make sure it's really Buds Control, and actually newer.
+        // Find the app inside and make sure it's really Amplura, and actually newer.
         let found = try fm.contentsOfDirectory(at: work, includingPropertiesForKeys: nil)
             .first { $0.pathExtension == "app" }
         guard let newApp = found, let bundle = Bundle(url: newApp),
               bundle.bundleIdentifier == Self.bundleID,
               let version = bundle.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String,
               Self.isNewer(version, than: Self.currentVersion) else {
-            throw UpdateError("The download isn't a newer Buds Control.")
+            throw UpdateError("The download isn't a newer Amplura.")
         }
         // Quarantine from the download would make Gatekeeper block the relaunch.
         _ = try? run("/usr/bin/xattr", ["-dr", "com.apple.quarantine", newApp.path])
 
         let current = Bundle.main.bundleURL
         guard fm.isWritableFile(atPath: current.deletingLastPathComponent().path) else {
-            throw UpdateError("Can't write to \(current.deletingLastPathComponent().path). Move Buds Control to Applications and try again.")
+            throw UpdateError("Can't write to \(current.deletingLastPathComponent().path). Move Amplura to Applications and try again.")
         }
         // Swap: move the old app aside, move the new one in, and put the old one back on failure.
         let backup = work.appendingPathComponent("old.app")

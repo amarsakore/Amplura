@@ -1,72 +1,7 @@
 import SwiftUI
 
-struct SettingsView: View {
-    @ObservedObject var model: AppModel
-    @StateObject private var ui = SettingsUIState()
-
-    var body: some View {
-        TabView(selection: $ui.tab) {
-            GeneralSettings(model: model, buds: model.buds)
-                .tabItem {
-                    Label("General", systemImage: "gearshape")
-                }
-                .tag("general")
-
-            SetupSettings(buds: model.buds)
-                .tabItem {
-                    Label("Setup", systemImage: model.buds.isHeadphones ? "headphones" : "earbuds")
-                }
-                .tag("setup")
-
-            ShortcutSettings(model: model)
-                .tabItem {
-                    Label("Shortcuts", systemImage: "keyboard")
-                }
-                .tag("shortcuts")
-
-            if model.developerMode {
-                DeveloperSettings(buds: model.buds, log: model.packets)
-                    .tabItem {
-                        Label("Developer", systemImage: "hammer")
-                    }
-                    .tag("developer")
-            }
-        }
-        // A tab added while the window is open (Developer) left the tab bar at its old width,
-        // cutting every name short; building it again sizes it for the tabs it has.
-        .id(model.developerMode)
-        .frame(width: 560)
-        .frame(minHeight: 480)
-        .onChange(of: model.developerMode) { _, on in if !on && ui.tab == "developer" { ui.tab = "general" } }
-        .onAppear {
-            NSApp.activate(ignoringOtherApps: true)
-            DispatchQueue.main.async {
-                for window in NSApp.windows where window.title.contains("Settings") || window.identifier?.rawValue.contains("settings") == true {
-                    window.makeKeyAndOrderFront(nil)
-                    window.orderFrontRegardless()
-                }
-            }
-        }
-    }
-}
-
-// MARK: - Setup
-
-/// Golden Sound, the fit check and gestures: setting the buds up for your ears.
-private struct SetupSettings: View {
-    @ObservedObject var buds: BudsController
-
-    var body: some View {
-        Form { SetupSections(buds: buds) }
-            .formStyle(.grouped)
-            .onDisappear { buds.stopFitTest() }
-    }
-}
-
 struct SetupSections: View {
     @ObservedObject var buds: BudsController
-    /// Amplura has the gestures on a page of their own.
-    var withGestures = true
 
     var body: some View {
         if buds.link != .connected {
@@ -77,7 +12,6 @@ struct SetupSections: View {
             if !shown(Self.soundSwitches).isEmpty { sound }
             if buds.goldenSound != nil { goldenSound }
             if buds.supportsFitTest { fitCheck }
-            if withGestures, buds.supports(.gestures) { GestureSettings(buds: buds) }
             if !shown(Self.budsSwitches).isEmpty || buds.promptVolume != nil { budsSettings }
             if buds.switches[.dualConnection] != nil { dualConnection }
             about
@@ -138,7 +72,7 @@ struct SetupSections: View {
 
     private var about: some View {
         Section("These \(buds.noun)") {
-            LabeledContent("Model", value: buds.modelName)
+            LabeledContent("Model", value: BudsController.plain(buds.modelName))
             if let firmware = buds.firmware { LabeledContent("Firmware", value: firmware) }
             if buds.isBasic {
                 Text(buds.isQuiet
@@ -240,10 +174,12 @@ struct GestureSettings: View {
         let sides = EarSide.allCases.filter { buds.gestures[$0] != nil }
         let side = sides.first { $0.rawValue == UInt8(gestureSide) } ?? sides.first ?? .left
         Section {
-            Toggle(isOn: Binding(get: { buds.gesturesPaused },
-                                 set: { $0 ? buds.pauseGestures() : buds.resumeGestures() })) {
-                Text("Stop gestures")
-                Text("Taps and holds do nothing until you turn this off. What each one did is kept and put back.")
+            if buds.canStopGestures {
+                Toggle(isOn: Binding(get: { buds.gesturesPaused },
+                                     set: { $0 ? buds.pauseGestures() : buds.resumeGestures() })) {
+                    Text("Stop gestures")
+                    Text("Taps and holds do nothing until you turn this off. What each one did is kept and put back.")
+                }
             }
             if sides.count > 1 {
                 Picker("Earbud", selection: Binding(get: { side }, set: { gestureSide = Int($0.rawValue) })) {
@@ -321,184 +257,6 @@ struct GestureSettings: View {
             }
             .disabled(buds.gesturesPaused)
         }
-    }
-}
-
-// MARK: - General
-
-private struct GeneralSettings: View {
-    @ObservedObject var model: AppModel
-    @ObservedObject var buds: BudsController
-    @AppStorage("showHUD") private var showHUD = true
-    @AppStorage("rememberSettings") private var rememberSettings = false
-    @AppStorage("autoRelease") private var autoRelease = false
-    @AppStorage("autoReleaseDelay") private var autoReleaseDelay = 60.0
-    @AppStorage("autoTakeBack") private var autoTakeBack = true
-    @AppStorage("notify.switched") private var notifySwitched = true
-    @AppStorage("notify.lowBattery") private var notifyLowBattery = true
-    @AppStorage("menuBarBattery") private var menuBarBattery = MenuBarBattery.off
-    @AppStorage("autoCheckUpdates") private var autoCheckUpdates = false
-    @ObservedObject private var updates = AppModel.shared.updates
-
-    var body: some View {
-        Form {
-            Section {
-                HStack(spacing: 14) {
-                    Image(systemName: buds.symbol)
-                        .font(.system(size: 26))
-                        .frame(width: 52, height: 52)
-                        .circleGlass()
-                    VStack(alignment: .leading, spacing: 2) {
-                        Text(buds.title).font(.headline)
-                        Text(status).font(.subheadline).foregroundStyle(.secondary)
-                    }
-                    Spacer()
-                    Button("Reconnect") { buds.reconnect() }
-                        .buttonStyle(.glass)
-                }
-                .padding(.vertical, 4)
-            }
-
-            Section {
-                Toggle("Launch at login", isOn: Binding(get: { model.launchAtLogin },
-                                                         set: { model.launchAtLogin = $0 }))
-                Toggle(isOn: $rememberSettings) {
-                    Text("Remember noise mode and low latency")
-                    Text("Put back what you last picked each time the \(buds.noun) connect.")
-                }
-            } header: {
-                Text("Connection")
-            }
-
-            Section {
-                LabeledContent(buds.released ? "With your phone" : "On this Mac") {
-                    if buds.released {
-                        Button("Use on this Mac") { buds.useOnThisMac() }.buttonStyle(.glassProminent)
-                    } else {
-                        Button("Release to phone") { buds.releaseToOtherDevice() }
-                            .buttonStyle(.glass)
-                            .disabled(buds.link != .connected)
-                    }
-                }
-                Toggle(isOn: $autoRelease) {
-                    Text("Hand the \(buds.noun) to your phone when this Mac is silent")
-                    Text(buds.tellsHosts ? "A countdown shows first, so you can keep them here."
-                         : "Not with these \(buds.isHeadphones ? "headphones" : "earbuds"): they don't say when your phone is connected.")
-                }
-                if autoRelease {
-                    Picker("After", selection: $autoReleaseDelay) {
-                        Text("30 seconds").tag(30.0)
-                        Text("1 minute").tag(60.0)
-                        Text("2 minutes").tag(120.0)
-                        Text("5 minutes").tag(300.0)
-                    }
-                }
-                Toggle(isOn: $autoTakeBack) {
-                    Text("Bring them back when this Mac plays audio")
-                    Text("While they're with your phone.")
-                }
-            } header: {
-                Text("Switching devices")
-            }
-
-            Section {
-                let headphones = buds.isHeadphones
-                Picker("Battery % in the menu bar",
-                       selection: Binding(get: { headphones && menuBarBattery == .both ? .lowest : menuBarBattery },
-                                          set: { menuBarBattery = $0 })) {
-                    ForEach(MenuBarBattery.choices(headphones: headphones)) { Text($0.title(headphones: headphones)).tag($0) }
-                }
-                Toggle("Show a HUD when a shortcut changes mode", isOn: $showHUD)
-                Toggle(headphones ? "Notify when the battery is low" : "Notify when a bud's battery is low", isOn: $notifyLowBattery)
-                Toggle("Notify when the \(buds.noun) switch devices", isOn: $notifySwitched)
-            } header: {
-                Text("Menu bar and notifications")
-            }
-
-            Section {
-                LabeledContent("Version \(UpdateChecker.currentVersion)") {
-                    if let update = updates.available {
-                        switch updates.install {
-                        case .downloading: ProgressView("Downloading…").controlSize(.small)
-                        case .installing: ProgressView("Installing…").controlSize(.small)
-                        default:
-                            Button("Update to \(update.version)…") { updates.promptAndInstall() }
-                                .buttonStyle(.glassProminent)
-                        }
-                    } else {
-                        Button(updates.checking ? "Checking…" : "Check now") { updates.check() }
-                            .buttonStyle(.glass)
-                            .disabled(updates.checking)
-                    }
-                }
-                if let result = updates.lastResult {
-                    Text(result).font(.caption).foregroundStyle(.secondary)
-                }
-                Toggle(isOn: $autoCheckUpdates) {
-                    Text("Check automatically")
-                    Text("Once a day, from GitHub (api.github.com). Nothing is sent while this is off.")
-                }
-                .onChange(of: autoCheckUpdates) { _, on in if on { updates.check() } }
-            } header: {
-                Text("Updates")
-            }
-
-            Section {
-                Toggle(isOn: $model.developerMode) {
-                    Text("Show developer options")
-                    Text(buds.oppo == nil ? "Device details and the packet log." : "Packet log, raw commands and undocumented modes.")
-                }
-            } header: {
-                Text("Advanced")
-            }
-        }
-        .formStyle(.grouped)
-    }
-
-    private var status: String {
-        switch buds.link {
-        case .connected: "Connected" + (buds.productID.map { " · model \($0)" } ?? "")
-        case .connecting: "Connecting…"
-        case .searching: "Not connected"
-        }
-    }
-}
-
-// MARK: - Shortcuts
-
-private struct ShortcutSettings: View {
-    @ObservedObject var model: AppModel
-
-    var body: some View {
-        Form {
-            Section {
-                ForEach(ShortcutAction.allCases) { action in
-                    LabeledContent {
-                        ShortcutRecorder(shortcut: binding(for: action),
-                                         onRecordingChange: model.setRecording)
-                    } label: {
-                        Label {
-                            Text(action.title)
-                            if model.conflicts.contains(action) {
-                                Text("Used by another app — pick a different combination.")
-                                    .foregroundStyle(.red)
-                            }
-                        } icon: {
-                            Image(systemName: action.symbol)
-                        }
-                    }
-                }
-            } footer: {
-                Text("Shortcuts work everywhere, even when \(appName) isn't in front. Include ⌘, ⌥, ⌃ or ⇧ (or use an F-key).")
-                    .font(.caption)
-                    .foregroundStyle(.secondary)
-            }
-        }
-        .formStyle(.grouped)
-    }
-
-    private func binding(for action: ShortcutAction) -> Binding<Shortcut?> {
-        Binding(get: { model.shortcuts[action] }, set: { model.shortcuts[action] = $0 })
     }
 }
 
@@ -681,7 +439,6 @@ private struct PacketList: View {
 }
 
 private final class SettingsUIState: ObservableObject {
-    @Published var tab = "general"
     @Published var commandHex = "0106"
     @Published var payloadHex = ""
 }

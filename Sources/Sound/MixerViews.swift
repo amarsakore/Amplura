@@ -36,7 +36,7 @@ struct BigPanel: View {
     private static let around: CGFloat = 54 + 48
 
     private var footer: some View {
-        HStack(spacing: 8) {
+        HStack(spacing: PanelStyle.gap) {
             if view.naming {
                 NameField(prompt: "Name this setup", text: $view.name) {
                     mixer.saveConfig(name: view.name)
@@ -49,9 +49,7 @@ struct BigPanel: View {
             }
         }
         .overlay { if !view.naming { RecordButton(mixer: mixer) } }
-        .padding(.horizontal, PanelStyle.inset)
-        .padding(.vertical, PanelStyle.sectionPadding)
-        .cardSurface()
+        .panelSection()
     }
 }
 
@@ -107,8 +105,8 @@ private enum Grid {
     static let gap: CGFloat = 10
     static let slider: CGFloat = 130
     static let percent: CGFloat = 36
-    static let row: CGFloat = 32
-    static let button = PanelStyle.roundButton
+    static let row = PanelStyle.row
+    static let button = PanelStyle.button
 }
 
 /// A section's title and what its columns are.
@@ -123,7 +121,7 @@ private struct SectionHeading: View {
             Image(systemName: symbol).font(.system(size: 12, weight: .semibold)).foregroundStyle(.secondary)
                 .frame(width: PanelStyle.iconColumn)
             HStack(spacing: Grid.gap) {
-                Text(title).font(.popoverHeading).frame(width: Grid.name, alignment: .leading)
+                Text(title).font(.panelHeading).frame(width: Grid.name, alignment: .leading)
                 // Over the slider, which starts after the mute button.
                 caption("Volume").frame(width: Grid.slider, alignment: .leading).padding(.leading, Grid.button + 4)
                 Spacer().frame(width: Grid.percent)
@@ -132,13 +130,13 @@ private struct SectionHeading: View {
                 caption(effects ? "More" : "").fixedSize().frame(width: Grid.button)
             }
         }
-        .frame(height: Grid.button)
+        .frame(height: Grid.row)
         .accessibilityElement(children: .combine)
         .accessibilityAddTraits(.isHeader)
     }
 
     private func caption(_ text: String) -> some View {
-        Text(text).font(.popoverBody).foregroundStyle(.secondary)
+        Text(text).font(.panelBody).foregroundStyle(.secondary)
     }
 }
 
@@ -180,9 +178,9 @@ private struct SourceRow<Icon: View, Device: View>: View {
             HStack(spacing: Grid.gap) {
                 HStack(spacing: 4) {
                     VStack(alignment: .leading, spacing: 0) {
-                        Text(name).font(.popoverBody).lineLimit(1).truncationMode(.tail)
+                        Text(name).font(.panelBody).lineLimit(1).truncationMode(.tail)
                             .foregroundStyle(dimmed ? .secondary : .primary)
-                        if let detail { detail.font(.popoverBody.monospacedDigit()).foregroundStyle(.secondary).lineLimit(1) }
+                        if let detail { detail.font(.panelBody.monospacedDigit()).foregroundStyle(.secondary).lineLimit(1) }
                     }
                     Spacer(minLength: 0)
                     if let corner, hover.inside { cornerButton(corner).transition(.opacity) }
@@ -211,7 +209,7 @@ private struct SourceRow<Icon: View, Device: View>: View {
                         .frame(width: Grid.slider)
                         .accessibilityLabel("\(name) volume")
                 }
-                Text(hasVolume ? "\(percent)%" : "—").font(.popoverBody.monospacedDigit())
+                Text(hasVolume ? "\(percent)%" : "—").font(.panelBody.monospacedDigit())
                     .foregroundStyle(percent > 100 ? AnyShapeStyle(Color.orange) : AnyShapeStyle(.secondary))
                     .frame(width: Grid.percent, alignment: .trailing)
                 Group {
@@ -280,7 +278,7 @@ struct MenuPill<Items: View>: View {
         Menu { items() } label: {
             HStack(spacing: 6) {
                 if let symbol { Image(systemName: symbol).font(.system(size: 10, weight: .semibold)).foregroundStyle(.secondary).frame(width: 14) }
-                Text(title).font(.popoverBody).lineLimit(1).truncationMode(.tail)
+                Text(title).font(.panelBody).lineLimit(1).truncationMode(.tail)
                 if fills { Spacer(minLength: 0) }
                 Image(systemName: "chevron.up.chevron.down").font(.system(size: 7, weight: .bold)).foregroundStyle(.secondary)
             }
@@ -334,8 +332,8 @@ struct NameField: View {
     var body: some View {
         HStack(spacing: 8) {
             PillField(prompt: prompt, text: $text).focused($focused).onSubmit(save)
-            Button("Cancel", action: cancel).font(.popoverLabel).panelPillButton().fixedSize()
-            Button("Save", action: save).font(.popoverLabel).panelPillButton().fixedSize()
+            Button("Cancel", action: cancel).font(.panelBody).panelPillButton().fixedSize()
+            Button("Save", action: save).font(.panelBody).panelPillButton().fixedSize()
                 .disabled(text.trimmingCharacters(in: .whitespaces).isEmpty)
         }
         .onAppear { focused = true }
@@ -349,7 +347,7 @@ struct PillField: View {
     var body: some View {
         TextField(prompt, text: $text)
             .textFieldStyle(.plain)
-            .font(.popoverBody)
+            .font(.panelBody)
             .padding(.horizontal, 10)
             .frame(height: Grid.button)
             .controlSurface(Capsule())
@@ -372,20 +370,19 @@ private struct SystemSection: View {
     }
 
     var body: some View {
-        Card {
-            VStack(spacing: 4) {
-                SectionHeading(title: "System", symbol: "desktopcomputer", device: "Device")
-                output
-                SoundNotice(sound: sound, height: Grid.row)
-                if view.open == MixEngine.everything, let current = sound.current {
-                    EffectsArea(source: .output(current), mixer: mixer, view: view).transition(.opacity)
-                }
-                if let group = view.group { GroupEditor(group: group, sound: sound, buds: buds, mixer: mixer, view: view).transition(.opacity) }
-                microphone
-                if view.open == Self.inputRow { InputOptions(input: input).transition(.opacity) }
-                alertRow
+        VStack(spacing: PanelStyle.rowGap) {
+            SectionHeading(title: "System", symbol: "desktopcomputer", device: "Device")
+            output
+            SoundNotice(sound: sound, height: Grid.row)
+            if view.open == MixEngine.everything, let current = sound.current {
+                EffectsArea(source: .output(current), mixer: mixer, view: view).transition(.opacity)
             }
+            if let group = view.group { GroupEditor(group: group, sound: sound, buds: buds, mixer: mixer, view: view).transition(.opacity) }
+            microphone
+            if view.open == Self.inputRow { InputOptions(input: input).transition(.opacity) }
+            alertRow
         }
+        .panelSection(PanelStyle.rowPadding)
     }
 
     private static let inputRow = "input"
@@ -513,14 +510,14 @@ private struct GroupEditor: View {
             BoxRow(title: "Output group", symbol: "square.stack.3d.up") {
                 PillField(prompt: "Name", text: Binding(get: { view.group?.name ?? "" }, set: { view.group?.name = $0 })).frame(width: 180)
                 if !isNew { CardIconButton(symbol: "trash", help: "Delete this group") { mixer.deleteGroup(group.id); view.group = nil } }
-                Button("Cancel") { view.group = nil }.font(.popoverLabel).panelPillButton()
-                Button("Save") { save() }.font(.popoverLabel).panelPillButton().disabled(group.members.count < 2)
+                Button("Cancel") { view.group = nil }.font(.panelBody).panelPillButton()
+                Button("Save") { save() }.font(.panelBody).panelPillButton().disabled(group.members.count < 2)
             }
             ForEach(sound.devices + sound.loopbacks) { device in
                 let on = group.members.contains(device.uid)
                 BoxRow(title: buds.name(of: device), symbol: buds.symbol(for: device)) {
                     if on, mixer.connected(group).first?.uid == device.uid {
-                        Text("Leads the volume").font(.popoverBody).foregroundStyle(.secondary)
+                        Text("Leads the volume").font(.panelBody).foregroundStyle(.secondary)
                     }
                     MiniSwitch("Play on \(device.name)", on: on) { on in
                         if on { view.group?.members.append(device.uid) } else { view.group?.members.removeAll { $0 == device.uid } }
@@ -528,7 +525,7 @@ private struct GroupEditor: View {
                 }
             }
             Text(sound.devices.count + sound.loopbacks.count < 2 ? "Connect another output to play on both." : "They play together: the quicker ones wait for the slowest.")
-                .font(.popoverBody).foregroundStyle(.secondary)
+                .font(.panelBody).foregroundStyle(.secondary)
                 .frame(maxWidth: .infinity, alignment: .leading)
                 .padding(.leading, PanelStyle.iconColumn + PanelStyle.iconGap)
                 .padding(.bottom, 4)
@@ -584,7 +581,7 @@ struct RateRow: View {
                     }
                 }
             } else {
-                Text(SampleRate.title(rates.current)).font(.popoverBody).foregroundStyle(.secondary)
+                Text(SampleRate.title(rates.current)).font(.panelBody).foregroundStyle(.secondary)
             }
         }
         .onChange(of: device, initial: true) { rates.read(device) }
@@ -598,24 +595,23 @@ private struct AppsSection: View {
     @ObservedObject var view: MixerViewState
 
     var body: some View {
-        Card {
-            VStack(spacing: 4) {
-                SectionHeading(title: "Applications", symbol: "square.grid.2x2", device: "Play on")
-                if mixer.rows.isEmpty {
-                    Text("Apps show up here when they play.").font(.popoverBody).foregroundStyle(.secondary)
-                        .frame(maxWidth: .infinity, alignment: .leading)
-                        .frame(height: Grid.row)
-                        .padding(.leading, PanelStyle.iconColumn + PanelStyle.iconGap)
+        VStack(spacing: PanelStyle.rowGap) {
+            SectionHeading(title: "Applications", symbol: "square.grid.2x2", device: "Play on")
+            if mixer.rows.isEmpty {
+                Text("Apps show up here when they play.").font(.panelBody).foregroundStyle(.secondary)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .frame(height: Grid.row)
+                    .padding(.leading, PanelStyle.iconColumn + PanelStyle.iconGap)
+            }
+            ForEach(mixer.rows) { row in
+                VStack(spacing: PanelStyle.rowGap) {
+                    AppRow(row: row, state: mixer.state(app: row.id), mixer: mixer, view: view)
+                    if view.open == row.id { EffectsArea(source: .app(row), mixer: mixer, view: view).transition(.opacity) }
                 }
-                ForEach(mixer.rows) { row in
-                    VStack(spacing: 4) {
-                        AppRow(row: row, state: mixer.state(app: row.id), mixer: mixer, view: view)
-                        if view.open == row.id { EffectsArea(source: .app(row), mixer: mixer, view: view).transition(.opacity) }
-                    }
-                    .transition(.opacity)
-                }
+                .transition(.opacity)
             }
         }
+        .panelSection(PanelStyle.rowPadding)
     }
 }
 
@@ -793,22 +789,22 @@ private struct RecordButton: View {
             if recorder.isRecording {
                 Circle().fill(.red).frame(width: 7, height: 7)
                 TimelineView(.periodic(from: recorder.began, by: 1)) { time in
-                    Text("\(recorder.name)  \(Self.clock(time.date.timeIntervalSince(recorder.began)))").font(.popoverBody.monospacedDigit())
+                    Text("\(recorder.name)  \(Self.clock(time.date.timeIntervalSince(recorder.began)))").font(.panelBody.monospacedDigit())
                 }
-                Button("Stop") { recorder.stop() }.font(.popoverLabel).panelPillButton()
+                Button("Stop") { recorder.stop() }.font(.panelBody).panelPillButton()
             } else if recorder.last != nil {
-                Text("Saved in Music").font(.popoverBody).foregroundStyle(.secondary)
-                Button("Show") { recorder.reveal(); recorder.dismiss() }.font(.popoverLabel).panelPillButton()
+                Text("Saved in Music").font(.panelBody).foregroundStyle(.secondary)
+                Button("Show") { recorder.reveal(); recorder.dismiss() }.font(.panelBody).panelPillButton()
                 CardIconButton(symbol: "xmark", help: "Done") { recorder.dismiss() }
             } else {
-                if let problem = recorder.problem { Text(problem).font(.popoverBody).foregroundStyle(.secondary) }
+                if let problem = recorder.problem { Text(problem).font(.panelBody).foregroundStyle(.secondary) }
                 Button { mixer.record(MixEngine.everything) } label: {
                     HStack(spacing: 6) {
                         Image(systemName: "record.circle").font(.system(size: 10, weight: .semibold)).foregroundStyle(.red)
                         Text("Record")
                     }
                 }
-                .font(.popoverLabel).panelPillButton()
+                .font(.panelBody).panelPillButton()
                 .help("Record what the Mac plays to a file. The microphone isn't in it.")
             }
         }

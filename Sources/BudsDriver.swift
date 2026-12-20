@@ -6,6 +6,7 @@ import IOBluetooth
 enum BudsDrivers {
     /// `--basic` on the command line leaves them all out, to try BasicDriver on any buds.
     static let all: [BudsDriver.Type] = CommandLine.arguments.contains("--basic") ? [] : [
+        AppleDriver.self,
         EarFunDriver.self,  // before OPPO: they share a service
         OppoDriver.self,
         SamsungDriver.self, SonyDriver.self, SoundcoreDriver.self, HuaweiDriver.self, NothingDriver.self, XiaomiDriver.self,
@@ -48,6 +49,10 @@ protocol BudsLink: AnyObject {
     var deviceAddress: String? { get }
     /// The battery levels macOS has for the buds, while they're connected.
     var macBattery: BatteryLevels? { get }
+    /// A setting of the buds that macOS itself keeps and changes, for AirPods.
+    func macValue(_ key: String) -> Int?
+    func macText(_ key: String) -> String?
+    func setMacValue(_ value: Int, for key: String)
     /// UUIDs of the buds' RFCOMM services, as 32 hex digits each.
     var serviceIDs: [String] { get }
 
@@ -129,9 +134,10 @@ class BudsDriver {
     var eqPresets: [EQPreset] { [] }
     /// Whether this is one piece, such as over-ear headphones or a neckband, rather than two buds.
     /// The app's icons and wording follow it. Two battery levels settle it, then the Bluetooth
-    /// name, then a single level, which is remembered after they disconnect.
+    /// name, the model's, or a single level, which is remembered after they disconnect.
     final var isHeadphones: Bool {
-        state.left == nil && state.right == nil && (HeadphoneNames.say(link.deviceName) ?? isOnePiece)
+        state.left == nil && state.right == nil
+            && (HeadphoneNames.say(link.deviceName) ?? modelName.flatMap(HeadphoneNames.say) ?? isOnePiece)
     }
     private var isOnePiece = false
     /// Whether a single battery level means that. Not when it's the one macOS has, since many
@@ -180,7 +186,8 @@ class BudsDriver {
     func setGesture(_ action: GestureAction, for gesture: Gesture, side: EarSide) {}
     func setSlide(_ action: SlideAction, side: EarSide) {}
     func setCallGesture(_ action: CallAction, for gesture: CallGesture, side: EarSide) {}
-    /// Turns every tap and hold off, and back to what they were.
+    /// Whether taps and holds can be turned off. If so, these do it, and put back what they were.
+    var canStopGestures: Bool { true }
     func pauseGestures() {}
     func resumeGestures() {}
     func startFitTest() {}
@@ -199,9 +206,9 @@ class BudsDriver {
 
 /// Telling headphones from earbuds by their Bluetooth name.
 enum HeadphoneNames {
-    private static let earbuds = ["buds", "earphone", "true wireless", "momentum tw", "tws", "airdopes", "airpods pro", "ear (", "accentum open"]
+    private static let earbuds = ["buds", "earphone", "true wireless", "momentum tw", "tws", "airdopes", "airpods", "ear (", "accentum open"]
     private static let headphones = [
-        "headphone", "headset", "over-ear", "on-ear", "freebuds studio", "airpods max", "wh-",  // Sony WH
+        "headphone", "headset", "over-ear", "on-ear", "freebuds studio", "wh-",  // Sony WH
         "quietcomfort 35", "quietcomfort 45", "qc35", "qc45", "bose 700", "nc 700", "ultra 2 hp", "evolve", "elite 45h", "elite 85h",
         "momentum 3", "momentum 4", "accentum", "hdb 630", "space one", "space q45", "soundcore life q",
         "beats solo", "beats studio", "sonoflow", "hitune max", "bowie d", "rockerz", "tour one", "ult wear",
@@ -211,7 +218,7 @@ enum HeadphoneNames {
     /// nil when the name doesn't say.
     static func say(_ name: String) -> Bool? {
         let name = name.lowercased()
-        if name.contains("freebuds studio") { return true }
+        if name.contains("freebuds studio") || name.contains("airpods max") { return true }
         if earbuds.contains(where: name.contains) { return false }
         return headphones.contains(where: name.contains) ? true : nil
     }

@@ -2,8 +2,8 @@ import AppKit
 import Combine
 import SwiftUI
 
-/// Buds Control with the Mac's sound: volume, outputs, a booster, and a mixer with each app's volume,
-/// effects and output. While the buds are connected it looks and works like Buds Control, whatever
+/// The Mac's sound and its earbuds in one place: volume, outputs, a booster, a mixer with each app's
+/// volume, effects and output, and the buds' own controls. Those are there while they're connected, whatever
 /// the output; without them only the sound part is there.
 struct AmpluraApp: App {
     @NSApplicationDelegateAdaptor(AmpluraDelegate.self) private var delegate
@@ -122,6 +122,7 @@ struct AmpluraMenu: View {
     @ObservedObject var sound: SoundController
     @ObservedObject var model: AppModel
     @ObservedObject var panel = PanelState.shared
+    @ObservedObject private var updates = AppModel.shared.updates
 
     static let width: CGFloat = 256, bigWidth: CGFloat = 660
     /// Half of its 2.5 pt line lies outside this, which makes it exactly as wide as the icon column.
@@ -132,6 +133,9 @@ struct AmpluraMenu: View {
     private var budsHere: Bool {
         buds.link != .searching || buds.takingBack || sound.current.map(buds.isOutput) ?? false
     }
+
+    /// The header is about what the Mac plays to, so it's only about the buds while that's them.
+    private var budsPlay: Bool { sound.current.map(buds.isOutput) ?? false }
 
     /// One sheet that grows to the left: the header's buttons stay where they are, and what's under
     /// it changes from the few things used most to everything there is.
@@ -149,6 +153,7 @@ struct AmpluraMenu: View {
         .background { SheetShadow() }
         .animation(Self.flow, value: panel.big)
         .animation(Self.flow, value: budsHere)
+        .animation(Self.flow, value: budsPlay)
         .animation(Self.flow, value: buds.mode)
         .animation(Self.flow, value: buds.link)
         .animation(Self.flow, value: sound.devices)
@@ -157,17 +162,17 @@ struct AmpluraMenu: View {
 
     private var compact: some View {
         VStack(spacing: 0) {
-            SoundCard(sound: sound, buds: buds, headerShowsOutput: !budsHere)
+            SoundCard(sound: sound, buds: buds)
             if budsHere {
-                VStack(spacing: 10) {
+                VStack(spacing: PanelStyle.gap) {
+                    // Says whose controls these are, unless the header does.
                     if buds.severalHere { PairSwitch(buds: buds, sound: sound, wide: false) }
-                    BudsControls(buds: buds, mainOnly: true)
+                    else if !budsPlay { SectionLine(symbol: buds.symbol, title: buds.title) { EmptyView() } }
+                    BudsControls(buds: buds)
                 }
-                    .modifier(SteadyHeight(buds: buds))
-                    .padding(.horizontal, PanelStyle.inset)
-                    .padding(.vertical, PanelStyle.sectionPadding)
-                    .cardSurface()
-                    .transition(.opacity)
+                .modifier(SteadyHeight(buds: buds))
+                .panelSection()
+                .transition(.opacity)
             }
         }
     }
@@ -175,20 +180,20 @@ struct AmpluraMenu: View {
     private var header: some View {
         HStack(spacing: PanelStyle.iconGap) {
             Group {
-                if budsHere {
+                if budsPlay {
                     BatteryRing(level: buds.link == .connected ? buds.budsBattery : nil,
                                 charging: buds.budsCharging, symbol: buds.symbol, size: Self.ring)
                 } else {
-                    Following(sound.level) {
-                        VolumeRing(level: sound.hasVolume ? $0.heard : 0, symbol: sound.current?.symbol ?? "speaker.slash.fill", size: Self.ring)
-                    }
+                    // A ring stands for a battery, here as in the menu bar.
+                    Image(systemName: sound.current?.symbol ?? "speaker.slash.fill").font(.system(size: 17, weight: .medium))
+                        .accessibilityHidden(true)
                 }
             }
             .frame(width: PanelStyle.iconColumn, height: PanelStyle.iconColumn)
             VStack(alignment: .leading, spacing: 0) {
-                Text(budsHere ? buds.title : sound.current?.name ?? "No sound output").font(.popoverHeading).lineLimit(1)
+                Text(budsPlay ? buds.title : sound.current.map { buds.name(of: $0) } ?? "No sound output").font(.panelHeading).lineLimit(1)
                     .minimumScaleFactor(0.85)
-                if budsHere { status(buds.statusLine) } else { Following(sound.level) { _ in status(sound.statusLine) } }
+                if budsPlay { status(buds.statusLine) } else { Following(sound.level) { _ in status(sound.statusLine) } }
             }
             .frame(maxWidth: .infinity, alignment: .leading)
             HStack(spacing: 6) {
@@ -200,7 +205,7 @@ struct AmpluraMenu: View {
     }
 
     private func status(_ text: String) -> some View {
-        Text(text).font(.popoverBody).foregroundStyle(.secondary).lineLimit(1)
+        Text(text).font(.panelBody).foregroundStyle(.secondary).lineLimit(1)
             .minimumScaleFactor(0.85)
             .contentTransition(.opacity)
     }
@@ -212,13 +217,18 @@ struct AmpluraMenu: View {
             Toggle("Start at Login", isOn: Binding(get: { model.launchAtLogin }, set: { model.launchAtLogin = $0 }))
             Divider()
             Button("Reconnect \(buds.title)") { buds.reconnect() }
-            if buds.pairs.count > 1 {
+            if buds.severalHere {
                 Picker("Switch to", selection: Binding(get: { buds.currentPair ?? "" }, set: { buds.use($0) })) {
-                    ForEach(buds.pairs) { Text($0.title).tag($0.id) }
+                    ForEach(buds.pairsHere) { Text($0.title).tag($0.id) }
                 }
                 .pickerStyle(.menu)
             }
             Divider()
+            if let update = updates.available {
+                Button("Update to \(update.version)…") { updates.promptAndInstall() }
+            } else {
+                Button(updates.checking ? "Checking for Updates…" : "Check for Updates") { updates.check() }.disabled(updates.checking)
+            }
             Button("Version \(UpdateChecker.currentVersion)") {}.disabled(true)
             Button("Quit \(appName)") { NSApp.terminate(nil) }.keyboardShortcut("q")
         } label: {
@@ -354,8 +364,8 @@ private struct HeaderButton: View {
             }
             .font(.system(size: 10, weight: .semibold))
             .foregroundStyle(tint.map { AnyShapeStyle($0) } ?? AnyShapeStyle(.secondary))
-            .frame(width: PanelStyle.roundButton, height: PanelStyle.roundButton)
-            .headerButtonSurface()
+            .frame(width: PanelStyle.button, height: PanelStyle.button)
+            .controlSurface(Circle())
             .contentShape(Circle())
         }
         .buttonStyle(GlowButtonStyle())
@@ -388,27 +398,6 @@ private struct SheetShadow: View {
                     .compositingGroup()
             }
             .allowsHitTesting(false)
-    }
-}
-
-/// The battery ring's twin for other outputs: it fills with the volume.
-private struct VolumeRing: View {
-    let level: Double
-    let symbol: String
-    let size: CGFloat
-
-    var body: some View {
-        ZStack {
-            Circle().stroke(.quaternary, lineWidth: 2.5)
-            Circle()
-                .trim(from: 0, to: level)
-                .stroke(Color.accentColor, style: StrokeStyle(lineWidth: 2.5, lineCap: .round))
-                .rotationEffect(.degrees(-90))
-                .opacity(level > 0 ? 1 : 0)
-            Image(systemName: symbol).font(.system(size: size * 0.38, weight: .medium))
-        }
-        .frame(width: size, height: size)
-        .accessibilityHidden(true)
     }
 }
 

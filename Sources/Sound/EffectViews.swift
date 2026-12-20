@@ -26,8 +26,8 @@ struct BoxRow<Leading: View, Controls: View>: View {
         HStack(spacing: PanelStyle.iconGap) {
             leading().frame(width: PanelStyle.iconColumn)
             VStack(alignment: .leading, spacing: 0) {
-                Text(title).font(.popoverBody).lineLimit(1)
-                if let subtitle { Text(subtitle).font(.popoverBody).foregroundStyle(.secondary).lineLimit(1) }
+                Text(title).font(.panelBody).lineLimit(1)
+                if let subtitle { Text(subtitle).font(.panelBody).foregroundStyle(.secondary).lineLimit(1) }
             }
             Spacer(minLength: 8)
             HStack(spacing: 8) { controls() }.fixedSize(horizontal: true, vertical: false)
@@ -48,7 +48,7 @@ extension BoxRow where Leading == AnyView {
 struct ChoicePill: View {
     static let width: CGFloat = 170
     /// For a row without the button at the end.
-    static let wide = width + 8 + PanelStyle.roundButton
+    static let wide = width + 8 + PanelStyle.button
     private struct Choice: Identifiable, Hashable { let id: Int, title: String }
     private let choices: [Choice]
     let picked: Int
@@ -65,7 +65,7 @@ struct ChoicePill: View {
     var body: some View {
         LiquidSegmented(items: choices, selection: choices.indices.contains(picked) ? choices[picked] : nil, height: 18,
                         onSelect: { pick($0.id) }) { choice, selected in
-            Text(choice.title).font(selected ? .popoverSelected : .popoverLabel)
+            Text(choice.title).font(.panelBody)
                 .foregroundStyle(selected ? Color.primary : Color.quiet)
                 .lineLimit(1)
         }
@@ -199,7 +199,7 @@ struct EffectsArea: View {
         BoxRow(title: "Headphone EQ", subtitle: headphones.name) {
             MiniSwitch("Headphone EQ", on: headphones.on) { on in edit { $0.headphones?.on = on } }
         } controls: {
-            Button("Change") { view.searching.toggle() }.font(.popoverLabel).panelPillButton()
+            Button("Change") { view.searching.toggle() }.font(.panelBody).panelPillButton()
             removeButton { edit { $0.headphones = nil }; view.searching = false }
         }
     }
@@ -255,7 +255,7 @@ struct EffectsArea: View {
             MiniSwitch(unit.name, on: unit.on) { on in change(unit.id) { $0.on = on } }
         } controls: {
             Button("Open") { mixer.host(unit.id).map { UnitEditor.open($0, unit: unit) } }
-                .font(.popoverLabel).panelPillButton().disabled(mixer.host(unit.id) == nil)
+                .font(.panelBody).panelPillButton().disabled(mixer.host(unit.id) == nil)
             removeButton { UnitEditor.close(unit.id); edit { $0.units.removeAll { $0.id == unit.id } } }
         }
     }
@@ -348,9 +348,9 @@ private struct EqualizerBands: View {
                 } cancel: { naming.on = false }
             } else {
                 HStack(spacing: 8) {
-                    Button("Flat") { change({ var new = eq; new.use(EQChoice.builtIn[0]); return new }()) }.font(.popoverLabel).panelPillButton()
+                    Button("Flat") { change({ var new = eq; new.use(EQChoice.builtIn[0]); return new }()) }.font(.panelBody).panelPillButton()
                     Spacer(minLength: 8)
-                    Button("Save as Preset") { naming.name = ""; naming.on = true }.font(.popoverLabel).panelPillButton().disabled(eq.isFlat)
+                    Button("Save as Preset") { naming.name = ""; naming.on = true }.font(.panelBody).panelPillButton().disabled(eq.isFlat)
                 }
             }
         }
@@ -359,13 +359,13 @@ private struct EqualizerBands: View {
 
     private func column(_ title: String, _ value: Double, _ set: @escaping (Double) -> Void) -> some View {
         VStack(spacing: 3) {
-            Text(Self.gain(value)).font(.popoverBody.monospacedDigit()).foregroundStyle(value == 0 ? .secondary : .primary).fixedSize()
+            Text(Self.gain(value)).font(.panelBody.monospacedDigit()).foregroundStyle(value == 0 ? .secondary : .primary).fixedSize()
             GainSlider(value: value, set: set).frame(height: 92)
                 .accessibilityElement()
                 .accessibilityLabel(title)
                 .accessibilityValue("\(Self.gain(value)) decibels")
                 .accessibilityAdjustableAction { set(min(12, max(-12, value + ($0 == .increment ? 1 : -1)))) }
-            Text(title).font(.popoverBody).foregroundStyle(.secondary).fixedSize()
+            Text(title).font(.panelBody).foregroundStyle(.secondary).fixedSize()
         }
         .frame(maxWidth: .infinity)
     }
@@ -429,9 +429,9 @@ private struct HeadphoneSearch: View {
             HStack(spacing: 8) {
                 PillField(prompt: "Your headphones' name", text: $catalog.query).focused($focused)
                 Button("From File…") { HeadphoneCatalog.open { profile in if let profile { choose(profile) } else { state.failed = true } } }
-                    .font(.popoverLabel).panelPillButton()
+                    .font(.panelBody).panelPillButton()
             }
-            if let message { Text(message).font(.popoverBody).foregroundStyle(.secondary).frame(height: 24) }
+            if let message { Text(message).font(.panelBody).foregroundStyle(.secondary).frame(height: 24) }
             if !catalog.results.isEmpty {
                 ScrollView {
                     VStack(spacing: 0) { ForEach(catalog.results) { entry in row(entry) } }
@@ -454,10 +454,10 @@ private struct HeadphoneSearch: View {
             }
         } label: {
             HStack(spacing: 8) {
-                Text(entry.name).font(.popoverBody).lineLimit(1)
+                Text(entry.name).font(.panelBody).lineLimit(1)
                 Spacer(minLength: 8)
                 if state.id == entry.id { ProgressView().controlSize(.mini) }
-                Text(entry.source).font(.popoverBody).foregroundStyle(.secondary).lineLimit(1)
+                Text(entry.source).font(.panelBody).foregroundStyle(.secondary).lineLimit(1)
             }
             .frame(height: 26)
             .contentShape(Rectangle())

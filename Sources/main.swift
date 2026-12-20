@@ -1,37 +1,6 @@
 import SwiftUI
 import IOBluetooth
 
-struct BudsControlApp: App {
-    @ObservedObject private var model = AppModel.shared
-    @ObservedObject private var buds = AppModel.shared.buds
-    @AppStorage("menuBarBattery") private var menuBarBattery = MenuBarBattery.off
-    @ObservedObject private var updates = AppModel.shared.updates
-
-    init() {
-        AppModel.shared.start()
-    }
-
-    var body: some Scene {
-        MenuBarExtra {
-            MenuView(buds: buds, updates: updates)
-        } label: {
-            // Earbuds or headphones inside a ring showing their battery; dimmed while disconnected.
-            Image(nsImage: MenuBarIcon.image(level: buds.budsBattery, connected: buds.link == .connected,
-                                             symbol: buds.symbol,
-                                             text: menuBarBattery.text(left: buds.left, right: buds.right, single: buds.single)))
-        }
-        .menuBarExtraStyle(.window)
-
-        Window("\(appName) Settings", id: "settings") {
-            SettingsView(model: model)
-        }
-        .windowResizability(.contentSize)
-        .windowToolbarStyle(.unified)
-        .defaultSize(width: 560, height: 600)
-        .defaultPosition(.center)
-    }
-}
-
 let args = CommandLine.arguments
 if args.contains("--sdp") {
     // Lists the RFCOMM services the buds advertise, to debug channel selection.
@@ -109,8 +78,8 @@ if args.contains("--sdp") {
     RunLoop.main.run()
 } else if let i = args.firstIndex(of: "--cli") {
     // Command-line mode for debugging and scripting, e.g.:
-    //   BudsControl.app/Contents/MacOS/BudsControl --cli status
-    //   BudsControl.app/Contents/MacOS/BudsControl --cli anc|transparency|off|smart|max|moderate|mild
+    //   Amplura.app/Contents/MacOS/Amplura --cli status
+    //   Amplura.app/Contents/MacOS/Amplura --cli anc|transparency|off|smart|max|moderate|mild
     //   ... --cli eq=0 | custom=5,0,3,1,4,3 | lowlatency=on | find=on | gesture=left,doubleTap,next
     //   ... --cli callgesture=left,hold,decline | slide=left,switchTrack | holdmodes=anc,transparency
     //   ... --cli status --basic   treats the buds as a brand the app doesn't know
@@ -216,10 +185,6 @@ if args.contains("--sdp") {
     }
     RunLoop.main.run()
 } else {
-    #if AMPLURA
     FirstLaunch.copySettings()
     AmpluraApp.main()
-    #else
-    BudsControlApp.main()
-    #endif
 }

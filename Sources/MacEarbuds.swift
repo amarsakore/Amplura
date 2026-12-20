@@ -20,4 +20,22 @@ extension IOBluetoothDevice {
         }
         return levels.isEmpty ? nil : levels
     }
+
+    // MARK: AirPods
+
+    /// A setting macOS has for AirPods, or nil on a macOS version without it. See AppleDriver.
+    func macValue(_ key: String) -> Int? {
+        guard responds(to: NSSelectorFromString(key)) else { return nil }
+        return (value(forKey: key) as? NSNumber)?.intValue
+    }
+
+    func macText(_ key: String) -> String? {
+        guard responds(to: NSSelectorFromString(key)), let text = value(forKey: key) as? String, !text.isEmpty else { return nil }
+        return text
+    }
+
+    func setMacValue(_ value: Int, for key: String) {
+        guard responds(to: NSSelectorFromString("set\(key.prefix(1).uppercased())\(key.dropFirst()):")) else { return }
+        setValue(NSNumber(value: value), forKey: key)
+    }
 }

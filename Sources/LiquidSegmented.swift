@@ -10,7 +10,8 @@ import SwiftUI
 struct LiquidSegmented<Item: Hashable & Identifiable, Content: View>: View {
     let items: [Item]
     let selection: Item?
-    var height: CGFloat = 30
+    /// Of a segment; the track around it adds 3 pt on every side.
+    var height: CGFloat = 22
     let onSelect: (Item) -> Void
     @ViewBuilder let label: (Item, Bool) -> Content
     /// Lets a segment ask for a fixed width (e.g. unselected modes are icon-only).

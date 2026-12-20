@@ -22,7 +22,7 @@ struct AmpluraSettings: View {
             }
             .listStyle(.sidebar)
             .safeAreaInset(edge: .top, spacing: 8) {
-                LiquidSegmented(items: SettingsPages.Tab.allCases, selection: ui.page.tab, height: 22, onSelect: ui.open) { tab, selected in
+                LiquidSegmented(items: SettingsPages.Tab.allCases, selection: ui.page.tab, onSelect: ui.open) { tab, selected in
                     Text(tab == .app ? appName : buds.isHeadphones ? "Headphones" : "Earbuds")
                         .font(.callout.weight(selected ? .semibold : .regular))
                         .foregroundStyle(selected ? Color.primary : Color.secondary)
@@ -174,7 +174,7 @@ private struct SettingChoice<Item: Hashable & Identifiable>: View {
     let pick: (Item) -> Void
 
     var body: some View {
-        LiquidSegmented(items: items, selection: picked, height: 22, onSelect: pick) { item, selected in
+        LiquidSegmented(items: items, selection: picked, onSelect: pick) { item, selected in
             Text(title(item)).font(.callout.weight(selected ? .semibold : .regular))
                 .foregroundStyle(selected ? Color.primary : Color.secondary)
                 .lineLimit(1)
@@ -208,6 +208,8 @@ private struct GeneralPage: View {
     @ObservedObject var model: AppModel
     @AppStorage("showHUD") private var showHUD = true
     @AppStorage(MenuBarWheel.key) private var wheel = false
+    @AppStorage("autoCheckUpdates") private var autoCheck = false
+    @ObservedObject private var updates = AppModel.shared.updates
 
     var body: some View {
         Form {
@@ -216,7 +218,22 @@ private struct GeneralPage: View {
                 SettingSwitch("Show a message when a shortcut changes something", on: $showHUD)
                 SettingSwitch("Scroll on the menu bar icon to change the volume", "A middle click mutes.", on: $wheel)
             }
-            Section("About") { LabeledContent("Version", value: UpdateChecker.currentVersion) }
+            Section("Updates") {
+                SettingRow("Version \(UpdateChecker.currentVersion)", updates.lastResult) {
+                    switch updates.install {
+                    case .downloading: ProgressView("Downloading…").controlSize(.small)
+                    case .installing: ProgressView("Installing…").controlSize(.small)
+                    case .idle, .failed:
+                        if let update = updates.available {
+                            SettingButton("Update to \(update.version)…") { updates.promptAndInstall() }
+                        } else {
+                            SettingButton(updates.checking ? "Checking…" : "Check Now") { updates.check() }.disabled(updates.checking)
+                        }
+                    }
+                }
+                SettingSwitch("Check once a day", "Asks GitHub for the latest version. Nothing is sent while this is off.", on: $autoCheck)
+                    .onChange(of: autoCheck) { _, on in if on { updates.check() } }
+            }
         }
         .formStyle(.grouped)
     }
@@ -514,7 +531,7 @@ private struct BudsPage: View {
                     }
                 }
             }
-            SetupSections(buds: buds, withGestures: false)
+            SetupSections(buds: buds)
             Section("For the curious") {
                 SettingSwitch("Show developer options", "Device details, the packet log and raw commands.", on: $model.developerMode)
             }

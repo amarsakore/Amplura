@@ -29,7 +29,7 @@ struct BudsGrid: Equatable {
         rest += [BudsSwitch.spatialAudio, .bassBoost, .vocalEnhance, .smartVolume, .wearDetection]
             .filter { buds.switches[$0] != nil }.map(BudsCell.setting)
         if buds.supports(.findBuds) { rest.append(.find) }
-        if buds.supports(.gestures) { rest.append(.gestures) }
+        if buds.supports(.gestures), buds.canStopGestures { rest.append(.gestures) }
         self.init(noise: buds.supports(.noiseControl), levels: !buds.availableLevels.isEmpty,
                   equalizer: buds.supports(.equalizer) && !buds.eqChoices.isEmpty, rest: rest + [.release])
     }
@@ -73,8 +73,8 @@ struct PairSwitch: View {
     private func label(_ pair: BudsController.Pair, _ selected: Bool) -> some View {
         let parts = wide ? AnyLayout(HStackLayout(spacing: 7)) : AnyLayout(VStackLayout(spacing: 0))
         return parts {
-            Text(pair.title).font(.popoverSelected).foregroundStyle(selected ? Color.primary : Color.quiet)
-            Text(detail(pair)).font(.popoverBody.monospacedDigit()).foregroundStyle(.secondary).layoutPriority(1)
+            Text(pair.title).font(.panelBody).foregroundStyle(selected ? Color.primary : Color.quiet)
+            Text(detail(pair)).font(.panelBody.monospacedDigit()).foregroundStyle(.secondary).layoutPriority(1)
         }
         .lineLimit(1)
         .minimumScaleFactor(0.85)
@@ -127,6 +127,24 @@ struct SteadyHeight: ViewModifier {
     }
 }
 
+/// What a part of the panel is about, above it.
+struct SectionLine<End: View>: View {
+    let symbol: String, title: String
+    var height = PanelStyle.button
+    @ViewBuilder let end: End
+
+    var body: some View {
+        HStack(spacing: PanelStyle.iconGap) {
+            Image(systemName: symbol).font(.system(size: 12, weight: .semibold)).foregroundStyle(.secondary)
+                .frame(width: PanelStyle.iconColumn).accessibilityHidden(true)
+            Text(title).font(.panelHeading).lineLimit(1).minimumScaleFactor(0.85).help(title)
+            Spacer(minLength: 8)
+            end
+        }
+        .frame(height: height)
+    }
+}
+
 /// Everything the buds can do, in the big panel.
 struct BudsSection: View {
     @ObservedObject var buds: BudsController
@@ -134,13 +152,13 @@ struct BudsSection: View {
     @StateObject private var equalizer = EQEditState()
 
     var body: some View {
-        VStack(spacing: 4) {
-            if buds.severalHere, !equalizer.editing { PairSwitch(buds: buds, sound: sound, wide: true).frame(height: 32) }
+        VStack(spacing: PanelStyle.rowGap) {
+            if buds.severalHere, !equalizer.editing { PairSwitch(buds: buds, sound: sound, wide: true).frame(height: PanelStyle.row) }
             if buds.link != .connected {
                 title { EmptyView() }
-                BudsControls(buds: buds, mainOnly: true).frame(minHeight: 32)
+                BudsControls(buds: buds).frame(minHeight: PanelStyle.row)
             } else if equalizer.editing {
-                BudsEqualizer(buds: buds, edit: equalizer).environment(\.cardsAreRows, true)
+                BudsEqualizer(buds: buds, edit: equalizer).padding(.vertical, PanelStyle.rowGap)
             } else {
                 let grid = BudsGrid(buds)
                 heading(grid)
@@ -151,9 +169,7 @@ struct BudsSection: View {
             }
         }
         .modifier(SteadyHeight(buds: buds))
-        .padding(.horizontal, PanelStyle.inset)
-        .padding(.vertical, PanelStyle.sectionPadding)
-        .cardSurface()
+        .panelSection(PanelStyle.rowPadding)
         .animation(AmpluraMenu.flow, value: equalizer.editing)
         .animation(AmpluraMenu.flow, value: buds.link)
         .animation(.spring(response: 0.42, dampingFraction: 0.74), value: buds.mode)
@@ -161,7 +177,7 @@ struct BudsSection: View {
     }
 
     private func column(_ cells: [BudsCell]) -> some View {
-        VStack(spacing: 4) { ForEach(cells) { cell($0) } }.frame(maxWidth: .infinity)
+        VStack(spacing: PanelStyle.rowGap) { ForEach(cells) { cell($0) } }.frame(maxWidth: .infinity)
     }
 
     // MARK: The line above
@@ -170,7 +186,7 @@ struct BudsSection: View {
         if grid.right.contains(.presets) {
             HStack(spacing: 2 * PanelStyle.inset) {
                 title { batteries }
-                line("slider.vertical.3", "Equalizer") {
+                SectionLine(symbol: "slider.vertical.3", title: "Equalizer", height: PanelStyle.row) {
                     if buds.supports(.customEQ) {
                         CardIconButton(symbol: "pencil", help: "Edit presets") { equalizer.start(buds) }
                     }
@@ -182,19 +198,12 @@ struct BudsSection: View {
     }
 
     private func title(@ViewBuilder _ end: () -> some View) -> some View {
-        line(buds.symbol, buds.isHeadphones ? "Headphones" : "Earbuds", end: end)
+        SectionLine(symbol: buds.symbol, title: isNamedAbove ? (buds.isHeadphones ? "Headphones" : "Earbuds") : buds.title,
+                    height: PanelStyle.row, end: end)
     }
 
-    private func line(_ symbol: String, _ title: String, @ViewBuilder end: () -> some View) -> some View {
-        HStack(spacing: PanelStyle.iconGap) {
-            Image(systemName: symbol).font(.system(size: 12, weight: .semibold)).foregroundStyle(.secondary)
-                .frame(width: PanelStyle.iconColumn).accessibilityHidden(true)
-            Text(title).font(.popoverHeading)
-            Spacer(minLength: 8)
-            end()
-        }
-        .frame(height: PanelStyle.roundButton)
-    }
+    /// By the header while they play, or by the switch between two pairs.
+    private var isNamedAbove: Bool { buds.severalHere || sound.current.map(buds.isOutput) ?? false }
 
     private var batteries: some View {
         HStack(spacing: 14) {
@@ -204,7 +213,7 @@ struct BudsSection: View {
                 BatteryLabel(symbol: "airpod.right", battery: buds.right)
             } else {
                 if buds.single != nil { BatteryLabel(symbol: buds.isHeadphones ? "headphones" : "earbuds", battery: buds.single) }
-                else { Text("No battery level").font(.popoverBody).foregroundStyle(.secondary) }
+                else { Text("No battery level").font(.panelBody).foregroundStyle(.secondary) }
                 BatteryLabel(caseOf: buds)
             }
         }
@@ -217,9 +226,9 @@ struct BudsSection: View {
     private func cell(_ cell: BudsCell) -> some View {
         Group {
             switch cell {
-            case .modes: NoiseModePicker(buds: buds, height: 22)
+            case .modes: NoiseModePicker(buds: buds)
             case .levels: NoiseLevelPicker(buds: buds)
-            case .presets: presets
+            case .presets: EQPresetRow(buds: buds, choices: buds.eqChoices, width: 290) { buds.selectEQ($0) }
             case .lowLatency:
                 toggle("Low latency", "For games and video", "gamecontroller", on: buds.gameMode ?? false) { buds.setGameMode($0) }
             case .setting(let setting):
@@ -240,18 +249,7 @@ struct BudsSection: View {
             }
         }
         .frame(maxWidth: .infinity)
-        .frame(height: 32)
-    }
-
-    /// Side by side when their names fit, or else a menu of the same width.
-    @ViewBuilder private var presets: some View {
-        if EQPresetRow.namesFitAsButtons(buds.eqChoices.map(\.name), width: 290) {
-            EQPresetRow(buds: buds, choices: buds.eqChoices, width: 290) { buds.selectEQ($0) }
-        } else {
-            MenuPill(title: buds.currentEQ?.name ?? "Choose a preset", fills: true) {
-                ForEach(buds.eqChoices) { choice in MenuCheck(choice.name, on: choice == buds.currentEQ) { buds.selectEQ(choice) } }
-            }
-        }
+        .frame(height: PanelStyle.row)
     }
 
     private func toggle(_ title: String, _ detail: String, _ symbol: String, on: Bool, set: @escaping (Bool) -> Void) -> some View {
@@ -260,7 +258,7 @@ struct BudsSection: View {
 
     private func button(_ title: String, _ detail: String, _ symbol: String, _ name: String, red: Bool = false, action: @escaping () -> Void) -> some View {
         BoxRow(title: title, subtitle: detail, symbol: symbol) {
-            Button(action: action) { Text(name).font(.popoverLabel).frame(minWidth: 42) }.panelPillButton().tint(red ? .red : nil)
+            Button(action: action) { Text(name).font(.panelBody).frame(minWidth: 42) }.panelPillButton().tint(red ? .red : nil)
         }
     }
 }

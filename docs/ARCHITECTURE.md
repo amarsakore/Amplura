@@ -1,9 +1,11 @@
 # Architecture
 
-Buds Control is one SwiftUI process with no dependencies, no helper and no server. This page describes how it's put
+Amplura is one SwiftUI process with no dependencies, no helper, no audio driver and no server. This page describes how it's put
 together. For what goes over the air, see [PROTOCOLS.md](PROTOCOLS.md).
 
 - [Layers](#layers)
+- [The interface](#the-interface)
+- [The mixer](#the-mixer)
 - [Finding the right driver](#finding-the-right-driver)
 - [Connection life cycle](#connection-life-cycle)
 - [Talking to the buds](#talking-to-the-buds)
@@ -19,9 +21,13 @@ together. For what goes over the air, see [PROTOCOLS.md](PROTOCOLS.md).
 ```mermaid
 flowchart TB
     subgraph App["App (SwiftUI)"]
-        M["main.swift<br>menu bar scene, command line"]
-        V["MenuView · MoreControls · SettingsView · HUD"]
+        M["main.swift<br>app, command line"]
+        V["GlassPanel · AmpluraMenu · AmpluraSettings · HUD"]
         AM["AppModel<br>shortcuts, notifications, preferences"]
+    end
+    subgraph Sound["Sound"]
+        MX["Mixer<br>settings for each app and output"]
+        ME["MixEngine<br>taps, effects, outputs"]
     end
     subgraph Core
         C["BudsController<br>link, reconnect, hand-over, pairs, saved EQs"]
@@ -32,30 +38,34 @@ flowchart TB
         O["OppoDriver"]
         BR["BrandDriver"]
         G["GaiaDriver"]
+        AP["AppleDriver"]
         BA["BasicDriver"]
     end
     subgraph System
         RF["IOBluetooth RFCOMM"]
         LE["LowEnergyLink<br>CoreBluetooth"]
-        CA["AudioRouting<br>CoreAudio"]
+        CA["CoreAudio"]
     end
     V --> AM --> C
+    V --> MX --> ME --> CA
     M --> AM
     C --> S
     C --> B
-    B --- O & BR & BA
+    B --- O & BR & AP & BA
     BR --- G
     C --> RF & LE & CA
 ```
 
 | Part | Files | Job |
 |---|---|---|
+| Sound | `Sound/` | [The mixer](#the-mixer), the panel and the settings window |
 | Controller | `BudsController.swift` | Everything that's the same for every pair: the link, retries, several pairs, hand-over, your EQ presets, remembered settings |
 | Driver interface | `BudsDriver.swift` | The driver list, the `BudsLink` protocol a driver talks through, and the base class |
 | Shared state | `BudsModel.swift` | `BudsState` and the modes, levels, gestures and switches all brands map to |
-| OnePlus, OPPO, realme | `OppoDriver.swift`, `OppoProtocol.swift`, `OppoDevices.swift`, `DeviceCatalog*.swift` | The HeyMelody protocol and its model catalog |
+| OnePlus, Oppo, Realme | `OppoDriver.swift`, `OppoProtocol.swift`, `OppoDevices.swift`, `DeviceCatalog*.swift` | The HeyMelody protocol and its model catalog |
 | Other brands | `Brands/` | One driver per protocol, on top of `BrandDriver` or `GaiaDriver` |
-| Everything else | `BasicDriver.swift`, `MacBattery.swift` | What works with any Bluetooth audio device |
+| AirPods | `Brands/AppleDriver.swift`, `MacEarbuds.swift` | What macOS itself offers for them |
+| Everything else | `BasicDriver.swift`, `MacEarbuds.swift` | What works with any Bluetooth audio device |
 
 Views read the buds' state straight from the controller (`buds.left`, `buds.mode`), which forwards to the driver's
 `BudsState` by dynamic member lookup. A driver sets `state` freely; only real changes are published, so an unchanged
@@ -64,12 +74,83 @@ reading costs no redraw.
 Everything runs on the main thread. Bluetooth callbacks that arrive elsewhere are moved there first, so drivers need no
 locks.
 
+## The interface
+
+- **The panel isn't a `MenuBarExtra`**, which puts its content on a flat grey box. `GlassPanel.swift` has the menu bar icon
+  and a clear window below it, never behind the notch. The window reaches the bottom of the screen and doesn't resize
+  while it's open; resizing it frame by frame made the panel jitter. Only the glass in it moves, on SwiftUI's own
+  animation. Clicks on the clear part go to whatever is behind and close the panel.
+- **One sheet, two sizes** (`PanelState.big`). Small when the app starts, and after that however it was left.
+- **The header is about what plays:** the buds with their battery ring when the sound goes to them, otherwise the output's
+  own symbol and volume. With one output the header already names it, so the list is left out.
+- **One grid** (`PanelStyle`). In both sizes icons are centred in a 30 pt column 14 pt from the edge, text starts 10 pt
+  after it, controls end 14 pt from the other edge, buttons, menus and fields are 24 pt high and selectors 28 pt. The small
+  panel has 12 pt beside every hairline and 8 pt between controls; the big one has 32 pt rows, 4 pt apart.
+- **The earbuds' part is laid out from what the pair can do** (`BudsGrid`): two columns of the same length on the same
+  lines. With an odd number, a way to the settings takes the last place, so no mix of features leaves a hole.
+- **Several pairs:** the controls are for the one the Mac plays to and follow it (`outputChanged`). `PairSwitch` shows them
+  side by side. A pair picked there stays (`picked`) until the sound goes somewhere else, and picking one doesn't move
+  the sound. The app talks to one pair at a time; the other's level is the one macOS has, or the last one the app read.
+  `SteadyHeight` keeps the panel from folding up while the other pair answers.
+- **A slider moves many times a second,** so levels are objects of their own (`SoundLevel`, `SourceState`) and only the row
+  that shows one follows it (`Following`). A menu is redrawn only when what it lists changes (`MenuContents`). Putting a
+  level back into a `@Published` of `SoundController` or `Mixer` makes every step redraw the whole panel, ten times the
+  work.
+- **Text has two styles:** headings (11 pt semibold) and everything else (10 pt medium). What's selected shows in its colour
+  and pill, never in bolder text.
+
+## The mixer
+
+```mermaid
+flowchart LR
+    P["Mixer<br>what should be heard"] -- plan --> E["MixEngine<br>makes it so"]
+    E --> T["TapInput<br>process tap per app"]
+    T --> D["MixDSP<br>filters, gain, even volume,<br>crossfeed, limiter"]
+    D --> R["Ring + resampler"] --> O["OutputBus<br>one per output"]
+```
+
+| File | What it does |
+|---|---|
+| `Mixer.swift` | The settings for each app and output, groups, quick configs, shortcuts, timed mutes, turning others down during calls, and the list of apps. Turns them and what's playing into a plan for the engine. |
+| `MixEngine.swift` | Makes what's heard match the plan: what is taken over, when, and where it plays. Starts over when Core Audio stalls. |
+| `MixParts.swift` | `TapInput` listens to apps with a Core Audio process tap; `OutputBus` mixes and plays on one output. |
+| `MixDSP.swift` | Filters, gain, even volume, crossfeed, a look-ahead limiter at −1 dBFS, the lock-free ring between the two and the resampler that keeps two clocks together. |
+| `MixSettings.swift` | What can be set for a source, the equalizer presets, and what it comes down to. |
+| `EffectUnits.swift`, `HeadphoneEQ.swift` | Audio Units (in their own process), and AutoEq's headphone profiles. |
+| `SoundApps.swift` | Which apps play, and where. Helpers count as the app they belong to. |
+| `SoundController.swift`, `SystemSounds.swift` | The Mac's output, microphone and alerts. |
+| `Recorder.swift` | Records the Mac or one app to `~/Music/Amplura`. |
+| `MixerViews.swift`, `EffectViews.swift`, `BudsSection.swift` | The big panel, the effects of a row, and the earbuds' part. |
+| `AmpluraSettings.swift`, `SoundLink.swift` | The settings window, and links. |
+
+Things that aren't obvious:
+
+- Sound that nothing is done to is left alone: it isn't tapped, has no delay and costs nothing. While nothing plays, nothing runs.
+- A tap mutes the original only while it's being read and belongs to the app's process, so if Amplura quits or crashes, macOS plays the normal sound by itself.
+- The tap sits in an aggregate device of its own. With the output in there too, Core Audio lines it up with that output, which on Bluetooth adds ~185 ms.
+- On several outputs at once, each tells how long a sound takes from the ring to the ear (`lag`), its own queue included, and the quicker ones wait for the slowest.
+- Amplura plays to the output itself. `BudsAudio.isRunning` therefore asks whether *other* apps are playing (`Playback.routed`), or the buds would never be handed to the phone when the Mac goes silent.
+- Siri's listener (`com.apple.CoreSpeech`) counts as playing on the speakers whenever anything else does, so it's ignored.
+- The booster's 125, 150, 175 and 200% play at 1.5, 2, 2.5 and 3 times the level. Below 100% an app's slider follows the ear (its square).
+- Outputs without a volume of their own get one from Amplura.
+- Even volume measures loudness without the lowest bass, aims for −18 dB, comes down in about a tenth of a second and up over two. Below −50 dB it holds still, so silence isn't turned up to hiss.
+- Crossfeed gives each ear some of the other side's lower sounds, 0.3 ms late. It only touches what differs between the sides, so voices in the middle stay as they are.
+- An app that plays and uses the microphone counts as in a call. Others go down a second after it begins and come back two seconds after it ends. Their own volume isn't changed.
+- An app taken out of the list leaves when it stops playing, whatever is set for it, and is back the next time it plays.
+- A quick config can start by itself, when an output connects or an app opens. Each output or app starts one config.
+- Headphone profiles are fetched from AutoEq on GitHub, and only when someone searches for one.
+
+**Links.** `open "amplura://config/Evening"` does what the panel does, for Shortcuts and scripts: `config/Name`,
+`output/Name`, `volume/50`, `volume/Spotify/50`, `mute`, `mute/Spotify`, `panel`.
+
+**What it can't do without a driver.** An app's sound can only be handed to another app as a microphone through a loopback driver. If one is installed, such as BlackHole, it shows under "To Other Apps" in an app's output menu. Effects on the microphone and groups that show up in System Settings would need one too.
+
 ## Finding the right driver
 
 `BudsDrivers.type(for:)` picks a driver for a paired device in this order:
 
 1. **Control service.** The first driver whose service UUID is in the device's SDP records. This also works for renamed
-   buds. EarFun comes before OPPO because the two share a service UUID, so EarFun's counts only with its name.
+   buds. EarFun comes before Oppo because the two share a service UUID, so EarFun's counts only with its name.
 2. **Not a speaker.** Phones, computers, loudspeakers and car stereos are dropped by Bluetooth device class.
 3. **Name.** The first driver that knows the Bluetooth name.
 4. **Anything else** with the headset or headphones device class gets `BasicDriver`.
@@ -108,7 +189,7 @@ Mac** and picking another pair page them.
 ## Talking to the buds
 
 A driver never touches Bluetooth. It gets a `BudsLink` with `write(_:)` and receives raw bytes in `received(_:)`. The link
-is an RFCOMM channel for most brands and a pair of GATT characteristics for JBL and boAt, found by
+is an RFCOMM channel for most brands and a pair of GATT characteristics for JBL and Boat, found by
 `LowEnergyLink`: macOS doesn't say which LE device belongs to which headset, so it matches the name, prefers the
 strongest signal, and then checks for the service.
 
@@ -132,9 +213,12 @@ case .equalizer:    state.eqID != nil && !(eqPresets.isEmpty && state.customEQs.
 case .lowLatency:   state.gameMode != nil
 ```
 
-- **OnePlus, OPPO and realme** buds send a bitmap of the commands they support. Only those are sent, and the catalog
+- **OnePlus, Oppo and Realme** buds send a bitmap of the commands they support. Only those are sent, and the catalog
   adds which noise modes and presets the model has.
 - **Sony** headphones send a list of functions, which decides what is asked.
+- **AirPods** have no channel of their own here: macOS knows their listening mode, what press and hold does and whether they
+  detect ears. The app reads that every 3 s while they're connected, and reads back each change, since the buds can turn it
+  down, for instance ANC with one bud out.
 - **Other brands** are asked for each documented setting, and what they answer is shown.
 
 Whether something is a pair of buds or headphones follows the same idea: left and right battery levels settle it, then
@@ -166,21 +250,24 @@ With multipoint, buds stay connected to both devices, but the phone often can't 
 |---|---|---|
 | The brand's protocol | Pairs with a driver | Left, right, case, charging |
 | Google Fast Pair message stream | Other earbuds that have the service; the app only listens | Left, right, case, charging |
+| macOS | AirPods | Left, right and case |
 | macOS | Everything else | Often one level, without charging |
 
-There is no public API for the macOS levels. The app checks that each property exists before reading it, so on a macOS
-version without them it shows no level instead of failing. Most buds report the case only while its lid is open, so the
+There is no public API for the macOS levels, nor for the AirPods' listening modes. The app checks that each property exists
+before using it, so on a macOS version without them it shows nothing instead of failing. Most buds report the case only while its lid is open, so the
 last level stays, dimmed, with its time in the tooltip.
 
 ## Storage, network and permissions
 
-- **Preferences** are in `UserDefaults` under `io.github.amarsakore.budscontrol`: options, shortcuts, your EQ presets, the
+- **Preferences** are in `UserDefaults` under `app.amplura.mac`: options, shortcuts, the mixer, your EQ presets, the
   last case level and remembered settings, the last three per pair by Bluetooth address.
+- **From Buds Control:** on the first launch its settings are copied. They're never written to.
 - **Packet log:** in memory only, and only while developer options are on.
 - **Network:** `api.github.com` for an update check and `github.com` for the download, when you ask or with the daily
-  check on (off by default). The app is ad-hoc signed, so an update is checked for the right bundle ID and a newer
+  check on (off by default), and `raw.githubusercontent.com` for AutoEq's headphone profiles, when you search for one. The app
+  is ad-hoc signed, so an update is checked for the right bundle ID and a newer
   version, not for a signature.
-- **Permissions:** Bluetooth, and notifications if you turn them on. Shortcuts use Carbon hot keys, which need no
+- **Permissions:** Bluetooth, System Audio Recording once you change an app's sound, and notifications if you turn them on. Shortcuts use Carbon hot keys, which need no
   Accessibility access.
 
 ## Testing
@@ -190,11 +277,16 @@ audio layers with simulated ones and runs the app's real sources:
 
 | Check | Result |
 |---|---|
-| Drivers against recorded messages (8 Samsung, 4 Sony, 24 Soundcore), over 1,000 Xiaomi login vectors and garbage input | 631 passed |
-| Ten models of other brands through the whole app: connect, read, change, disconnect, release, silent and refused channels | 202 passed |
-| Connection scenarios: sleep, several pairs, hand-over, fallback | 46 passed |
-| Touch & hold modes and dual connection, with simulated OnePlus, OPPO and realme buds | 143 passed |
-| Randomized OnePlus, OPPO and realme sessions, 1.5.0 against 2.0.0 | 2,000 identical |
-| Real OnePlus Buds 4: read everything, switch noise control, EQ and low latency, release and take back | passed on 2.0.0 |
+| AirPods, seven kinds: modes, refused changes, press and hold, an older macOS | 43 passed |
+| Ten models of other brands through the whole app: connect, read, change, disconnect, release, silent and refused channels | 212 passed |
+| Connection scenarios: sleep, hand-over, fallback, buds disconnected elsewhere | 59 passed |
+| Two pairs at once, with the sound moving between them | 38 passed |
+| Touch & hold modes and dual connection | 140 passed |
+| The sound engine with real apps and real taps, measured at the output: levels, filters, gaps, clicks, two outputs, recording | 41 passed |
+| Mixer, settings and the panel: what's saved, clicks, growing, closing | 88 passed |
+| Every mix of features, pairs and panel states, drawn and searched for gaps and cut-off text | 11,088 drawn, 0 wrong |
+| Drivers against recorded messages (8 Samsung, 4 Sony, 24 Soundcore), over 1,000 Xiaomi login vectors and garbage input | 631 passed on 2.0.0 |
+| Randomized OnePlus, Oppo and Realme sessions, 1.5.0 against 2.0.0 | 2,000 identical |
+| Real OnePlus Buds 4 and Galaxy Buds Pro | see [supported devices](SUPPORTED_DEVICES.md) |
 
 The recordings belong to other projects and aren't included here.

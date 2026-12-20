@@ -6,19 +6,19 @@ struct SoundCard: View {
     @ObservedObject var sound: SoundController
     @ObservedObject var buds: BudsController
     @ObservedObject private var mixer = Mixer.shared
-    /// The header already names the output in use, so on its own it needs no list.
-    let headerShowsOutput: Bool
 
     private var budsAreAway: Bool {
         (buds.released || buds.takingBack) && !sound.devices.contains(where: { buds.isOutput($0) })
     }
 
     var body: some View {
-        Card {
+        VStack(spacing: PanelStyle.gap) {
             volume
             SoundNotice(sound: sound)
-            if !headerShowsOutput || mixer.visibleOutputs.count > 1 || budsAreAway { outputs }
+            // The header already names the output in use, so on its own it needs no list.
+            if mixer.visibleOutputs.count > 1 || budsAreAway { outputs }
         }
+        .panelSection()
         .animation(.snappy(duration: 0.22), value: sound.devices)
         .animation(.snappy(duration: 0.22), value: sound.current)
         .animation(.snappy(duration: 0.22), value: sound.booster)
@@ -30,7 +30,7 @@ struct SoundCard: View {
     }
 
     private var outputs: some View {
-        VStack(spacing: 4) {
+        VStack(spacing: PanelStyle.gap - 4) {
             ForEach(mixer.visibleOutputs) { device in
                 OutputRow(symbol: buds.symbol(for: device), name: buds.name(of: device), selected: playsOn(device)) {
                     mixer.select(device)
@@ -61,7 +61,7 @@ struct SoundCard: View {
                 Image(systemName: sound.volumeSymbol, variableValue: level.volume)
                     .font(.system(size: 12, weight: .semibold))
                     .foregroundStyle(.secondary)
-                    .frame(width: PanelStyle.iconColumn, height: PanelStyle.roundButton)
+                    .frame(width: PanelStyle.iconColumn, height: PanelStyle.button)
                     .contentShape(Rectangle())
             }
             .buttonStyle(.plain)
@@ -114,7 +114,7 @@ struct SoundNotice: View {
         switch sound.booster {
         case .needsPermission:
             row("Changing sound needs audio recording") {
-                Button("Allow") { SoundPermission.openSettings() }.font(.popoverLabel).panelPillButton()
+                Button("Allow") { SoundPermission.openSettings() }.font(.panelBody).panelPillButton()
             }
         case .failed(let why): row("Playing without changes: \(why).") { EmptyView() }
         case .off, .waiting, .playing: EmptyView()
@@ -125,7 +125,7 @@ struct SoundNotice: View {
         HStack(spacing: PanelStyle.iconGap) {
             Image(systemName: "exclamationmark.triangle.fill").font(.system(size: 12, weight: .semibold))
                 .foregroundStyle(.orange).frame(width: PanelStyle.iconColumn)
-            Text(text).font(.popoverBody).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
+            Text(text).font(.panelBody).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
             Spacer(minLength: 4)
             button()
         }
@@ -151,15 +151,15 @@ private struct OutputRow: View {
                 Image(systemName: symbol)
                     .font(.system(size: 11, weight: .medium))
                     .foregroundStyle(!selected ? Color.primary : isDark ? Color.accentColor : .white)
-                    .frame(width: PanelStyle.roundButton, height: PanelStyle.roundButton)
+                    .frame(width: PanelStyle.button, height: PanelStyle.button)
                     .background(Circle().fill(!selected ? Color.primary.opacity(0.07) : isDark ? .white : .accentColor))
                     .overlay(Circle().strokeBorder(Color.primary.opacity(0.08), lineWidth: 0.5))
                     .frame(width: PanelStyle.iconColumn)
-                Text(name).font(.popoverBody).lineLimit(1)
+                Text(name).font(.panelBody).lineLimit(1)
                 Spacer(minLength: 4)
-                if let detail { Text(detail).font(.popoverBody).foregroundStyle(.secondary).lineLimit(1) }
+                if let detail { Text(detail).font(.panelBody).foregroundStyle(.secondary).lineLimit(1) }
             }
-            .frame(height: PanelStyle.roundButton + 4)
+            .frame(height: PanelStyle.button + 4)
             .padding(.horizontal, 6)
             .background(Capsule().fill(Color.primary.opacity(hover.inside ? 0.08 : 0)))
             .contentShape(Rectangle())
@@ -187,7 +187,7 @@ struct BoostButton: View {
             Chevrons()
                 .stroke(on ? Color.white : Color.quiet, style: StrokeStyle(lineWidth: 1.4, lineCap: .round, lineJoin: .round))
                 .frame(width: 8, height: 9)
-                .frame(width: CardIconButton.size, height: CardIconButton.size)
+                .frame(width: PanelStyle.button, height: PanelStyle.button)
                 .background(Circle().fill(Color.accentColor.opacity(on ? 1 : 0)))
                 .controlSurface(Circle())
                 .contentShape(Circle())

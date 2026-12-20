@@ -1,10 +1,39 @@
 # Changelog
 
-The full notes for each version are on the [releases page](https://github.com/amarsakore/BudsControl/releases).
+The full notes for each version are on the [releases page](https://github.com/amarsakore/Amplura/releases). Up to 2.0.1 the
+app was called Buds Control.
+
+## 3.0.0 (2026-12-20)
+
+Buds Control is now **Amplura**: the same controls for your earbuds, and a whole audio suite for the Mac around them.
+
+**Added: the sound of your Mac**
+- A mixer: each app has its own volume, mute, output, effects and level meter.
+- A booster for each output, and up to 4 times the level for a single app, with a look-ahead limiter at −1 dBFS.
+- Effects for an app, or for everything on an output: 10-band equalizer with 23 presets, headphone correction from AutoEq
+  or a file, even volume, full sound at low volume, crossfeed, stereo width, balance and Audio Units.
+- Output groups, an order for your outputs, and a volume for outputs that have none.
+- Quick configs, by click, shortcut, output or app. Links for Shortcuts and scripts (`amplura://`).
+- Recording, the microphone's level, alerts, sample rates, timed mutes, and other apps stepping back during calls.
+- No audio driver to install. Sound you don't change isn't touched.
+
+**Added: your earbuds**
+- AirPods: noise control with Adaptive, what press and hold does, ear detection and battery. Not yet tested on a real pair.
+- Two connected pairs side by side. The controls follow the one that plays.
+
+**Changed**
+- A new panel in two sizes, new settings with the earbuds in a section of their own, and a new icon.
+- The menu bar icon shows the earbuds with their battery when they play, and the output's own symbol otherwise.
+- **Switch to** lists only pairs that are connected.
+- Brand names are written the same way everywhere.
+- Needs macOS 14.2 or later. Settings from Buds Control are copied on the first launch.
+
+**Fixed**
+- Galaxy Buds: the app says when a noise mode needs both buds in, and keeps the strength of ANC. Tested on Galaxy Buds Pro.
 
 ## 2.0.1 (2026-12-19)
 
-**Added**, on OnePlus, OPPO and realme buds that have them
+**Added**, on OnePlus, Oppo and Realme buds that have them
 - Choose which noise modes touch & hold switches between.
 - Dual connection: a switch, and the devices the buds know.
 
@@ -13,8 +42,8 @@ The full notes for each version are on the [releases page](https://github.com/am
 Buds Control is now universal: it works with earbuds and headphones of every brand.
 
 **Added**
-- Controls for 17 more brands: Samsung, Sony, Soundcore, Huawei/Honor, Nothing/CMF, Xiaomi/Redmi, Bose, Sennheiser, boAt,
-  JBL, Jabra, EarFun, SOUNDPEATS, Moondrop, 1MORE, UGREEN and Baseus. Not yet tested on real hardware.
+- Controls for 17 more brands: Samsung, Sony, Soundcore, Huawei/Honor, Nothing/CMF, Xiaomi/Redmi, Bose, Sennheiser, Boat,
+  JBL, Jabra, EarFun, SoundPeats, Moondrop, 1More, Ugreen and Baseus. Not yet tested on real hardware.
 - Battery, sound output and switching to your phone for any other Bluetooth earbuds or headphones, with the case and
   charging on those that have Google Fast Pair.
 - Over-ear headphones get their own icon, wording and one battery level.
@@ -32,7 +61,7 @@ Buds Control is now universal: it works with earbuds and headphones of every bra
 ## 1.5.0 (2026-12-18)
 
 - 3D audio, bass boost and its level, auto play and pause, smart volume, clear voices, prompt volume and firmware version.
-- 23 more OnePlus, OPPO and realme models, matched by Bluetooth name first.
+- 23 more OnePlus, Oppo and Realme models, matched by Bluetooth name first.
 - Sends only what the buds say they support, and answers the requests some models make when they connect.
 
 ## 1.4.1 (2026-12-18)
@@ -46,7 +75,7 @@ Buds Control is now universal: it works with earbuds and headphones of every bra
 - Switch between this Mac and a phone, by hand or automatically.
 - Battery percentage in the menu bar, a low-battery notification and an update checker.
 - Your own equalizer presets, Stop gestures, Golden Sound and the ear tip fit check.
-- realme Buds Air 5 noise control. No more reconnect storms. The packet log stays in memory.
+- Realme Buds Air 5 noise control. No more reconnect storms. The packet log stays in memory.
 
 ## 1.3.5 (2026-11-14)
 
@@ -70,7 +99,7 @@ Buds Control is now universal: it works with earbuds and headphones of every bra
 
 ## 1.3.0 (2026-11-09)
 
-- OnePlus, Nord, OPPO Enco and realme earbuds: 105 models, each with only its own settings.
+- OnePlus, Nord, Oppo Enco and Realme earbuds: 105 models, each with only its own settings.
 
 ## 1.2.0 (2026-11-09)
 

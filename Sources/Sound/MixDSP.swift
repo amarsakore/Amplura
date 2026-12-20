@@ -200,9 +200,6 @@ final class Chain {
         ceiling = new.loud ? Self.threshold : 1
     }
 
-    /// Whether it would change anything, or still has a change to finish.
-    var isIdle: Bool { values == .untouched && settling <= 0 && lift == 0 && crossing == 0 && abs(mix[0] - 1) < 1e-3 && abs(mix[1] - 1) < 1e-3 }
-
     func process(_ s: Stereo, frames: Int) {
         var done = 0
         while done < frames {

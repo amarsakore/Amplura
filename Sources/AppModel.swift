@@ -3,8 +3,8 @@ import Foundation
 import ServiceManagement
 import SwiftUI
 
-/// The name on the app, "Buds Control" or "Amplura".
-let appName = Bundle.main.object(forInfoDictionaryKey: "CFBundleDisplayName") as? String ?? "Buds Control"
+/// The name on the app. A test copy has another one, see build.sh.
+let appName = Bundle.main.object(forInfoDictionaryKey: "CFBundleDisplayName") as? String ?? "Amplura"
 
 /// Shared app state: the buds connection, global shortcuts and the developer packet log.
 final class AppModel: ObservableObject {
@@ -54,14 +54,10 @@ final class AppModel: ObservableObject {
         SoundOutput.shared.$changes.dropFirst().receive(on: DispatchQueue.main)
             .sink { [weak self] _ in
                 self?.buds.soundDevicesChanged()
-                #if AMPLURA  // a second pair came or went
                 self?.buds.listPairs()
-                #endif
             }
             .store(in: &observers)
-        #if !AMPLURA  // the releases are Buds Control's and would replace this app
         updates.startAutomaticChecks { UserDefaults.standard.bool(forKey: "autoCheckUpdates") }
-        #endif
     }
 
     private func observeForNotifications() {
@@ -132,9 +128,7 @@ final class AppModel: ObservableObject {
             if !ok { taken.insert(action) }
         }
         if taken != conflicts { conflicts = taken }
-        #if AMPLURA
         Mixer.shared.registerShortcuts()
-        #endif
     }
 
     private func saveShortcuts() {
