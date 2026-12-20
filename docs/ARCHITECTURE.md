@@ -1,7 +1,7 @@
 # Architecture
 
-Amplura is one SwiftUI process with no dependencies, no helper, no audio driver and no server. This page describes how it's put
-together. For what goes over the air, see [PROTOCOLS.md](PROTOCOLS.md).
+Amplura is one SwiftUI process with no dependencies, no helper, no audio driver and no server. This page describes how the code is
+organised. For the Bluetooth messages of each brand, see [PROTOCOLS.md](PROTOCOLS.md).
 
 - [Layers](#layers)
 - [The interface](#the-interface)
@@ -9,7 +9,7 @@ together. For what goes over the air, see [PROTOCOLS.md](PROTOCOLS.md).
 - [Finding the right driver](#finding-the-right-driver)
 - [Connection life cycle](#connection-life-cycle)
 - [Talking to the buds](#talking-to-the-buds)
-- [Showing only what exists](#showing-only-what-exists)
+- [Showing only what a pair has](#showing-only-what-a-pair-has)
 - [When a pair doesn't answer](#when-a-pair-doesnt-answer)
 - [Handing over between the Mac and a phone](#handing-over-between-the-mac-and-a-phone)
 - [Battery](#battery)
@@ -80,20 +80,20 @@ locks.
   and a clear window below it, never behind the notch. The window reaches the bottom of the screen and doesn't resize
   while it's open; resizing it frame by frame made the panel jitter. Only the glass in it moves, on SwiftUI's own
   animation. Clicks on the clear part go to whatever is behind and close the panel.
-- **Closed windows hold nothing.** SwiftUI keeps the views of a closed window, which is most of the app's memory, so
+- **Closed windows are removed from memory.** SwiftUI keeps the views of a closed window, which is most of the app's memory, so
   `GlassPanel` throws its hosting view away 20 s after closing and makes it again when the pointer reaches the icon (40 to
   160 ms). `SettingsWindow` exists only while it's open. For the same reason the app has no SwiftUI scenes: AppKit
   starts it (`AmpluraApp.main`), and `MainMenu` provides ⌘W, ⌘, and the shortcuts for editing text.
 - **`MallocSpaceEfficient`** in the Info.plist makes macOS's allocator give freed memory back. Apple doesn't document it; where
   it's unknown it does nothing.
-- **One sheet, two sizes** (`PanelState.big`). Small when the app starts, and after that however it was left.
-- **The header is about what plays:** the buds with their battery ring when the sound goes to them, otherwise the output's
+- **One panel, two sizes** (`PanelState.big`). It's small when the app starts. After that it opens in the size it last had.
+- **The header shows the current output:** the buds with their battery ring when the sound goes to them, otherwise the output's
   own symbol and volume. With one output the header already names it, so the list is left out.
 - **One grid** (`PanelStyle`). In both sizes icons are centred in a 30 pt column 14 pt from the edge, text starts 10 pt
   after it, controls end 14 pt from the other edge, buttons, menus and fields are 24 pt high and selectors 28 pt. The small
   panel has 12 pt beside every hairline and 8 pt between controls; the big one has 32 pt rows, 4 pt apart.
 - **The earbuds' part is laid out from what the pair can do** (`BudsGrid`): two columns of the same length on the same
-  lines. With an odd number, a way to the settings takes the last place, so no mix of features leaves a hole.
+  lines. With an odd number of controls, a button that opens Settings fills the last place, so there's never an empty gap.
 - **Several pairs:** the controls are for the one the Mac plays to and follow it (`outputChanged`). `PairSwitch` shows them
   side by side. A pair picked there stays (`picked`) until the sound goes somewhere else, and picking one doesn't move
   the sound. The app talks to one pair at a time; the other's level is the one macOS has, or the last one the app read.
@@ -109,7 +109,7 @@ locks.
 
 ```mermaid
 flowchart LR
-    P["Mixer<br>what should be heard"] -- plan --> E["MixEngine<br>makes it so"]
+    P["Mixer<br>decides how each app should sound"] -- plan --> E["MixEngine<br>changes the sound to match"]
     E --> T["TapInput<br>process tap per app"]
     T --> D["MixDSP<br>filters, gain, even volume,<br>crossfeed, limiter"]
     D --> R["Ring + resampler"] --> O["OutputBus<br>one per output"]
@@ -118,10 +118,10 @@ flowchart LR
 | File | What it does |
 |---|---|
 | `Mixer.swift` | The settings for each app and output, groups, quick configs, shortcuts, timed mutes, turning others down during calls, and the list of apps. Turns them and what's playing into a plan for the engine. |
-| `MixEngine.swift` | Makes what's heard match the plan: what is taken over, when, and where it plays. Starts over when Core Audio stalls. |
+| `MixEngine.swift` | Carries out the plan: which apps it taps, when, and on which output they play. Restarts when Core Audio stops responding. |
 | `MixParts.swift` | `TapInput` listens to apps with a Core Audio process tap; `OutputBus` mixes and plays on one output. |
 | `MixDSP.swift` | Filters, gain, even volume, crossfeed, a look-ahead limiter at −1 dBFS, the lock-free ring between the two and the resampler that keeps two clocks together. |
-| `MixSettings.swift` | What can be set for a source, the equalizer presets, and what it comes down to. |
+| `MixSettings.swift` | The settings of an app or output, the equalizer presets, and the filters and levels calculated from them. |
 | `EffectUnits.swift`, `HeadphoneEQ.swift` | Audio Units (in their own process), and AutoEq's headphone profiles. |
 | `SoundApps.swift` | Which apps play, and where. Helpers count as the app they belong to. |
 | `SoundController.swift`, `SystemSounds.swift` | The Mac's output, microphone and alerts. |
@@ -131,7 +131,7 @@ flowchart LR
 
 Things that aren't obvious:
 
-- Sound that nothing is done to is left alone: it isn't tapped, has no delay and costs nothing. While nothing plays, nothing runs.
+- If you change nothing about an app, its sound isn't tapped: it has no delay and uses no processor time. While nothing plays, the engine is stopped.
 - A tap mutes the original only while it's being read and belongs to the app's process, so if Amplura quits or crashes, macOS plays the normal sound by itself.
 - The tap sits in an aggregate device of its own. With the output in there too, Core Audio lines it up with that output, which on Bluetooth adds ~185 ms.
 - On several outputs at once, each tells how long a sound takes from the ring to the ear (`lag`), its own queue included, and the quicker ones wait for the slowest.
@@ -139,10 +139,10 @@ Things that aren't obvious:
 - Siri's listener (`com.apple.CoreSpeech`) counts as playing on the speakers whenever anything else does, so it's ignored.
 - The booster's 125, 150, 175 and 200% play at 1.5, 2, 2.5 and 3 times the level. Below 100% an app's slider follows the ear (its square).
 - Outputs without a volume of their own get one from Amplura. So do those whose volume can be read but not set.
-- Even volume measures loudness without the lowest bass, aims for −18 dB, comes down in about a tenth of a second and up over two. Below −50 dB it holds still, so silence isn't turned up to hiss.
+- Even volume measures loudness without the lowest bass, aims for −18 dB, turns loud parts down in about a tenth of a second and quiet parts up over two seconds. Below −50 dB it holds still, so silence isn't turned up to hiss.
 - Crossfeed gives each ear some of the other side's lower sounds, 0.3 ms late. It only touches what differs between the sides, so voices in the middle stay as they are.
-- An app that plays and uses the microphone counts as in a call. Others go down a second after it begins and come back two seconds after it ends. Their own volume isn't changed.
-- An app taken out of the list leaves when it stops playing, whatever is set for it, and is back the next time it plays.
+- An app that plays and uses the microphone counts as in a call. Other apps get quieter one second after the call begins and return to normal two seconds after it ends. Their saved volume isn't changed.
+- An app you remove from the list disappears when it stops playing, even if it has settings. It appears again the next time it plays.
 - A quick config can start by itself, when an output connects or an app opens. Each output or app starts one config.
 - Headphone profiles are fetched from AutoEq on GitHub, and only when someone searches for one.
 
@@ -180,7 +180,7 @@ stateDiagram-v2
 ```
 
 The app never asks buds to connect on its own. It waits for macOS to connect them; only **Reconnect**, **Use on this
-Mac** and picking another pair page them.
+Mac** and picking another pair make the app ask them to connect.
 
 | Situation | What happens |
 |---|---|
@@ -188,11 +188,11 @@ Mac** and picking another pair page them.
 | A channel doesn't open in 3 s | Try the next channel the device advertises |
 | Stuck in "Connecting…" for 8 s | Start over |
 | Two failed opens in a row | Wait 6 s, then 12 s, and so on up to 5 minutes. A real connect event resets it |
-| A request gets no answer in 3 s | The link is dead; reconnect |
+| A request gets no answer in 3 s | Treat the link as lost and reconnect |
 | The Mac wakes | Send a refresh after 2 s. A live link is left alone, a dead one is replaced |
 | macOS reopens a channel by itself | Adopt it. Asking for it again would only get "already connected" |
-| Every 3 s | Safety net: if the buds are here and the app isn't talking to them, connect |
-| Every 30 s | Read what can change without the buds saying so |
+| Every 3 s | If the buds are connected to the Mac but the app has no link to them, connect |
+| Every 30 s | Read the settings that can change without the buds reporting it |
 
 ## Talking to the buds
 
@@ -211,9 +211,9 @@ link has changed since.
 
 Settings change on screen at once and are corrected if the buds disagree.
 
-## Showing only what exists
+## Showing only what a pair has
 
-A control needs evidence from the pair itself:
+A control appears only when the pair has reported the setting behind it:
 
 ```swift
 case .noiseControl: state.mode != nil && !noiseModes.isEmpty
@@ -234,8 +234,8 @@ the Bluetooth name, then a single level. The icons, the wording and the battery 
 
 ## When a pair doesn't answer
 
-Drivers for other brands were written from documentation, so a model may behave differently from what's known. The buds
-must never be worse off for that:
+Drivers for other brands were written from documentation, so a model may behave differently from what they say. In
+that case the pair still has to work with the basics:
 
 - If the control channel fails to open twice (once over LE), or opens but tells the driver nothing within 6 s, the pair
   gets `BasicDriver` until it connects again or you choose **Reconnect**.
@@ -248,7 +248,7 @@ With multipoint, buds stay connected to both devices, but the phone often can't 
 
 - **Release to phone** closes the control channel and the Mac's Bluetooth connection. The Mac stays paired.
 - **Use on this Mac** pages the buds every 4 s for up to 30 s, opens the channel and makes them the sound output again.
-- **On its own (optional):** if the Mac has played nothing for a while and the buds report another connected device, they're
+- **Automatically (optional):** if the Mac has played nothing for a while and the buds report another connected device, they're
   released after a countdown you can cancel. When something then plays on the Mac for 2 s, the speakers are muted and the
   buds brought back. The speakers are never left muted for more than 20 s, or when the app quits.
 
@@ -286,14 +286,14 @@ audio layers with simulated ones and runs the app's real sources:
 | Check | Result |
 |---|---|
 | AirPods, seven kinds: modes, refused changes, press and hold, an older macOS | 43 passed |
-| Ten models of other brands through the whole app: connect, read, change, disconnect, release, silent and refused channels | 212 passed |
+| Ten models of other brands through the whole app: connect, read, change, disconnect, release, and pairs that don't answer or refuse the connection | 212 passed |
 | Connection scenarios: sleep, hand-over, fallback, buds disconnected elsewhere | 59 passed |
 | Two pairs at once, with the sound moving between them | 38 passed |
 | Touch & hold modes and dual connection | 143 passed |
 | The sound engine with real apps and real taps, measured at the output: levels, filters, gaps, clicks, two outputs, recording | 41 passed |
 | One bud in the case, replayed from a recording of real Buds 4 | 11 passed |
 | Mixer, settings, virtual devices and the panel: what's saved, clicks, growing, closing | 114 passed |
-| Every mix of features, pairs and panel states, drawn and searched for gaps and cut-off text | 18,480 drawn, 0 wrong |
+| Every combination of features, pairs and panel states, drawn and searched for gaps and cut-off text | 18,480 drawings, 0 problems |
 | Drivers against recorded messages (8 Samsung, 4 Sony, 24 Soundcore), over 1,000 Xiaomi login vectors and garbage input | 631 passed on 2.0.0 |
 | Randomized OnePlus, Oppo and Realme sessions, 1.5.0 against 2.0.0 | 2,000 identical |
 | Real OnePlus Buds 4 and Galaxy Buds Pro | see [supported devices](SUPPORTED_DEVICES.md) |

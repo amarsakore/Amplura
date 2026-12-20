@@ -3,8 +3,8 @@
 <h1 align="center">Amplura</h1>
 
 <p align="center"><b>The ultimate audio suite for your Mac.</b><br>
-A mixer for every app, a clean booster, studio effects, and full control of your earbuds.<br>
-One menu bar app instead of three. Free and open source.</p>
+Change the volume of each app, make things louder, add effects, and control your earbuds.<br>
+All in one menu bar app. Free and open source.</p>
 
 <p align="center">
 <a href="../../releases/latest"><img src="https://img.shields.io/github/v/release/amarsakore/Amplura?label=release&color=5b4bf0" alt="Latest release"></a>
@@ -30,53 +30,57 @@ One menu bar app instead of three. Free and open source.</p>
 <img src="docs/images/hero.jpg" alt="Amplura in both sizes: the small panel with volume, outputs and noise control, and the full one with a mixer for every app, effects and the earbuds">
 </picture></p>
 
-<p align="center"><sub>The app's own interface, drawn with simulated devices. One click on ↔ turns the small panel into the full one.</sub></p>
+<p align="center"><sub>The small panel and the full panel. Click ↔ to switch between them. The pictures show the real app with simulated devices.</sub></p>
 
 ## Everything you hear, in one place
 
-macOS gives you one volume slider. Earbud makers give you a phone app. Sound utilities stop where your earbuds begin.
-Amplura does all of it, from one icon in the menu bar:
+macOS has one volume slider for all apps. To control your earbuds, you need the maker's app on your phone. Amplura gives
+you both in one place, from an icon in the menu bar:
 
 | | |
 |---|---|
-| 🎚 **Mix** | Every app gets its own volume, mute, output and effects |
-| 🚀 **Boost** | Up to 4× the level, with a look-ahead limiter that keeps peaks from distorting |
-| 🎛 **Shape** | 10-band equalizer, thousands of headphone profiles, crossfeed, even volume, Audio Units |
-| 🎧 **Control** | Noise control, battery, gestures and more, as your pair allows: AirPods and 24 other brands |
-| ⚡️ **Automate** | Quick configs, global shortcuts, links for scripts, switching between Mac and phone |
-| 🪶 **Stay light** | A 5 MB download, 13 MB of memory after it starts and next to no CPU at rest. [How](#light-on-your-mac) |
+| 🎚 **Mix** | Set the volume, output and effects of each app separately |
+| 🚀 **Boost** | Play a quiet app at up to 4 times its normal level. A limiter keeps loud moments from distorting |
+| 🎛 **Shape** | A 10-band equalizer, corrections for thousands of headphones, and more effects |
+| 🎧 **Control** | Noise control, battery, gestures and more for AirPods and 24 other brands. What you see depends on your model |
+| ⚡️ **Automate** | Save your setups, use keyboard shortcuts, and move your earbuds between Mac and phone |
+| 🪶 **Stay light** | A 5 MB download that uses 13 MB of memory after it starts, and almost no processor time when idle. [How](#light-on-your-mac) |
 
 > [!NOTE]
 > **Why “Amplura”?** *Ampl*ify + *pura*, Latin for *pure*. It began as a sound booster with one rule: louder must still
-> sound clean. That rule now covers the whole chain, so whatever you turn up is limited at −1 dBFS, and whatever you
-> don't touch isn't processed at all. The icon is the same idea: sound bars that rise into an **A**.
+> sound clean. The rule still holds. A limiter keeps everything you turn up from distorting, and apps you don't change
+> aren't processed at all. The icon shows the same idea: sound bars that form the letter **A**.
 
 ## Features
 
-### Small when you need a second, full when you need it all
+### Two sizes: a small panel and a full one
 
-The small panel has what you reach for daily. It follows what's connected, and shows only what that pair can do.
+The small panel has what you use every day. It shows the earbuds that are connected, with only the controls that model
+has. Click ↔ for the full panel, with every app, the effects and all earbud controls.
 
 <p align="center"><picture>
 <source media="(prefers-color-scheme: light)" srcset="docs/images/compact-light.jpg">
 <img src="docs/images/compact.jpg" alt="The small panel with OnePlus Buds 4, AirPods Pro, Galaxy Buds2 Pro, Sony WH-1000XM3, two pairs at once, and the speakers of the Mac">
 </picture></p>
 
-### A real mixer
+### A mixer for your Mac
 
-- **Each app's own volume**, mute and level meter, with your favourites always in the list
-- **Each app's own output:** music on the speakers, the call in your ears
-- **Output groups:** play on several outputs at once, kept within 3 ms of each other in our test on two
-- **Microphone and alerts** in the same list, and which app is using the microphone right now
-- **Calls come first:** if you like, other apps step back when a call starts and return when it ends
-- **Every output your Mac has:** speakers, headphones, TVs, monitors, AirPlay once macOS is connected to it, and virtual
-  devices such as BlackHole, Zoom's or a Multi-Output Device. One switch hides the virtual ones
-- **A volume for outputs without one**, such as many TVs and monitors, with shortcuts that work where the keyboard's volume
-  keys don't
-- **Record** the whole Mac or a single app, as it plays, to an audio file
-- **Mute for** a while, and an app comes back by itself
+- **A volume for each app**, with its own mute button and level meter. Your favourite apps always stay in the list
+- **An output for each app:** for example, music on the speakers and the call in your earbuds
+- **Several outputs at once:** group outputs to play the same sound on all of them. In our test, two outputs stayed
+  within 3 ms of each other
+- **Microphone and alert sounds:** set their volume and device in the same list, and see which app is using the
+  microphone
+- **Quieter during calls:** if you turn this on, other apps get quieter when a call starts and go back to normal when it
+  ends
+- **All your outputs in one list:** speakers, headphones, TVs, monitors, and virtual devices such as BlackHole or
+  Zoom's. You can hide the virtual ones. AirPlay devices appear once your Mac is connected to them
+- **Volume for TVs and monitors:** for many of them, the Mac's volume keys do nothing. Amplura adds a volume slider, and
+  shortcuts you can set for it
+- **Recording:** save the sound of the whole Mac, or of one app, to an audio file
+- **Timed mute:** silence an app or the whole Mac for 30 seconds to 10 minutes. The sound comes back by itself
 
-### Effects for one app, or for everything
+### Effects for one app or for all sound
 
 <p align="center"><picture>
 <source media="(prefers-color-scheme: light)" srcset="docs/images/effects-light.jpg">
@@ -85,41 +89,47 @@ The small panel has what you reach for daily. It follows what's connected, and s
 
 | Effect | What it does |
 |---|---|
-| **Booster** | 125 to 200% for an output or an app, one click on or off |
-| **Extra loud** | 2×, 3× or 4× for an app that plays too quietly |
-| **Equalizer** | 10 bands, 23 presets, and your own by name |
-| **Headphone EQ** | Corrects your headphones' own sound, from the [AutoEq](https://github.com/jaakkopasanen/AutoEq) collection or a file |
-| **Even volume** | Softens loud parts and lifts quiet ones, for films at night and uneven podcasts |
-| **Full sound** | Brings back the bass that ears lose at low volume |
-| **Crossfeed** | Headphones sound more like speakers, and tire you less |
-| **Stereo width, balance, pan** | From mono to extra wide, and to either side |
-| **Audio Units** | Any AU effect on your Mac, with its own window, in a process of its own |
+| **Booster** | Makes an output or an app louder with one click. You choose how much: 125, 150, 175 or 200% |
+| **Extra loud** | Plays an app that's too quiet at 2, 3 or 4 times its normal level |
+| **Equalizer** | 10 bands and 23 presets. You can save your own presets too |
+| **Headphone EQ** | Corrects the sound of your headphones, with a profile for your model from the [AutoEq](https://github.com/jaakkopasanen/AutoEq) collection or from a file |
+| **Even volume** | Makes loud parts quieter and quiet parts louder. Useful for films at night, or podcasts where one person is quieter |
+| **Fuller sound at low volume** | Adds bass and treble when you listen quietly, because ears hear less of them then |
+| **Crossfeed** | Mixes a little of the left and right sound together, so headphones sound more like speakers and are less tiring |
+| **Stereo width** | Makes the sound narrower, down to mono, or wider |
+| **Balance and pan** | Moves the sound to the left or right |
+| **Audio Units** | Uses any Audio Unit (AU) effect installed on your Mac, with its own window |
 
 ### Your earbuds, without the phone app
 
-- **Noise control** in one click: Off, Transparency and ANC, with the levels your model has
-- **Battery** for left, right and case, with a ring around the menu bar icon and an alert when it's low. A bud that's in
-  the case says so, and the ring counts the one you're using
-- **Their own equalizer:** built-in presets and custom ones, with 3 to 10 bands
-- **Two pairs at once**, side by side. The controls follow the one that plays
-- **Mac to phone and back:** *Release to phone* hands them over, *Use on this Mac* brings them back, by click, shortcut
-  or on its own
-- **Gestures:** what each tap, hold and slide does, which modes a hold goes through, or all of them off
-- **Extras** where the pair has them: low latency, 3D audio, bass boost, smart volume, auto pause, dual connection, ear
-  tip fit check, Golden Sound, find my earbuds
+- **Noise control:** switch between Off, Transparency and ANC (noise cancelling), and choose its strength if your model
+  has levels
+- **Battery** of the left bud, the right bud and the case. The menu bar icon shows it as a ring, and you get a message
+  when it's low. If one bud is in the case, it says “In case”, and the ring shows the bud you're using
+- **Equalizer of the earbuds:** their built-in presets and your own, with 3 to 10 bands depending on the model
+- **Two pairs at once:** both show side by side, and the controls are for the pair that's playing
+- **Mac to phone and back:** *Release to phone* hands the earbuds to your phone, and *Use on this Mac* brings them back.
+  You can also use a shortcut, or let it happen automatically
+- **Gestures:** choose what taps, holds and slides do, and which noise modes a long press switches between. You can also
+  turn all gestures off
+- **More, if your model has it:** low latency, 3D audio, bass boost, smart volume, pausing when you take a bud out,
+  connecting to two devices, an ear tip fit test, Golden Sound (tunes the sound to your hearing), and a sound to find
+  lost earbuds
 
-### Made to be left alone
+### Set it up once
 
-- **Quick configs** save how everything sounds now. Start one by click, by shortcut, when an output connects or when an
-  app opens
-- **Your own output order:** when something connects or leaves, the Mac plays on the first one you listed
-- **Global shortcuts** for the panel, the output and its volume, the microphone, the playing app and every noise mode. No
-  Accessibility access
-- **Links** for Shortcuts, Raycast and scripts, such as `amplura://volume/Spotify/50`
-- **Native:** SwiftUI and Liquid Glass on macOS 26 and later, plain materials before that, light and dark
+- **Quick configs:** save your current outputs, volumes and effects, and bring them back later with a click or a
+  shortcut. A config can also start by itself when you connect an output or open an app
+- **Your order of outputs:** put your outputs in the order you prefer. When you connect or disconnect one, the Mac
+  switches to the first one on your list that's connected
+- **Keyboard shortcuts that work in every app:** open the panel, change the output or its volume, mute the microphone,
+  change the volume of the app that's playing, or switch the noise mode. They don't need Accessibility access
+- **Links for Shortcuts, Raycast and scripts:** for example, `amplura://volume/Spotify/50` sets Spotify to 50%
+- **Made for macOS:** written in Swift, with Liquid Glass on macOS 26 and later and blurred panels on older versions. It
+  follows light and dark mode
 
 <details>
-<summary><b>See every settings page</b></summary>
+<summary><b>See all settings pages</b></summary>
 
 <br>
 
@@ -136,8 +146,8 @@ The small panel has what you reach for daily. It follows what's connected, and s
 
 ## How it compares
 
-There are excellent sound apps for the Mac. As far as we know, none of them combines
-a per-app mixer with the controls of earbuds from many brands.
+There are excellent sound apps for the Mac. As far as we know, no other one has both a volume for each app and controls
+for earbuds from many brands.
 
 | | **Amplura 3.1** | SoundSource 6.3 | eqMac 1.9 | Boom 3D 3.0 | FineTune 1.9 | AirBuddy 3 |
 |---|:---:|:---:|:---:|:---:|:---:|:---:|
@@ -148,13 +158,13 @@ a per-app mixer with the controls of earbuds from many brands.
 | Louder than 100% | ✅ | ✅ | ✅ | ✅ | ✅ | – |
 | Headphone correction | ✅ | ✅ | ✅ | – | ✅ | – |
 | Audio Units | ✅ | ✅ | Pro | – | – | – |
-| Several outputs at once | ✅ | ✅ | macOS's own | – | ✅ | – |
+| Several outputs at once | ✅ | ✅ | through macOS | – | ✅ | – |
 | Recording | ✅ | – | planned | – | – | – |
 | AirPods noise control | ✅ ¹ | – | – | – | – | ✅ |
 | Noise control on other brands | ✅ 20+ brands ¹ | – | – | – | – | – |
 | Needs macOS | 14.2 | 15 | 10.13 | 12 | 15 | 14 |
 
-<sub>– means the maker's own page doesn't list it. Checked on 20 December 2026 against the pages of
+<sub>– means we didn't find it on the maker's page. Checked on 20 December 2026 on the pages of
 [SoundSource](https://rogueamoeba.com/soundsource/), [eqMac](https://eqmac.app/),
 [Boom 3D](https://www.globaldelight.com/boom/) ([App Store](https://apps.apple.com/app/id1233048948)),
 [FineTune](https://github.com/ronitsingh10/FineTune) and [AirBuddy](https://airbuddy.app/)
@@ -164,50 +174,53 @@ Something out of date? [Tell us](../../issues/new/choose).<br>
 
 ## Works with
 
-**Any sound output** your Mac has, and earbuds and headphones of every brand:
+Amplura works with **every sound output** your Mac has, and with earbuds and headphones of every brand. How much you can
+control depends on the brand:
 
-| | Earbuds and headphones | What you get | Tested |
+| | Earbuds and headphones | What you can control | How it was tested |
 |---|---|---|---|
-| **1** | **OnePlus, Oppo, Realme:** 128 models and variants | Everything the model has | **Real hardware:** OnePlus Buds 4 and Buds Pro 3, Realme Buds T500 Pro and T310 |
-| **2** | **Samsung:** Galaxy Buds, from the first ones to Buds4 Pro | Noise control, presets, auto pause, fit check, find | Galaxy Buds Pro on real hardware, the rest with recordings |
-| **3** | **AirPods,** all generations | Noise control with Adaptive, press and hold, ear detection, battery | Simulated only; **owners wanted** |
-| **4** | **20 more brands,** listed below | The brand's own controls, as each model answers for them | Recordings and simulated devices; **owners wanted** |
-| **5** | **Anything else** with Bluetooth audio | Battery, sound output, switching to your phone | The basics were tried on OnePlus Buds 4 |
+| **1** | **OnePlus, Oppo, Realme:** 128 models and variants | Everything Amplura can do, if the model has it | **Real hardware:** OnePlus Buds 4 and Buds Pro 3, Realme Buds T500 Pro and T310 |
+| **2** | **Samsung:** Galaxy Buds, from the first ones to Buds4 Pro | Noise control, presets, auto pause, fit test, find my earbuds | Galaxy Buds Pro on real hardware, the others with recorded messages |
+| **3** | **AirPods,** all generations | Noise control with Adaptive, press and hold, ear detection, battery | Only with simulated AirPods. **If you own a pair, please tell us how it works** |
+| **4** | **20 more brands,** listed below | Depends on the brand and model | Only with recorded messages and simulated devices. **If you own a pair, please tell us how it works** |
+| **5** | **Any other** Bluetooth earbuds or headphones | Battery, sound output, switching to your phone | Tried on OnePlus Buds 4 |
 
 | Brand | Models | Controls, besides battery |
 |---|---|---|
 | **AirPods** | AirPods, AirPods Pro, AirPods Max | noise control, Adaptive, what press and hold does, ear detection |
-| **Samsung** | Galaxy Buds, from the first ones to Buds4 Pro | noise control, presets, auto pause, fit check, find |
+| **Samsung** | Galaxy Buds, from the first ones to Buds4 Pro | noise control, presets, auto pause, fit test, find my earbuds |
 | **Sony** | WF, WH and WI models, LinkBuds, ULT Wear | noise control, presets and custom EQ, auto pause, smart volume |
 | **Soundcore** | about 35 Life, Liberty, Space, Sport and P models | noise control, presets and 8-band custom EQ |
 | **Huawei, Honor** | FreeBuds, FreeClip, FreeLace Pro, Honor Earbuds | noise control with levels, presets, low latency, auto pause |
-| **Nothing, CMF** | Ear, CMF Buds, Headphone (1), CMF Headphone Pro | noise control with levels, presets and 3-band custom EQ, bass, spatial audio, low latency, auto pause, gestures, find |
-| **Xiaomi, Redmi, Poco** | Buds models that use Xiaomi Earbuds | noise control with levels, presets, low latency, auto pause, gestures, find |
+| **Nothing, CMF** | Ear, CMF Buds, Headphone (1), CMF Headphone Pro | noise control with levels, presets and 3-band custom EQ, bass, spatial audio, low latency, auto pause, gestures, find my earbuds |
+| **Xiaomi, Redmi, Poco** | Buds models that use Xiaomi Earbuds | noise control with levels, presets, low latency, auto pause, gestures, find my earbuds |
 | **Bose** | QuietComfort, QC Ultra, QC35, Noise Cancelling 700 | noise control, 3-band EQ, auto pause |
 | **Sennheiser** | Momentum 4, Momentum True Wireless 4, Accentum, HDB 630; Momentum 3 (noise control only) | noise control, presets and 5-band custom EQ, bass boost, auto pause |
-| **Boat** | Airdopes and others with a Bluetrum chip | presets, low latency, spatial audio, find |
-| **JBL** | Tune Buds 2, Tune Flex 2 | noise control, low latency, find |
+| **Boat** | Airdopes and others with a Bluetrum chip | presets, low latency, spatial audio, find my earbuds |
+| **JBL** | Tune Buds 2, Tune Flex 2 | noise control, low latency, find my earbuds |
 | **Jabra** | Evolve 65, Evolve2 55 and 65 | noise cancelling, presets and 5-band custom EQ |
 | **Others** | EarFun, SoundPeats, Moondrop Space Travel, 1More SonoFlow, Ugreen HiTune Max5c, Baseus Bowie MC1 | depends on the model: noise control, EQ, low latency |
 
 > [!IMPORTANT]
-> **What's been on real hardware:** OnePlus Buds 4 and Buds Pro 3, Realme Buds T500 Pro and T310, and Samsung Galaxy Buds
-> Pro, plus a fix made from a real pair of Realme Buds Air 5. Everything else was built from documented protocols, or for
-> AirPods from what macOS itself offers, and tested against recordings and simulated devices. If you own one,
-> [a device report](../../issues/new/choose) helps everyone with the same pair.
+> **Tested on real hardware:** OnePlus Buds 4 and Buds Pro 3, Realme Buds T500 Pro and T310, and Samsung Galaxy Buds
+> Pro. An owner of Realme Buds Air 5 also helped to fix their noise control. All other models were built from public
+> descriptions of how they work, and tested only with recorded messages and simulated devices. If you own one of them,
+> [tell us how it works](../../issues/new/choose). It helps everyone with the same model.
 
-- A control appears only after your pair has answered for it. If its own controls don't answer, it gets the basics
-  within a few seconds. The phone app may be holding them: close it, then choose **Reconnect** in the ••• menu.
-- For AirPods, Conversation Awareness, Personalized Volume and Spatial Audio stay in System Settings. Amplura uses only
-  what macOS lets an app reach.
-- Boat uses several chip makers and only one of them is understood, so most Boat models get the basics.
+- Amplura shows a control only after your earbuds confirm that they have it. If they don't answer, you get only battery,
+  sound output and switching to your phone. This often happens when the maker's app on your phone is connected to them.
+  Close that app, then choose **Reconnect** in the ••• menu.
+- For AirPods, you can change Conversation Awareness, Personalized Volume and Spatial Audio only in System Settings,
+  because macOS doesn't let other apps change them.
+- Boat uses chips from several makers. Amplura supports one of them so far, so most Boat models get only battery, sound
+  output and switching to your phone.
 
 Full list: [docs/SUPPORTED_DEVICES.md](docs/SUPPORTED_DEVICES.md).
 
 ## Under the hood
 
-About 18,000 lines of Swift, built with one shell script. No Xcode project, no packages, no background helper and **no
-audio driver to install**.
+This part is for developers and the curious. Amplura is about 18,000 lines of Swift, built with one shell script. It
+uses no Xcode project, no packages and no background helper, and there's **no audio driver to install**.
 
 ### The sound path
 
@@ -225,15 +238,15 @@ flowchart LR
     A3["Apps you don't change"] -- "untouched by Amplura" --> O
 ```
 
-- **Core Audio process taps** (macOS 14.2) instead of a virtual device: nothing to install, and your sound settings stay
-  as they are.
-- **Untouched means untouched.** An app you haven't changed isn't tapped, has no delay and costs nothing. When nothing
-  plays, the sound engine stops.
-- **Fails safe.** A tap mutes the original only while Amplura reads it. If the app quits or crashes, macOS plays the
-  normal sound by itself.
-- **Two clocks, no drift.** Every output runs on its own clock, so a resampler behind a lock-free ring keeps them
-  together. In a group, the quicker outputs wait for the slowest.
-- **Look-ahead limiter** at −1 dBFS on everything that's turned up.
+- **No audio driver.** Amplura uses *process taps*, a feature of macOS 14.2 and later that lets an app receive the sound
+  of another app. Your sound settings stay as they are.
+- **Apps you don't change aren't touched.** Their sound goes straight to the output, with no delay and no extra work.
+  When nothing plays, the sound engine stops.
+- **If Amplura quits or crashes, normal sound comes back by itself.** macOS silences an app's original sound only while
+  Amplura is receiving it.
+- **Outputs stay in sync.** Every device plays at a slightly different speed, so Amplura keeps adjusting the sound to
+  match. In a group, outputs with a shorter delay wait for the one with the longest.
+- **A limiter prevents distortion.** It looks a moment ahead and keeps everything you turn up below −1 dBFS.
 
 ### The earbuds' path
 
@@ -250,93 +263,99 @@ flowchart LR
     M <--> B
 ```
 
-- **Capability gating:** the interface is drawn from what the pair has reported, never from a model list alone.
-- **Transport:** 17 drivers speak over classic RFCOMM, 2 over Bluetooth LE and 1 through macOS. Frames are reassembled
-  from a byte stream, checked, and resynchronised after garbage.
-- **Recovery:** back-off after failed opens, a 3 s reply watchdog, adoption of channels macOS reopens after sleep, and a
-  fallback to the basics for pairs that stay silent.
+- **You see only what your pair has.** The controls come from what the earbuds report, not just from a list of models.
+- **Connection:** 17 drivers use classic Bluetooth (RFCOMM), 2 use Bluetooth LE and 1 goes through macOS. Every message
+  is checked, and damaged ones are skipped.
+- **Reconnecting:** if a connection fails, Amplura tries again with longer and longer pauses. It notices within a few
+  seconds when earbuds stop answering, and picks up the connection again after your Mac wakes from sleep.
 
 ### Measured
 
 On a MacBook Pro with M1 Pro, 20 December 2026:
 
-| | |
-|---|---|
-| One app's volume changed | 1.4% of one core |
-| Effects on everything the Mac plays | 1.1 to 1.2% of one core |
-| One app on two outputs | 1.5% of one core |
-| At rest, with earbuds connected and the panel closed | 0.04% of one core |
-| Memory after it starts | 13 MB |
-| Memory after the small panel was used and closed | 21 MB |
-| App size, for both Apple silicon and Intel | 14 MB, a 5 MB download |
+| | Processor (one core) |
+|---|---:|
+| Idle, with earbuds connected and the panel closed | 0.04% |
+| Changing the volume of one app | 1.4% |
+| Effects on all the sound of the Mac | 1.1 to 1.2% |
+| Playing one app on two outputs | 1.5% |
+
+| | Size |
+|---|---:|
+| Download | 5 MB |
+| Installed, for Apple silicon and Intel | 14 MB |
+| Memory after starting | 13 MB |
+| Memory after using the small panel and closing it | 21 MB |
 
 ### Light on your Mac
 
-Something that's always in the menu bar shouldn't be felt. Amplura has no driver, no background helper and no bundled
-frameworks. The sound engine runs only while there's sound to change, and the level meters only while you look at them.
+Amplura runs all day, so it should use as little of your Mac as possible. The sound engine runs only while there's sound
+to change, and the level meters only while you look at them.
 
-**How 3.1 brought the memory down.** Version 3.0 grew to more than 70 MB once its windows had been opened. Most of that
-was the interface, kept after you closed it. To measure each step alone, the app's real code ran with simulated devices,
-without Bluetooth and the sound engine, while a script opened and closed the panel and every page of Settings four times:
+**How version 3.1 uses less memory.** Version 3.0 could grow to more than 70 MB once you had opened the panel and
+Settings, mostly because closed windows stayed in memory. Version 3.1 changes three things:
 
-| Step | After starting | After heavy use |
+| What changed | After starting | After heavy use |
 |---|---:|---:|
-| Version 3.0.0 | 27 MB | 81 MB |
-| **Hand memory out sparingly.** macOS's allocator has a mode that gives freed memory back instead of keeping it | 22 MB | 54 MB |
-| **Let go of what's closed.** The panel's contents go 20 seconds after it closes, those of Settings at once | 22 MB | 47 MB |
-| **Build nothing in advance.** AppKit starts the app, the panel is made when the pointer reaches the icon, and Settings are a window that exists only while it's open | **12 MB** | **40 MB** |
+| Version 3.0, for comparison | 27 MB | 81 MB |
+| **1. Unused memory goes back to macOS.** macOS can do this for an app right away, instead of keeping it ready for later. Amplura now uses that mode | 22 MB | 54 MB |
+| **2. Closed windows are cleared.** The contents of the panel are removed 20 seconds after it closes, those of Settings immediately | 22 MB | 47 MB |
+| **3. Windows are created only when you need them.** The panel is made when the pointer reaches the menu bar icon, and Settings when you open them | **12 MB** | **40 MB** |
 
-What's left after heavy use is macOS's own: symbols it has drawn and tables about its own classes, which it keeps for as long
-as an app runs. It doesn't grow: after three times as much use it was 39 MB. Nothing was cut for this. Every feature, every
-animation and the sound itself are the same, and the sound engine passes the same checks at the same CPU cost.
+Each row includes the changes above it. To measure them, a script opened and closed the panel and every settings page
+four times. It ran the app's real code with simulated devices, but without Bluetooth and the sound engine.
+
+The memory left after heavy use belongs to macOS itself, for example the symbols it has drawn. It stays until the app
+quits, but it doesn't keep growing: after three times as much use, it was 39 MB. No feature was removed to save memory,
+and the sound engine needs no more processor time than before.
 
 ### Tested
 
-For 3.1.0, the app's real code ran against simulated Bluetooth devices, and its sound engine against real sound:
+Version 3.1.0 was tested with simulated Bluetooth devices and with real sound:
 
-| Check | Result |
+| What was tested | Result |
 |---|---|
-| Earbuds: connecting, hand-over, two pairs, AirPods, ten other models, a bud in the case, refused and silent channels | 506 checks passed |
-| Sound engine, measuring what comes out of the Mac | 41 checks passed |
-| Mixer, settings, virtual devices and the panel's behaviour | 114 checks passed |
-| Every mix of earbud features and panel states, drawn and searched for gaps and cut-off text | 18,480 drawings, 0 wrong |
+| Earbuds: connecting, switching to the phone, two pairs, AirPods, ten other models, one bud in the case, and earbuds that don't answer | 506 checks passed |
+| Sound engine: measuring the sound that comes out of the Mac | 41 checks passed |
+| Mixer, settings, virtual devices and how the panel behaves | 114 checks passed |
+| Layout: the earbud controls in every combination, searched for gaps and cut-off text | 18,480 pictures, 0 problems |
 
 | Read more | |
 |---|---|
-| [Architecture](docs/ARCHITECTURE.md) | The sound engine, the interface, connection states, hand-over, storage |
-| [Protocols](docs/PROTOCOLS.md) | Services, frame layouts, checksums and commands for every brand |
-| [Supported devices](docs/SUPPORTED_DEVICES.md) | All models, and what each was tested with |
-| [Contributing](CONTRIBUTING.md) | Building, adding a brand, device reports, licensing rules |
-| [Changelog](CHANGELOG.md) | Every version |
+| [Architecture](docs/ARCHITECTURE.md) | How the sound engine, the interface and the connection to earbuds work |
+| [Protocols](docs/PROTOCOLS.md) | How to talk to the earbuds of each brand |
+| [Supported devices](docs/SUPPORTED_DEVICES.md) | All models, and how each was tested |
+| [Contributing](CONTRIBUTING.md) | How to report your earbuds, build the app or add a brand |
+| [Changelog](CHANGELOG.md) | What changed in each version |
 
 ## Install
 
 1. Download `Amplura.zip` from the [latest release](../../releases/latest) and unzip it.
 2. Move **Amplura** to your Applications folder and open it.
-3. The app isn't notarized by Apple, so the first launch is blocked. Open
-   **System Settings › Privacy & Security**, scroll down and click **Open Anyway**.
-4. Allow Bluetooth for your earbuds' controls. The first time you change an app's sound, macOS also asks for
-   **System Audio Recording**: that's how Amplura gets hold of the sound to change it.
+3. macOS blocks the first launch, because the app isn't notarized by Apple. Open **System Settings › Privacy &
+   Security**, scroll down and click **Open Anyway**.
+4. Allow Bluetooth, so Amplura can control your earbuds. The first time you change the sound of an app, macOS also asks
+   for **System Audio Recording**. Amplura needs it to change the sound of other apps.
 
-Needs macOS 14.2 or later, on Apple silicon or Intel. Pair earbuds in System Settings first.
+You need macOS 14.2 or later, on Apple silicon or Intel. Connect your earbuds in System Settings › Bluetooth first.
 
-| macOS | |
+| Your macOS | What you get |
 |---|---|
 | 26 and later | Everything, with Liquid Glass |
-| 14.2 to 15 | Everything, with blurred panels instead of Liquid Glass. The look was checked, but the app hasn't run on a Mac with these versions yet: [tell us how it goes](../../issues/new/choose) |
-| 14.0 and 14.1 | [Buds Control 2.0.1](../../releases/tag/v2.0.1), for earbuds only. macOS added what the mixer needs in 14.2 |
+| 14.2 to 15 | Everything, with blurred panels instead of Liquid Glass. Amplura hasn't been tried on a Mac with these versions yet, so [tell us how it goes](../../issues/new/choose) |
+| 14.0 and 14.1 | [Buds Control 2.0.1](../../releases/tag/v2.0.1), which only controls earbuds. The mixer needs macOS 14.2 |
 
 > [!TIP]
-> **Coming from Buds Control?** This is its next version, with everything it did and the whole sound side on top. Your
-> equalizers, shortcuts and options are copied on the first launch. Once you're happy, quit Buds Control and delete it, so
-> the two don't compete for your earbuds.
+> **Coming from Buds Control?** Amplura is its new version. It does everything Buds Control did and adds the mixer and
+> effects. Your equalizers, shortcuts and options are copied when you first open it. Then quit Buds Control and delete
+> it: earbuds accept only one of the two apps at a time.
 
 <details>
 <summary><b>Build from source</b></summary>
 
 <br>
 
-Needs Apple's Command Line Tools (`xcode-select --install`); full Xcode isn't required.
+You need Apple's Command Line Tools (`xcode-select --install`). You don't need Xcode itself.
 
 ```bash
 git clone https://github.com/amarsakore/Amplura.git
@@ -349,64 +368,70 @@ open build/Amplura.app
 
 ## Scripts and the command line
 
+You can control Amplura with links, from Shortcuts, Raycast or the Terminal:
+
 ```bash
-open "amplura://config/Evening"      # start a quick config
-open "amplura://output/Studio%20Display"
-open "amplura://volume/50"           # the Mac, or volume/Spotify/50 for one app
-open "amplura://mute/Spotify"        # or just mute
-open "amplura://panel"
+open "amplura://config/Evening"           # start the quick config "Evening"
+open "amplura://output/Studio%20Display"  # play on this output
+open "amplura://volume/50"                # set the Mac to 50%
+open "amplura://volume/Spotify/50"        # set Spotify to 50%
+open "amplura://mute"                     # mute or unmute the Mac
+open "amplura://mute/Spotify"             # mute or unmute Spotify
+open "amplura://panel"                    # show or hide the panel
 ```
 
-The app binary is also a small tool for earbuds, handy for debugging. Quit the app first, since the buds take one control
-connection at a time, and allow Bluetooth for your terminal when macOS asks:
+You can also control your earbuds from the Terminal, which helps to find out why something doesn't work. Quit Amplura
+first, because earbuds accept only one control connection at a time. Allow Bluetooth for the Terminal when macOS asks.
 
 ```bash
 Amplura=/Applications/Amplura.app/Contents/MacOS/Amplura
-$Amplura --cli status        # what the buds report, with every message sent and received
-$Amplura --cli anc           # or transparency, off, smart, max, moderate, mild
-$Amplura --cli eq=0          # also lowlatency=on, bass=3, prompt=5, switch=bassBoost,off
-$Amplura --watch 30          # log everything the buds send for 30 s
+$Amplura --cli status        # show what the earbuds report, and every message
+$Amplura --cli anc           # turn on ANC; also: transparency, off, smart, max, moderate, mild
+$Amplura --cli eq=0          # choose a preset; also: lowlatency=on, bass=3, prompt=5, switch=bassBoost,off
+$Amplura --watch 30          # show everything the earbuds send for 30 seconds
 ```
 
 ## Privacy
 
-No account, no analytics, no server. Sound is processed on your Mac and never leaves it; recordings are made only when you
-press Record. Amplura goes online for two things: GitHub, to look for a new version once a day (you can turn that off), and the
-AutoEq collection on GitHub, when you search for a headphone profile.
+Amplura has no account, no analytics and no server. Sound is processed on your Mac and never leaves it, and nothing is
+recorded unless you press Record. Amplura goes online only for two things:
+
+- **GitHub:** to look for a new version once a day, which you can turn off, and to download it if you say yes.
+- **AutoEq on GitHub:** to get headphone profiles, only when you search for one.
 
 ## Credits
 
-Amplura is better because of the people who sent code, tested on their own earbuds and reported what went wrong.
+Amplura is better because of the people who sent code, tested it on their own earbuds and reported problems.
 **Thank you.**
 
 - **Lohith Srikar** ([@lsrik19](https://github.com/lsrik19)): macOS 14 and 15 support
-  ([#2](https://github.com/amarsakore/Amplura/pull/2)), parsing of long messages and Settings window fixes
-  ([#7](https://github.com/amarsakore/Amplura/pull/7)), steadier and live EQ switching, tested on Realme Buds T500
-  Pro and T310 ([#11](https://github.com/amarsakore/Amplura/pull/11)), and an end to reconnect storms
+  ([#2](https://github.com/amarsakore/Amplura/pull/2)), reading long messages from the earbuds and Settings window fixes
+  ([#7](https://github.com/amarsakore/Amplura/pull/7)), more reliable equalizer switching, tested on Realme Buds T500
+  Pro and T310 ([#11](https://github.com/amarsakore/Amplura/pull/11)), and a fix for earbuds that kept reconnecting
   ([#16](https://github.com/amarsakore/Amplura/pull/16))
 - **Bhanu** ([@WinShell-Bhanu](https://github.com/WinShell-Bhanu)): OnePlus Buds Pro 3 compatibility
   ([#3](https://github.com/amarsakore/Amplura/pull/3))
 - **Karina** ([@krnya](https://github.com/krnya)): Realme Buds Air 5 noise control
-  ([#15](https://github.com/amarsakore/Amplura/pull/15)) and a packet log that stays in memory
+  ([#15](https://github.com/amarsakore/Amplura/pull/15)) and a message log that's never saved to disk
   ([#14](https://github.com/amarsakore/Amplura/pull/14))
 - **Vikas Yadav** ([@Vikas1712](https://github.com/Vikas1712)): switching between the Mac and a phone, first tested on
   OnePlus Buds Pro 3 ([#17](https://github.com/amarsakore/Amplura/pull/17),
-  [#18](https://github.com/amarsakore/Amplura/pull/18)), the menu bar percentage and low-battery notification
-  ([#19](https://github.com/amarsakore/Amplura/pull/19)), and the update checker
+  [#18](https://github.com/amarsakore/Amplura/pull/18)), the battery percentage in the menu bar and the low-battery
+  notification ([#19](https://github.com/amarsakore/Amplura/pull/19)), and the update checker
   ([#20](https://github.com/amarsakore/Amplura/pull/20))
 - **Artsem Kniazeu** ([@artsemkniazeu](https://github.com/artsemkniazeu)): single tap, slide and call gestures
   ([#27](https://github.com/amarsakore/Amplura/pull/27)), the case's last battery level
-  ([#25](https://github.com/amarsakore/Amplura/pull/25)), selectors without dead spots
-  ([#24](https://github.com/amarsakore/Amplura/pull/24)), and dual connection and the modes touch & hold switches
-  between ([#37](https://github.com/amarsakore/Amplura/pull/37))
+  ([#25](https://github.com/amarsakore/Amplura/pull/25)), buttons that react wherever you click them
+  ([#24](https://github.com/amarsakore/Amplura/pull/24)), and connecting to two devices and choosing the noise modes for
+  touch & hold ([#37](https://github.com/amarsakore/Amplura/pull/37))
 
-Licences and sources of the documentation this app was built from are in
-[THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md).
+The sources this app was built from, and their licences, are in [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md).
 
 ## Disclaimer
 
-Amplura is an unofficial project and isn't affiliated with, endorsed by, or supported by Apple, any of the earbud makers,
-or the makers of the other apps named here. Their names are trademarks of their respective owners. Use at your own risk.
+Amplura is an unofficial project and isn't affiliated with, endorsed by, or supported by Apple, any of the earbud
+makers, or the makers of the other apps named here. Their names are trademarks of their respective owners. Use at your
+own risk.
 
 ## License
 

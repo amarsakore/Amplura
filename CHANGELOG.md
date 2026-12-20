@@ -1,56 +1,67 @@
 # Changelog
 
-The full notes for each version are on the [releases page](https://github.com/amarsakore/Amplura/releases). Up to 2.0.1 the
-app was called Buds Control.
+The full notes for each version are on the [releases page](https://github.com/amarsakore/Amplura/releases). Up to 2.0.1
+the app was called Buds Control.
 
 ## 3.1.0 (2026-12-20)
 
 **Added**
-- Virtual devices, such as BlackHole, Zoom's or a Multi-Output Device, are in the lists of outputs and microphones. A switch in
-  Settings › Outputs hides them.
-- Shortcuts for the output's volume. They also work on TVs and monitors, where the keyboard's volume keys do nothing.
-- A bud that's in the case says "In case". The battery ring and the menu bar count the one you're using. The wear reports of
-  OnePlus Buds 4 weren't understood before.
+- Virtual devices, such as BlackHole, Zoom's or a Multi-Output Device, now appear in the lists of outputs and
+  microphones. You can hide them in Settings › Outputs.
+- Keyboard shortcuts to change or mute the volume of the current output. They also work for TVs and monitors, where the
+  Mac's volume keys do nothing.
+- When one bud is in the case, Amplura says "In case". The battery ring and the menu bar then show the bud you're using.
+  Before, OnePlus Buds 4 in a closed case looked as if they were in use.
 
 **Changed**
-- Uses far less memory: 13 MB after it starts, and half as much as before after heavy use. What's on the panel and in
-  Settings is let go after they close, and nothing is made in advance.
-- Looks for a new version once a day, unless you turn that off in Settings. It still asks before it installs.
-- The big panel shows the battery in the same three cells as the small one.
-- Virtual devices are listed with the other outputs of an app, instead of under "To Other Apps".
+- Amplura uses much less memory: 13 MB after it starts, and half as much as before after heavy use. Closed windows are
+  now cleared, and windows are created only when you open them.
+- Amplura looks for a new version once a day. You can turn this off in Settings › General. It still asks before it
+  installs anything.
+- The big panel shows the battery in three boxes, like the small panel.
+- To send an app's sound to a virtual device, choose it from the normal list of outputs. The separate "To Other Apps"
+  menu is gone.
 
 **Fixed**
-- The small panel names your earbuds once: no heading of their own when the list of outputs already has them.
-- While they come back from your phone, "Connecting…" shows once.
-- Outputs with a volume that can only be read get one from Amplura, as those without any do.
+- The small panel showed the name of your earbuds twice.
+- "Connecting…" was shown twice while the earbuds came back from the phone.
+- Outputs whose volume the Mac can't change now get a volume slider.
 
 ## 3.0.0 (2026-12-20)
 
-Buds Control is now **Amplura**: the same controls for your earbuds, and a whole audio suite for the Mac around them.
+Buds Control is now called **Amplura**. It has the same controls for your earbuds, and new features for all the sound on
+your Mac.
 
 **Added: the sound of your Mac**
-- A mixer: each app has its own volume, mute, output, effects and level meter.
-- A booster for each output, and up to 4 times the level for a single app, with a look-ahead limiter at −1 dBFS.
-- Effects for an app, or for everything on an output: 10-band equalizer with 23 presets, headphone correction from AutoEq
-  or a file, even volume, full sound at low volume, crossfeed, stereo width, balance and Audio Units.
-- Output groups, an order for your outputs, and a volume for outputs that have none.
-- Quick configs, by click, shortcut, output or app. Links for Shortcuts and scripts (`amplura://`).
-- Recording, the microphone's level, alerts, sample rates, timed mutes, and other apps stepping back during calls.
-- No audio driver to install. Sound you don't change isn't touched.
+- A mixer: each app has its own volume, mute button, output, effects and level meter.
+- A booster for each output, and up to 4 times the normal level for a single app. A limiter keeps loud moments from
+  distorting.
+- Effects for one app or for everything on an output: an equalizer with 10 bands and 23 presets, headphone correction
+  from AutoEq or a file, even volume, fuller sound at low volume, crossfeed, stereo width, balance and Audio Units.
+- Output groups to play on several outputs at once, your own order of outputs, and a volume slider for outputs that have
+  none.
+- Quick configs that save your setup. Start them with a click or a shortcut, or automatically when an output connects or
+  an app opens. Links (`amplura://`) do the same from Shortcuts and scripts.
+- Recording, microphone level, alert sounds, sample rates, muting for a set time, and making other apps quieter during
+  calls.
+- No audio driver to install. The sound of apps you don't change isn't touched.
 
 **Added: your earbuds**
-- AirPods: noise control with Adaptive, what press and hold does, ear detection and battery. Not yet tested on a real pair.
-- Two connected pairs side by side. The controls follow the one that plays.
+- AirPods: noise control with Adaptive, what press and hold does, ear detection and battery. Not yet tested on a real
+  pair.
+- Two connected pairs show side by side. The controls are for the pair that's playing.
 
 **Changed**
-- A new panel in two sizes, new settings with the earbuds in a section of their own, and a new icon.
-- The menu bar icon shows the earbuds with their battery when they play, and the output's own symbol otherwise.
+- A new panel in two sizes, new settings with a separate section for earbuds, and a new icon.
+- The menu bar icon shows the earbuds and their battery while the sound plays on them. Otherwise it shows the symbol of
+  the current output.
 - **Switch to** lists only pairs that are connected.
 - Brand names are written the same way everywhere.
-- Needs macOS 14.2 or later. Settings from Buds Control are copied on the first launch.
+- Amplura needs macOS 14.2 or later. Your settings from Buds Control are copied when you first open it.
 
 **Fixed**
-- Galaxy Buds: the app says when a noise mode needs both buds in, and keeps the strength of ANC. Tested on Galaxy Buds Pro.
+- Galaxy Buds: the app tells you when a noise mode needs both buds in your ears, and it keeps the strength of ANC you
+  chose. Tested on Galaxy Buds Pro.
 
 ## 2.0.1 (2026-12-19)
 
@@ -63,8 +74,8 @@ Buds Control is now **Amplura**: the same controls for your earbuds, and a whole
 Buds Control is now universal: it works with earbuds and headphones of every brand.
 
 **Added**
-- Controls for 17 more brands: Samsung, Sony, Soundcore, Huawei/Honor, Nothing/CMF, Xiaomi/Redmi, Bose, Sennheiser, Boat,
-  JBL, Jabra, EarFun, SoundPeats, Moondrop, 1More, Ugreen and Baseus. Not yet tested on real hardware.
+- Controls for 17 more brands: Samsung, Sony, Soundcore, Huawei/Honor, Nothing/CMF, Xiaomi/Redmi, Bose, Sennheiser,
+  Boat, JBL, Jabra, EarFun, SoundPeats, Moondrop, 1More, Ugreen and Baseus. Not yet tested on real hardware.
 - Battery, sound output and switching to your phone for any other Bluetooth earbuds or headphones, with the case and
   charging on those that have Google Fast Pair.
 - Over-ear headphones get their own icon, wording and one battery level.
@@ -81,7 +92,8 @@ Buds Control is now universal: it works with earbuds and headphones of every bra
 
 ## 1.5.0 (2026-12-18)
 
-- 3D audio, bass boost and its level, auto play and pause, smart volume, clear voices, prompt volume and firmware version.
+- 3D audio, bass boost and its level, auto play and pause, smart volume, clear voices, prompt volume and firmware
+  version.
 - 23 more OnePlus, Oppo and Realme models, matched by Bluetooth name first.
 - Sends only what the buds say they support, and answers the requests some models make when they connect.
 
