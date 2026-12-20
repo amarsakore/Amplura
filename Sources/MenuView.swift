@@ -73,7 +73,12 @@ struct MenuView: View {
 struct EllipsisIcon: View {
     var body: some View {
         Image(systemName: "ellipsis")
+            #if AMPLURA
+            .font(.system(size: 10, weight: .semibold))
+            .foregroundStyle(.secondary)
+            #else
             .font(.system(size: 11, weight: .semibold))
+            #endif
             .frame(width: 24, height: 24)
             .headerButtonSurface()
             // Without this only the three dots take clicks, not the circle around them.
@@ -135,6 +140,8 @@ struct BudsControls: View {
     var expanded = false
     /// Without More and the row that sends the Mac's sound to the buds: Amplura has both elsewhere.
     var mainOnly = false
+    /// In Amplura's big panel the levels stay in every mode, so it keeps its height; one switches to ANC.
+    @Environment(\.cardsAreRows) private var isRow
 
     var body: some View {
         VStack(spacing: 10) {
@@ -142,7 +149,7 @@ struct BudsControls: View {
                 // Only what this model has: no noise control at all on buds without ANC.
                 if buds.supports(.noiseControl) {
                     modes
-                    if buds.mode == .anc, !buds.availableLevels.isEmpty {
+                    if buds.mode == .anc || isRow, !buds.availableLevels.isEmpty {
                         levels.transition(.blurReplace)
                     }
                 }
@@ -191,7 +198,7 @@ struct BudsControls: View {
     }
 
     private var levels: some View {
-        LiquidSegmented(items: buds.availableLevels, selection: buds.level, height: 22,
+        LiquidSegmented(items: buds.availableLevels, selection: buds.mode == .anc ? buds.level : nil, height: 22,
                         onSelect: { buds.setMode(.anc, level: $0) }, label: { level, selected in
             Text(level.title)
                 .font(selected ? .popoverSelected : .popoverLabel)

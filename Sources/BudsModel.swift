@@ -156,6 +156,29 @@ enum BudsSwitch: UInt8, CaseIterable, Identifiable {
         }
     }
 
+    /// For a row with room for a few words.
+    var short: String {
+        switch self {
+        case .spatialAudio: "Sound all around you"
+        case .bassBoost: "Deeper bass"
+        case .wearDetection: "When you take one out"
+        case .smartVolume: "Follows the noise around you"
+        case .vocalEnhance: "In calls and videos"
+        case .dualConnection: "Two devices at once"
+        }
+    }
+
+    var symbol: String {
+        switch self {
+        case .spatialAudio: "move.3d"
+        case .bassBoost: "hifispeaker"
+        case .wearDetection: "playpause"
+        case .smartVolume: "speaker.wave.2"
+        case .vocalEnhance: "person.wave.2"
+        case .dualConnection: "laptopcomputer.and.iphone"
+        }
+    }
+
     func detail(headphones: Bool) -> String {
         switch self {
         case .spatialAudio: "Spatial sound made by the \(headphones ? "headphones" : "buds")."

@@ -6,17 +6,29 @@ import SwiftUI
 struct MoreControls: View {
     @ObservedObject var buds: BudsController
     var spacing: CGFloat = 8
+    /// Amplura's big panel has them in two columns.
+    struct Part: OptionSet {
+        let rawValue: Int
+        static let equalizer = Part(rawValue: 1), lowLatency = Part(rawValue: 2), rest = Part(rawValue: 4)
+        static let all: Part = [.equalizer, .lowLatency, .rest]
+    }
+    var part = Part.all
+    /// Switches that are otherwise only in Settings, shown in the big panel.
+    var switches: [BudsSwitch] = []
     @StateObject private var eqEdit = EQEditState()
 
     var body: some View {
         VStack(spacing: spacing) {
-            equalizer
+            if part.contains(.equalizer) { equalizer }
             // While the equalizer is being edited it has the panel to itself.
-            if !eqEdit.editing {
-                lowLatency
-                findBuds
-                gestureCard
-                releaseCard
+            if part != .all || !eqEdit.editing {
+                if part.contains(.lowLatency) { lowLatency }
+                ForEach(switches) { switchRow($0) }
+                if part.contains(.rest) {
+                    findBuds
+                    gestureCard
+                    releaseCard
+                }
             }
         }
         .onChange(of: buds.link) { _, link in if link != .connected { eqEdit.editing = false } }
@@ -142,10 +154,15 @@ struct MoreControls: View {
     private var lowLatencyCard: some View {
         Card {
             Row(title: "Low latency", subtitle: "For games and video", symbol: "gamecontroller") {
-                Toggle("Low latency", isOn: Binding(get: { buds.gameMode ?? false }, set: { buds.setGameMode($0) }))
-                    .toggleStyle(.switch)
-                    .controlSize(.mini)
-                    .labelsHidden()
+                Toggle("Low latency", isOn: Binding(get: { buds.gameMode ?? false }, set: { buds.setGameMode($0) })).rowSwitch()
+            }
+        }
+    }
+
+    private func switchRow(_ setting: BudsSwitch) -> some View {
+        Card {
+            Row(title: setting.title, subtitle: setting.short, symbol: setting.symbol) {
+                Toggle(setting.title, isOn: Binding(get: { buds.switches[setting] ?? false }, set: { buds.setSwitch(setting, $0) })).rowSwitch()
             }
         }
     }
@@ -229,6 +246,7 @@ struct Card<Content: View>: View {
     /// A small round icon button at the top right, such as Edit (pencil).
     var action: (symbol: String, help: String, run: () -> Void)? = nil
     @ViewBuilder let content: () -> Content
+    @Environment(\.cardsAreRows) private var isRow
 
     var body: some View {
         VStack(alignment: .leading, spacing: 8) {
@@ -251,10 +269,34 @@ struct Card<Content: View>: View {
             }
             content()
         }
-        .padding(.vertical, PanelStyle.sectionPadding)
-        .padding(.horizontal, PanelStyle.inset)
-        .frame(maxWidth: .infinity, alignment: .leading)
-        .cardSurface()
+        .padding(.vertical, isRow ? 0 : PanelStyle.sectionPadding)
+        .padding(.horizontal, isRow ? 0 : PanelStyle.inset)
+        .frame(maxWidth: .infinity, minHeight: isRow ? 32 : nil, alignment: .leading)
+        .modifier(CardBack(hidden: isRow))
+    }
+}
+
+private extension View {
+    func rowSwitch() -> some View {
+        #if AMPLURA
+        panelSwitch()
+        #else
+        toggleStyle(.switch).controlSize(.mini).labelsHidden()
+        #endif
+    }
+}
+
+private struct CardBack: ViewModifier {
+    let hidden: Bool
+    func body(content: Content) -> some View { if hidden { content } else { content.cardSurface() } }
+}
+
+/// Cards that stand in a section of Amplura's big panel are plain rows of it.
+private struct CardsAreRows: EnvironmentKey { static let defaultValue = false }
+extension EnvironmentValues {
+    var cardsAreRows: Bool {
+        get { self[CardsAreRows.self] }
+        set { self[CardsAreRows.self] = newValue }
     }
 }
 
@@ -271,7 +313,11 @@ private struct Row<Accessory: View>: View {
                 .foregroundStyle(.secondary)
                 .frame(width: PanelStyle.iconColumn)
             VStack(alignment: .leading, spacing: 0) {
+                #if AMPLURA
+                Text(title).font(.popoverBody)
+                #else
                 Text(title).font(.popoverHeading)
+                #endif
                 // One line, so every card is the same height.
                 Text(subtitle).font(.popoverBody).foregroundStyle(.secondary)
                     .lineLimit(1)

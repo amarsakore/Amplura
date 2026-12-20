@@ -5,9 +5,9 @@ import SwiftUI
 struct SoundCard: View {
     @ObservedObject var sound: SoundController
     @ObservedObject var buds: BudsController
+    @ObservedObject private var mixer = Mixer.shared
     /// The header already names the output in use, so on its own it needs no list.
     let headerShowsOutput: Bool
-    @Environment(\.colorScheme) private var colorScheme
 
     private var budsAreAway: Bool {
         (buds.released || buds.takingBack) && !sound.devices.contains(where: { buds.isOutput($0) })
@@ -16,19 +16,24 @@ struct SoundCard: View {
     var body: some View {
         Card {
             volume
-            notice
-            if !headerShowsOutput || sound.devices.count > 1 || budsAreAway { outputs }
+            SoundNotice(sound: sound)
+            if !headerShowsOutput || mixer.visibleOutputs.count > 1 || budsAreAway { outputs }
         }
         .animation(.snappy(duration: 0.22), value: sound.devices)
         .animation(.snappy(duration: 0.22), value: sound.current)
         .animation(.snappy(duration: 0.22), value: sound.booster)
     }
 
+    /// Every output of a group is in use.
+    private func playsOn(_ device: SoundDevice) -> Bool {
+        device == sound.current || mixer.currentGroup?.members.contains(device.uid) ?? false
+    }
+
     private var outputs: some View {
         VStack(spacing: 4) {
-            ForEach(sound.devices) { device in
-                OutputRow(symbol: symbol(for: device), name: name(of: device), selected: device.id == sound.current?.id) {
-                    sound.select(device)
+            ForEach(mixer.visibleOutputs) { device in
+                OutputRow(symbol: buds.symbol(for: device), name: buds.name(of: device), selected: playsOn(device)) {
+                    mixer.select(device)
                 }
             }
             // Handed to the phone, the buds are no output of this Mac's. Their row stays, to bring them back.
@@ -45,59 +50,86 @@ struct SoundCard: View {
 
     private var volume: some View {
         HStack(spacing: PanelStyle.iconGap) {
+            Following(sound.level, content: slider)
+            BoostButton(on: sound.isBoostOn, strength: sound.strength) { sound.toggleBoost() }
+        }
+    }
+
+    private func slider(_ level: SoundLevel) -> some View {
+        HStack(spacing: PanelStyle.iconGap) {
             Button { sound.toggleMute() } label: {
-                Image(systemName: sound.volumeSymbol, variableValue: sound.volume)
+                Image(systemName: sound.volumeSymbol, variableValue: level.volume)
                     .font(.system(size: 12, weight: .semibold))
                     .foregroundStyle(.secondary)
                     .frame(width: PanelStyle.iconColumn, height: PanelStyle.roundButton)
                     .contentShape(Rectangle())
             }
             .buttonStyle(.plain)
-            .help(sound.muted ? "Unmute" : "Mute")
-            .accessibilityLabel(sound.muted ? "Unmute" : "Mute")
+            .help(level.muted ? "Unmute" : "Mute")
+            .accessibilityLabel(level.muted ? "Unmute" : "Mute")
             // The Mac's own slider, as in Amplura 1: its knob turns to glass while it's dragged.
-            Slider(value: Binding(get: { sound.muted ? 0 : sound.volume }, set: sound.setVolume), in: 0...1,
+            Slider(value: Binding(get: { level.heard }, set: sound.setVolume), in: 0...1,
                    onEditingChanged: sound.volumeDrag)
-                .controlSize(.small)
-                .tint(colorScheme == .dark ? .white : .accentColor)  // white is lost on light glass
+                .panelSlider()
+                .scrollAdjusts(level.heard, enabled: sound.hasVolume, set: sound.setVolume)
                 .disabled(!sound.hasVolume)
                 .help(sound.hasVolume ? "" : "This output sets its own volume")
                 .accessibilityLabel("Volume")
-            BoostButton(on: sound.isBoostOn, strength: sound.strength) { sound.toggleBoost() }
         }
     }
+}
 
-    /// Only when the booster can't do what the button says.
-    @ViewBuilder private var notice: some View {
+/// Redraws only what's in it when the object changes, and not the views around it.
+struct Following<Object: ObservableObject, Content: View>: View {
+    @ObservedObject private var object: Object
+    private let content: (Object) -> Content
+
+    init(_ object: Object, @ViewBuilder content: @escaping (Object) -> Content) {
+        self.object = object
+        self.content = content
+    }
+
+    var body: some View { content(object) }
+}
+
+extension View {
+    /// Every slider on a sheet: the Mac's own small one, white on dark glass and blue on light.
+    func panelSlider() -> some View { modifier(PanelSlider()) }
+}
+
+private struct PanelSlider: ViewModifier {
+    @Environment(\.colorScheme) private var colorScheme
+    func body(content: Content) -> some View {
+        content.controlSize(.small).tint(colorScheme == .dark ? .white : .accentColor)  // white is lost on light glass
+    }
+}
+
+/// Only when Amplura can't do what its controls say.
+struct SoundNotice: View {
+    @ObservedObject var sound: SoundController
+    var height: CGFloat? = nil
+
+    var body: some View {
         switch sound.booster {
         case .needsPermission:
-            HStack(spacing: PanelStyle.iconGap) {
-                noticeIcon
-                Text("Boosting needs audio recording")
-                    .font(.popoverBody).foregroundStyle(.secondary)
-                    .fixedSize(horizontal: false, vertical: true)
-                Spacer(minLength: 4)
-                Button("Allow") { SoundPermission.openSettings() }
-                    .font(.popoverLabel).panelPillButton()
+            row("Changing sound needs audio recording") {
+                Button("Allow") { SoundPermission.openSettings() }.font(.popoverLabel).panelPillButton()
             }
-        case .failed(let why):
-            HStack(spacing: PanelStyle.iconGap) {
-                noticeIcon
-                Text("Playing without the booster: \(why).")
-                    .font(.popoverBody).foregroundStyle(.secondary)
-                    .fixedSize(horizontal: false, vertical: true)
-            }
-        case .off, .waiting, .boosting: EmptyView()
+        case .failed(let why): row("Playing without changes: \(why).") { EmptyView() }
+        case .off, .waiting, .playing: EmptyView()
         }
     }
 
-    private var noticeIcon: some View {
-        Image(systemName: "exclamationmark.triangle.fill").font(.system(size: 12, weight: .semibold))
-            .foregroundStyle(.orange).frame(width: PanelStyle.iconColumn)
+    private func row(_ text: String, @ViewBuilder button: () -> some View) -> some View {
+        HStack(spacing: PanelStyle.iconGap) {
+            Image(systemName: "exclamationmark.triangle.fill").font(.system(size: 12, weight: .semibold))
+                .foregroundStyle(.orange).frame(width: PanelStyle.iconColumn)
+            Text(text).font(.popoverBody).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
+            Spacer(minLength: 4)
+            button()
+        }
+        .frame(minHeight: height)
     }
-
-    private func symbol(for device: SoundDevice) -> String { buds.isOutput(device) && buds.isHeadphones ? "headphones" : device.symbol }
-    private func name(of device: SoundDevice) -> String { buds.isOutput(device) ? buds.title : device.name }
 }
 
 /// One place to play to: the round icon is filled when it's the one in use, as in Control Center.
@@ -139,12 +171,12 @@ private struct OutputRow: View {
     }
 }
 
-private final class RowHover: ObservableObject {
+final class RowHover: ObservableObject {
     @Published var inside = false
 }
 
 /// The booster switch: the size of the cards' round buttons, filled while it's on.
-private struct BoostButton: View {
+struct BoostButton: View {
     let on: Bool
     let strength: BoostStrength
     let action: () -> Void
@@ -155,8 +187,8 @@ private struct BoostButton: View {
                 .stroke(on ? Color.white : Color.secondary, style: StrokeStyle(lineWidth: 1.4, lineCap: .round, lineJoin: .round))
                 .frame(width: 8, height: 9)
                 .frame(width: CardIconButton.size, height: CardIconButton.size)
-                .background(Circle().fill(on ? AnyShapeStyle(Color.accentColor) : AnyShapeStyle(Color.primary.opacity(0.07))))
-                .overlay(Circle().strokeBorder(Color.primary.opacity(0.08), lineWidth: 0.5))
+                .background(Circle().fill(Color.accentColor.opacity(on ? 1 : 0)))
+                .controlSurface(Circle())
                 .contentShape(Circle())
         }
         .buttonStyle(GlowButtonStyle())
@@ -188,50 +220,21 @@ extension SoundController {
     var statusLine: String {
         var parts: [String] = []
         if muted { parts.append("Muted") } else if hasVolume { parts.append("Volume \(Int((volume * 100).rounded()))%") }
-        if booster == .boosting || booster == .waiting { parts.append("Boost \(strength.title)") }
+        if isBoostOn, booster == .playing || booster == .waiting { parts.append("Boost \(strength.title)") }
         return parts.isEmpty ? "Sound output" : parts.joined(separator: " · ")
     }
 }
 
 extension BudsController {
+    /// The buds under the name and icon they have in the app, everything else as macOS has it.
+    func name(of device: SoundDevice) -> String { isOutput(device) ? title : device.name }
+    func symbol(for device: SoundDevice) -> String { isOutput(device) && isHeadphones ? "headphones" : device.symbol }
+
     /// Whether this output is the buds the app is about. Their sound can be here a moment before
     /// the app has found them, so until then it goes by the buds it last talked to.
     func isOutput(_ device: SoundDevice) -> Bool {
         guard device.isBluetooth, let address = address ?? UserDefaults.standard.string(forKey: "lastBudsAddress") else { return false }
         return device.uid.uppercased().contains(address.uppercased().replacingOccurrences(of: ":", with: "-"))
-    }
-}
-
-// MARK: - Settings
-
-/// The booster's part of the settings window.
-struct SoundSettings: View {
-    @ObservedObject private var sound = SoundController.shared
-
-    var body: some View {
-        Section("Sound") {
-            LabeledContent {
-                LiquidSegmented(items: BoostStrength.allCases, selection: sound.strength, height: 22,
-                                onSelect: { sound.strength = $0 }) { strength, selected in
-                    Text(strength.title)
-                        .font(.callout.weight(selected ? .semibold : .regular))
-                        .foregroundStyle(selected ? Color.primary : Color.secondary)
-                }
-                .frame(width: 240)
-            } label: {
-                Text("Booster strength")
-                Text("Loud peaks are turned down, so it stays clean.")
-            }
-            if let output = sound.current {
-                Toggle(isOn: Binding(get: { sound.isBoostOn }, set: { if $0 != sound.isBoostOn { sound.toggleBoost() } })) {
-                    Text("Booster on \(output.name)")
-                    Text("Remembered for each output.")
-                }
-            }
-            LabeledContent("Outputs, inputs and alerts") {
-                Button("Sound Settings") { SystemSound.openSettings() }.buttonStyle(.glass)
-            }
-        }
     }
 }
 

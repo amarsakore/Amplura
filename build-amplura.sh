@@ -1,5 +1,5 @@
 #!/bin/zsh
-# Builds Amplura.app into ./build: Buds Control plus the Mac's sound (volume, outputs, booster).
+# Builds Amplura.app into ./build: Buds Control plus the Mac's sound (volume, outputs, booster, mixer).
 # The sound part is in Sources/Sound; the AMPLURA flag marks the few places where the two apps differ.
 # AMPLURA_ID builds a test copy with its own settings and permissions, next to the real one.
 set -euo pipefail
@@ -35,13 +35,18 @@ cat > "$APP/Contents/Info.plist" <<PLIST
     <key>CFBundleIconFile</key><string>AppIcon</string>
     <key>CFBundlePackageType</key><string>APPL</string>
     <key>CFBundleShortVersionString</key><string>2.0</string>
-    <key>CFBundleVersion</key><string>4</string>
+    <key>CFBundleVersion</key><string>6</string>
     <key>LSMinimumSystemVersion</key><string>14.2</string>
     <key>LSUIElement</key><true/>
     <key>NSBluetoothAlwaysUsageDescription</key>
     <string>Amplura talks to your earbuds to switch noise cancellation, equalizer, and settings.</string>
     <key>NSAudioCaptureUsageDescription</key>
-    <string>Amplura listens to what your Mac plays so the booster can play it louder. Nothing is recorded or sent.</string>
+    <string>Amplura changes what your Mac plays: louder, softer, equalized or on another output. The sound never leaves your Mac.</string>
+    <key>CFBundleURLTypes</key>
+    <array><dict>
+        <key>CFBundleURLName</key><string>$ID</string>
+        <key>CFBundleURLSchemes</key><array><string>${AMPLURA_SCHEME:-amplura}</string></array>
+    </dict></array>
 </dict>
 </plist>
 PLIST

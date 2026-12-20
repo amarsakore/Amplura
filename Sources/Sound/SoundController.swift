@@ -29,6 +29,14 @@ struct SoundDevice: Identifiable, Equatable {
         }
     }
 
+    var inputSymbol: String {
+        switch transport {
+        case kAudioDeviceTransportTypeBuiltIn: return "laptopcomputer"
+        case kAudioDeviceTransportTypeBluetooth, kAudioDeviceTransportTypeBluetoothLE: return symbol
+        default: return name.lowercased().contains("iphone") ? "iphone" : "mic"
+        }
+    }
+
     init?(_ id: AudioDeviceID) {
         guard let uid = CA.uid(id), let name = CA.string(id, kAudioObjectPropertyName) else { return nil }
         self.id = id
@@ -43,14 +51,27 @@ struct SoundDevice: Identifiable, Equatable {
     }
 
     /// Everything to choose from. Aggregates and loopback drivers (meeting apps add those) are left
-    /// out, unless one of them is what's playing now.
-    static func all(current: AudioDeviceID?) -> [SoundDevice] {
-        CA.objects(CA.system, kAudioHardwarePropertyDevices).compactMap { id in
-            guard !CA.objects(id, kAudioDevicePropertyStreams, kAudioObjectPropertyScopeOutput).isEmpty,
-                  let device = SoundDevice(id) else { return nil }
-            let made = [kAudioDeviceTransportTypeAggregate, kAudioDeviceTransportTypeVirtual].contains(device.transport)
-            return made && id != current ? nil : device
+    /// out, unless one of them is what's in use now.
+    static func all(current: AudioDeviceID?, scope: AudioObjectPropertyScope = kAudioObjectPropertyScopeOutput) -> [SoundDevice] {
+        every(scope).filter { $0.id == current || ![kAudioDeviceTransportTypeAggregate, kAudioDeviceTransportTypeVirtual].contains($0.transport) }
+    }
+
+    /// Drivers that hand what's played on them to other apps as a microphone, such as BlackHole.
+    static func loopbacks() -> [SoundDevice] {
+        every(kAudioObjectPropertyScopeOutput).filter {
+            $0.transport == kAudioDeviceTransportTypeVirtual && !CA.objects($0.id, kAudioDevicePropertyStreams, kAudioObjectPropertyScopeInput).isEmpty
         }
+    }
+
+    private static func every(_ scope: AudioObjectPropertyScope) -> [SoundDevice] {
+        CA.objects(CA.system, kAudioHardwarePropertyDevices).compactMap { id in
+            CA.objects(id, kAudioDevicePropertyStreams, scope).isEmpty ? nil : SoundDevice(id)
+        }
+    }
+
+    static func makeDefault(_ id: AudioDeviceID, _ role: AudioObjectPropertySelector) {
+        var id = id, address = CA.address(role)
+        AudioObjectSetPropertyData(CA.system, &address, 0, nil, UInt32(MemoryLayout<AudioDeviceID>.size), &id)
     }
 }
 
@@ -64,27 +85,40 @@ enum BoostStrength: Double, CaseIterable, Identifiable {
     var gain: Double { 1 + (rawValue - 1) * 2 }
 }
 
-/// The Mac's sound: where it plays, how loud, and the booster.
+/// How loud something is. Kept apart from what it belongs to, so moving a slider redraws that slider
+/// and its number, and nothing else on the panel.
+final class SoundLevel: ObservableObject {
+    @Published var volume: Double
+    @Published var muted = false
+    init(_ volume: Double = 1) { self.volume = volume }
+
+    var heard: Double { muted ? 0 : volume }
+    var percent: Int { Int((heard * 100).rounded()) }
+}
+
+/// The Mac's sound: where it plays, how loud, and the booster. `Mixer` has the rest.
 final class SoundController: ObservableObject {
     static let shared = SoundController()
 
     @Published private(set) var devices: [SoundDevice] = []
     @Published private(set) var current: SoundDevice?
-    @Published private(set) var volume: Double = 0
-    /// False for outputs that keep their own volume, such as many HDMI displays.
+    /// Apps can be sent to these, but the Mac itself is never switched to one from here.
+    @Published private(set) var loopbacks: [SoundDevice] = []
+    let level = SoundLevel(0)
+    private(set) var volume: Double { get { level.volume } set { level.volume = newValue } }
+    private(set) var muted: Bool { get { level.muted } set { level.muted = newValue } }
     @Published private(set) var hasVolume = false
-    @Published private(set) var muted = false
-    @Published private(set) var booster = Booster.State.off
+    /// For outputs without a volume of their own, such as many HDMI displays, Amplura does it.
+    private var isSoftVolume: Bool { current.map { OutputVolume.get($0.id) == nil } ?? false }
+    /// How it's going with the booster, the effects and each app's volume.
+    @Published private(set) var booster = MixEngine.State.off
     @Published var strength: BoostStrength {
         didSet { defaults.set(strength.rawValue, forKey: "boostStrength"); applyBoost() }
     }
     /// Whether the booster is on, for each output by its UID.
     @Published private var boostOnByDevice: [String: Bool]
 
-    /// What the booster does, for the packet log in developer mode. Not on the main thread.
-    var log: ((String) -> Void)? { didSet { engine.log = log } }
-
-    private let engine = Booster()
+    private var mixer: Mixer { .shared }
     private let defaults = UserDefaults.standard
     private var listeners: [PropertyListener] = []
     private var observers: Set<AnyCancellable> = []
@@ -96,8 +130,9 @@ final class SoundController: ObservableObject {
     private init() {
         strength = BoostStrength(rawValue: defaults.double(forKey: "boostStrength")) ?? .p150
         boostOnByDevice = defaults.dictionary(forKey: "boostOn") as? [String: Bool] ?? [:]
-        engine.onState = { [weak self] in self?.booster = $0 }
     }
+
+    func engineChanged(_ state: MixEngine.State) { booster = state }
 
     func start() {
         // $current and $changes publish before they're set, so look on the next turn.
@@ -108,39 +143,44 @@ final class SoundController: ObservableObject {
         refresh()
     }
 
-    func shutdown() { engine.shutdown() }
-
     // MARK: Output
 
     func select(_ device: SoundDevice) {
         guard device.id != current?.id else { return }
         BudsAudio.setDefaultOutput(device.id)
         // Alerts follow, as they do when you pick an output in Control Center.
-        var id = device.id, address = CA.address(kAudioHardwarePropertyDefaultSystemOutputDevice)
-        AudioObjectSetPropertyData(CA.system, &address, 0, nil, UInt32(MemoryLayout<AudioDeviceID>.size), &id)
+        SoundDevice.makeDefault(device.id, kAudioHardwarePropertyDefaultSystemOutputDevice)
     }
 
     private func refresh() {
         let now = SoundOutput.shared.current?.id
-        let list = SoundDevice.all(current: now)
+        let list = SoundDevice.all(current: now), before = devices, virtual = SoundDevice.loopbacks().filter { $0.id != now }
+        if virtual != loopbacks { loopbacks = virtual }
         if list != devices { devices = list }
         let new = list.first { $0.id == now }
+        if list != before, !before.isEmpty, let better = mixer.preferred(of: list, before: before, now: new) { select(better) }
         if new != current {
             current = new
             dragging = false
             watchVolume()
         }
         readVolume()
-        applyBoost()
+        mixer.outputChanged()
     }
 
     // MARK: Volume
 
     func setVolume(_ value: Double) {
-        guard let id = current?.id else { return }
+        guard let current else { return }
         volume = value
-        if muted, value > 0 { BudsAudio.setMuted(id, false) }
-        OutputVolume.set(id, Float(value))
+        if isSoftVolume {
+            mixer.editOutput(current.uid) { $0.volume = value; $0.muted = $0.muted && value == 0 }
+            muted = mixer.settings(output: current.uid).muted
+            return
+        }
+        if muted, value > 0 { BudsAudio.setMuted(current.id, false) }
+        OutputVolume.set(current.id, Float(value))
+        mixer.volumeChanged(value)
     }
 
     func volumeDrag(_ began: Bool) {
@@ -149,26 +189,32 @@ final class SoundController: ObservableObject {
     }
 
     func toggleMute() {
-        guard let id = current?.id else { return }
-        BudsAudio.setMuted(id, !muted)
+        setMuted(!muted)
+    }
+
+    func setMuted(_ on: Bool) {
+        guard let current else { return }
+        if isSoftVolume { mixer.editOutput(current.uid) { $0.muted = on } } else { BudsAudio.setMuted(current.id, on) }
         readVolume()
+        mixer.mutedChanged(on)
     }
 
     private func watchVolume() {
         listeners = []
         guard let id = current?.id else { return }
         let output = kAudioObjectPropertyScopeOutput
-        for address in [OutputVolume.main, CA.address(kAudioDevicePropertyVolumeScalar, output, 1), CA.address(kAudioDevicePropertyMute, output)] {
+        for address in [OutputVolume.main(output), CA.address(kAudioDevicePropertyVolumeScalar, output, 1), CA.address(kAudioDevicePropertyMute, output)] {
             listeners.append(PropertyListener(id, address, on: .main) { [weak self] in self?.readVolume() })
         }
     }
 
     private func readVolume() {
         guard !dragging else { return }
-        let level = current.flatMap { OutputVolume.get($0.id) }.map(Double.init)
-        let isMuted = current.flatMap { BudsAudio.isMuted($0.id) } ?? false
+        let own = current.flatMap { OutputVolume.get($0.id) }.map(Double.init)
+        let soft = own == nil ? current.map { mixer.settings(output: $0.uid) } : nil
+        let level = own ?? soft?.volume, isMuted = soft?.muted ?? current.flatMap { BudsAudio.isMuted($0.id) } ?? false
         if hasVolume != (level != nil) { hasVolume = level != nil }
-        if volume != level ?? 1 { volume = level ?? 1 }
+        if volume != level ?? 1 { volume = level ?? 1; mixer.volumeChanged(volume) }
         if muted != isMuted { muted = isMuted }
     }
 
@@ -176,42 +222,54 @@ final class SoundController: ObservableObject {
 
     func toggleBoost() {
         guard let uid = current?.uid else { return }
-        boostOnByDevice[uid] = !isBoostOn
+        setBoost(!isBoostOn, output: uid)
+    }
+
+    func setBoost(_ on: Bool, output uid: String) {
+        boostOnByDevice[uid] = on
         defaults.set(boostOnByDevice, forKey: "boostOn")
         applyBoost()
     }
 
-    /// After a visit to System Settings, for instance.
-    func recheckBoost() { engine.recheck() }
+    func isBoostOn(output uid: String) -> Bool { boostOnByDevice[uid] ?? false }
 
-    private func applyBoost() {
-        engine.configure(device: current?.id, gain: isBoostOn ? strength.gain : 1)
-    }
+    private func applyBoost() { mixer.replan() }
 }
 
 /// An output's volume: the one the volume keys change, or each channel's where there's no such thing.
 enum OutputVolume {
-    static let main = CA.address(kAudioHardwareServiceDeviceProperty_VirtualMainVolume, kAudioObjectPropertyScopeOutput)
-
-    private static func channel(_ element: UInt32) -> AudioObjectPropertyAddress {
-        CA.address(kAudioDevicePropertyVolumeScalar, kAudioObjectPropertyScopeOutput, element)
+    static func main(_ scope: AudioObjectPropertyScope) -> AudioObjectPropertyAddress {
+        CA.address(kAudioHardwareServiceDeviceProperty_VirtualMainVolume, scope)
     }
 
-    static func get(_ id: AudioDeviceID) -> Float? {
-        for var address in [main, channel(kAudioObjectPropertyElementMain), channel(1)] {
+    static func get(_ id: AudioDeviceID, _ scope: AudioObjectPropertyScope = kAudioObjectPropertyScopeOutput) -> Float? {
+        for var address in [main(scope)] + [kAudioObjectPropertyElementMain, 1].map({ CA.address(kAudioDevicePropertyVolumeScalar, scope, $0) }) {
             var value: Float32 = 0, size = UInt32(MemoryLayout<Float32>.size)
             if AudioObjectHasProperty(id, &address), AudioObjectGetPropertyData(id, &address, 0, nil, &size, &value) == noErr { return value }
         }
         return nil
     }
 
-    static func set(_ id: AudioDeviceID, _ value: Float) {
+    /// How far an output is turned down from its loudest, in decibels.
+    static func turnedDown(_ id: AudioDeviceID) -> Double {
+        let scope = kAudioObjectPropertyScopeOutput
+        for element in [kAudioObjectPropertyElementMain, 1] {
+            var level = CA.address(kAudioDevicePropertyVolumeDecibels, scope, element), db: Float32 = 0, size = UInt32(MemoryLayout<Float32>.size)
+            var limits = CA.address(kAudioDevicePropertyVolumeRangeDecibels, scope, element), range = AudioValueRange(), rangeSize = UInt32(MemoryLayout<AudioValueRange>.size)
+            if AudioObjectHasProperty(id, &level), AudioObjectGetPropertyData(id, &level, 0, nil, &size, &db) == noErr,
+               AudioObjectGetPropertyData(id, &limits, 0, nil, &rangeSize, &range) == noErr { return max(0, range.mMaximum - Double(db)) }
+        }
+        return get(id).map { -40 * log10(max(0.01, Double($0))) } ?? 0
+    }
+
+    static func set(_ id: AudioDeviceID, _ value: Float, _ scope: AudioObjectPropertyScope = kAudioObjectPropertyScopeOutput) {
         var value = Float32(min(1, max(0, value)))
         let size = UInt32(MemoryLayout<Float32>.size)
-        var address = main, settable: DarwinBoolean = false
+        var address = main(scope), settable: DarwinBoolean = false
         if AudioObjectHasProperty(id, &address), AudioObjectIsPropertySettable(id, &address, &settable) == noErr, settable.boolValue,
            AudioObjectSetPropertyData(id, &address, 0, nil, size, &value) == noErr { return }
-        for var address in [kAudioObjectPropertyElementMain, 1, 2].map(channel) where AudioObjectHasProperty(id, &address) {
+        for var address in [kAudioObjectPropertyElementMain, 1, 2].map({ CA.address(kAudioDevicePropertyVolumeScalar, scope, $0) })
+        where AudioObjectHasProperty(id, &address) {
             AudioObjectSetPropertyData(id, &address, 0, nil, size, &value)
         }
     }

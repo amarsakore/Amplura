@@ -109,17 +109,30 @@ final class PropertyListener {
     }
 }
 
-/// Whether other apps are playing. The booster plays to the device itself, so asking the device
-/// ("is anything running?") would always say yes while it's on.
+/// Whether other apps are playing. Amplura plays what it changed to the device itself, so asking the
+/// device ("is anything running?") would always say yes while it does.
 enum Playback {
-    /// Siri's listener. It counts as playing on the speakers for as long as anyone else uses them, the
-    /// booster included, so going by it the two would keep each other awake.
-    private static let followers: Set<String> = ["com.apple.CoreSpeech"]
+    /// Siri's listener. It counts as playing on the speakers for as long as anyone else uses them,
+    /// Amplura included, so going by it the two would keep each other awake.
+    static let followers: Set<String> = ["com.apple.CoreSpeech"]
+
+    /// Apps whose sound Amplura plays in their place, and the outputs it's playing them on.
+    struct Routed {
+        var processes: Set<AudioObjectID> = []
+        var devices: Set<AudioDeviceID> = []
+    }
+    private static let lock = NSLock()
+    private static var current = Routed()
+    static var routed: Routed {
+        get { lock.withLock { current } }
+        set { lock.withLock { current = newValue } }
+    }
 
     static func othersArePlaying(on device: AudioDeviceID) -> Bool {
-        let me = CA.ownProcess()
+        let me = CA.ownProcess(), routed = routed
+        if routed.devices.contains(device) { return true }
         return CA.objects(CA.system, kAudioHardwarePropertyProcessObjectList).contains { process in
-            guard process != me, CA.uint32(process, kAudioProcessPropertyIsRunningOutput) == 1 else { return false }
+            guard process != me, !routed.processes.contains(process), CA.uint32(process, kAudioProcessPropertyIsRunningOutput) == 1 else { return false }
             return CA.objects(process, kAudioProcessPropertyDevices, kAudioObjectPropertyScopeOutput).contains(device)
                 && !followers.contains(CA.string(process, kAudioProcessPropertyBundleID) ?? "")
         }

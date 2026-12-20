@@ -156,7 +156,7 @@ extension View {
     /// The chevron and •••.
     func headerButtonSurface() -> some View {
         #if AMPLURA
-        background(Circle().fill(Color.primary.opacity(0.1)))
+        controlSurface(Circle())
         #else
         circleGlass(interactive: true)
         #endif
@@ -173,6 +173,18 @@ extension View {
 }
 
 #if AMPLURA
+extension View {
+    /// What every button, menu, field and selector on a sheet is made of.
+    func controlSurface(_ shape: some InsettableShape, glow: Double = 0) -> some View {
+        background(shape.fill(Color.primary.opacity(0.07 + glow))).overlay(shape.strokeBorder(Color.primary.opacity(0.08), lineWidth: 0.5))
+    }
+
+    /// Every switch on a sheet: as wide as the icon column.
+    func panelSwitch() -> some View {
+        toggleStyle(.switch).controlSize(.mini).labelsHidden().scaleEffect(0.83).frame(width: PanelStyle.iconColumn, height: PanelStyle.roundButton)
+    }
+}
+
 /// A flat pill that brightens under the pointer, the height of the cards' round buttons.
 struct FlatPillButtonStyle: ButtonStyle {
     func makeBody(configuration: Configuration) -> some View { Pill(configuration: configuration) }
@@ -185,7 +197,7 @@ struct FlatPillButtonStyle: ButtonStyle {
             configuration.label
                 .padding(.horizontal, 10)
                 .frame(height: CardIconButton.size)
-                .background(Capsule().fill(Color.primary.opacity(configuration.isPressed ? 0.28 : hover.inside ? 0.2 : 0.12)))
+                .controlSurface(Capsule(), glow: configuration.isPressed ? 0.18 : hover.inside ? 0.1 : 0)
                 .contentShape(Capsule())
                 .onHover { hover.inside = $0 }
                 .animation(.easeOut(duration: 0.15), value: hover.inside)

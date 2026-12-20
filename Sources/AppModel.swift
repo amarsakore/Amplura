@@ -127,6 +127,9 @@ final class AppModel: ObservableObject {
             if !ok { taken.insert(action) }
         }
         if taken != conflicts { conflicts = taken }
+        #if AMPLURA
+        Mixer.shared.registerShortcuts()
+        #endif
     }
 
     private func saveShortcuts() {

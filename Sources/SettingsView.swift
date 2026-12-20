@@ -12,6 +12,14 @@ struct SettingsView: View {
                 }
                 .tag("general")
 
+            #if AMPLURA
+            SoundSettings()
+                .tabItem {
+                    Label("Sound", systemImage: "speaker.wave.2")
+                }
+                .tag("sound")
+            #endif
+
             SetupSettings(buds: model.buds)
                 .tabItem {
                     Label("Setup", systemImage: model.buds.isHeadphones ? "headphones" : "earbuds")
@@ -351,10 +359,6 @@ private struct GeneralSettings: View {
                 .padding(.vertical, 4)
             }
 
-            #if AMPLURA
-            SoundSettings()
-            #endif
-
             Section {
                 Toggle("Launch at login", isOn: Binding(get: { model.launchAtLogin },
                                                          set: { model.launchAtLogin = $0 }))
@@ -490,11 +494,18 @@ private struct ShortcutSettings: View {
                         }
                     }
                 }
+            } header: {
+                #if AMPLURA
+                Text("Earbuds")
+                #endif
             } footer: {
                 Text("Shortcuts work everywhere, even when \(appName) isn't in front. Include ⌘, ⌥, ⌃ or ⇧ (or use an F-key).")
                     .font(.caption)
                     .foregroundStyle(.secondary)
             }
+            #if AMPLURA
+            MixerShortcuts(onRecordingChange: model.setRecording)
+            #endif
         }
         .formStyle(.grouped)
     }

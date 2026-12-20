@@ -2,16 +2,20 @@ import AppKit
 import Combine
 import SwiftUI
 
-/// Buds Control with the Mac's sound: volume, outputs and a booster. While the buds are connected it
-/// looks and works like Buds Control, whatever the output; without them only the sound part is there.
+/// Buds Control with the Mac's sound: volume, outputs, a booster, and a mixer with each app's volume,
+/// effects and output. While the buds are connected it looks and works like Buds Control, whatever
+/// the output; without them only the sound part is there.
 struct AmpluraApp: App {
     @NSApplicationDelegateAdaptor(AmpluraDelegate.self) private var delegate
 
     init() {
-        SoundController.shared.log = { text in
-            DispatchQueue.main.async { AppModel.shared.buds.log?(.info, "booster: \(text)") }
+        Mixer.shared.log = { text in
+            DispatchQueue.main.async { AppModel.shared.buds.log?(.info, "sound: \(text)") }
         }
         SoundController.shared.start()
+        InputController.shared.start()
+        AlertController.shared.start()
+        Mixer.shared.start()
         AppModel.shared.start()
     }
 
@@ -56,11 +60,14 @@ final class AmpluraDelegate: NSObject, NSApplicationDelegate {
         let model = AppModel.shared, sound = SoundController.shared
         Self.panel = StatusPanel(content: AmpluraMenu(buds: model.buds, sound: sound, model: model), menu: contextMenu) {
             model.buds.listPairs()
-            sound.recheckBoost()
+            Mixer.shared.recheck()
         }
+        Mixer.shared.onTogglePanel = { Self.panel?.toggle() }
     }
 
-    func applicationWillTerminate(_ notification: Notification) { SoundController.shared.shutdown() }
+    func application(_ application: NSApplication, open urls: [URL]) { urls.forEach(SoundLink.open) }
+
+    func applicationWillTerminate(_ notification: Notification) { Mixer.shared.shutdown() }
 
     /// Without a MenuBarExtra, closing the panel or Settings would count as closing the app.
     func applicationShouldTerminateAfterLastWindowClosed(_ sender: NSApplication) -> Bool { false }
@@ -83,7 +90,14 @@ final class AmpluraDelegate: NSObject, NSApplicationDelegate {
 
     // A right click on the icon.
     private func contextMenu() -> NSMenu {
-        let menu = NSMenu()
+        let menu = NSMenu(), configs = Mixer.shared.configs
+        for config in configs {
+            let item = NSMenuItem(title: config.name, action: #selector(useConfig), keyEquivalent: "")
+            item.target = self
+            item.representedObject = config.id
+            menu.addItem(item)
+        }
+        if !configs.isEmpty { menu.addItem(.separator()) }
         let login = NSMenuItem(title: "Start at Login", action: #selector(toggleLogin), keyEquivalent: "")
         login.state = AppModel.shared.launchAtLogin ? .on : .off
         let items = [NSMenuItem(title: "Settings…", action: #selector(settings), keyEquivalent: ""), login]
@@ -94,6 +108,9 @@ final class AmpluraDelegate: NSObject, NSApplicationDelegate {
     }
 
     @objc private func settings() { Self.openSettings() }
+    @objc private func useConfig(_ item: NSMenuItem) {
+        Mixer.shared.configs.first { $0.id == item.representedObject as? String }.map(Mixer.shared.apply)
+    }
     @objc private func toggleLogin() { AppModel.shared.launchAtLogin.toggle() }
 }
 
@@ -103,56 +120,51 @@ struct AmpluraMenu: View {
     @ObservedObject var buds: BudsController
     @ObservedObject var sound: SoundController
     @ObservedObject var model: AppModel
-    @AppStorage("moreExpanded") private var moreExpanded = false
-    @Namespace private var glass
+    @ObservedObject var panel = PanelState.shared
 
-    static let width: CGFloat = 256
-    private static let gap: CGFloat = 8
+    static let width: CGFloat = 256, bigWidth: CGFloat = 660
     /// Half of its 2.5 pt line lies outside this, which makes it exactly as wide as the icon column.
     private static let ring = PanelStyle.iconColumn - 2.5
-    private static let flow = Animation.spring(response: 0.4, dampingFraction: 0.82)
+    static let flow = Animation.spring(response: 0.4, dampingFraction: 0.82)
 
     /// The buds are here (or just coming), whether or not the sound goes to them.
     private var budsHere: Bool {
         buds.link != .searching || buds.takingBack || sound.current.map(buds.isOutput) ?? false
     }
 
-    /// The second sheet, under the first: what Buds Control folds out below its battery row.
-    private var showsMore: Bool { moreExpanded && buds.link == .connected }
-
+    /// One sheet that grows to the left: the header's buttons stay where they are, and what's under
+    /// it changes from the few things used most to everything there is.
     var body: some View {
-        GlassEffectContainer(spacing: Self.gap) {
-            VStack(spacing: Self.gap) {
-                VStack(spacing: 0) {
-                    header.padding(.horizontal, PanelStyle.inset).padding(.vertical, PanelStyle.sectionPadding)
-                    SoundCard(sound: sound, buds: buds, headerShowsOutput: !budsHere)
-                    if budsHere {
-                        BudsControls(buds: buds, mainOnly: true)
-                            .padding(.horizontal, PanelStyle.inset)
-                            .padding(.vertical, PanelStyle.sectionPadding)
-                            .cardSurface()
-                            .transition(.opacity)
-                    }
-                }
-                .glassSheet("main", in: glass)
-                .background { SheetShadow() }
-                VStack(spacing: 0) {
-                    if showsMore {
-                        // The first card's line would lie on the sheet's edge, so it's left outside.
-                        MoreControls(buds: buds, spacing: 0).padding(.top, -1).glassSheet("more", in: glass)
-                    }
-                }
-                // Not part of the sheet, whose glass is still flowing out of the one above while
-                // the shadow would already be all around where it's going.
-                .background { if showsMore { SheetShadow().transition(.afterGlass) } }
+        SheetLayout(progress: panel.big ? 1 : 0) {
+            header.padding(.horizontal, PanelStyle.inset).padding(.vertical, PanelStyle.sectionPadding)
+                .background { if panel.pinned { WindowHandle() } }
+                .layoutValue(key: SheetLayout.Part.self, value: .header)
+            compact.sheetPart(.small, shown: !panel.big)
+            if panel.big || panel.prepared {
+                BigPanel(buds: buds, sound: sound, budsHere: budsHere).sheetPart(.big, shown: panel.big)
             }
         }
-        .frame(width: Self.width)
-        .animation(Self.flow, value: showsMore)
+        .glassSheet()
+        .background { SheetShadow() }
+        .animation(Self.flow, value: panel.big)
         .animation(Self.flow, value: budsHere)
         .animation(Self.flow, value: buds.mode)
+        .animation(Self.flow, value: buds.link)
         .animation(Self.flow, value: sound.devices)
         .animation(Self.flow, value: sound.booster)
+    }
+
+    private var compact: some View {
+        VStack(spacing: 0) {
+            SoundCard(sound: sound, buds: buds, headerShowsOutput: !budsHere)
+            if budsHere {
+                BudsControls(buds: buds, mainOnly: true)
+                    .padding(.horizontal, PanelStyle.inset)
+                    .padding(.vertical, PanelStyle.sectionPadding)
+                    .cardSurface()
+                    .transition(.opacity)
+            }
+        }
     }
 
     private var header: some View {
@@ -162,24 +174,30 @@ struct AmpluraMenu: View {
                     BatteryRing(level: buds.link == .connected ? buds.budsBattery : nil,
                                 charging: buds.budsCharging, symbol: buds.symbol, size: Self.ring)
                 } else {
-                    VolumeRing(level: sound.muted || !sound.hasVolume ? 0 : sound.volume,
-                               symbol: sound.current?.symbol ?? "speaker.slash.fill", size: Self.ring)
+                    Following(sound.level) {
+                        VolumeRing(level: sound.hasVolume ? $0.heard : 0, symbol: sound.current?.symbol ?? "speaker.slash.fill", size: Self.ring)
+                    }
                 }
             }
             .frame(width: PanelStyle.iconColumn, height: PanelStyle.iconColumn)
             VStack(alignment: .leading, spacing: 0) {
                 Text(budsHere ? buds.title : sound.current?.name ?? "No sound output").font(.popoverHeading).lineLimit(1)
                     .minimumScaleFactor(0.85)
-                Text(budsHere ? buds.statusLine : sound.statusLine).font(.popoverBody).foregroundStyle(.secondary).lineLimit(1)
-                    .minimumScaleFactor(0.85)
-                    .contentTransition(.opacity)
+                if budsHere { status(buds.statusLine) } else { Following(sound.level) { _ in status(sound.statusLine) } }
             }
-            Spacer(minLength: 0)
+            .frame(maxWidth: .infinity, alignment: .leading)
             HStack(spacing: 6) {
-                if buds.link == .connected { MoreToggle(expanded: $moreExpanded) }
+                if panel.big { PinButton(pinned: $panel.pinned).transition(.opacity) }
+                SizeButton(panel: panel)
                 menu
             }
         }
+    }
+
+    private func status(_ text: String) -> some View {
+        Text(text).font(.popoverBody).foregroundStyle(.secondary).lineLimit(1)
+            .minimumScaleFactor(0.85)
+            .contentTransition(.opacity)
     }
 
     private var menu: some View {
@@ -205,23 +223,138 @@ struct AmpluraMenu: View {
     }
 }
 
-private extension View {
-    /// A sheet of Liquid Glass. What's on it stays inside while it grows or shrinks, and a sheet that
-    /// comes or goes flows out of or into the one beside it.
-    @ViewBuilder func glassSheet(_ id: String, in space: Namespace.ID) -> some View {
-        let sheet = clipShape(RoundedRectangle(cornerRadius: 22, style: .continuous)).roundedRectGlass(cornerRadius: 22)
-        if #available(macOS 26.0, *) {
-            sheet.glassEffectID(id, in: space).glassEffectTransition(.matchedGeometry)
-        } else {
-            sheet
+/// Works out the sheet's size and where everything on it goes, anew for every frame while it grows
+/// or shrinks. Both contents always have the size they'll end up with and hang from the sheet's right
+/// edge, so nothing in them moves or is laid out again: the glass just uncovers them.
+private struct SheetLayout: Layout {
+    enum Kind { case header, small, big }
+    struct Part: LayoutValueKey { static let defaultValue = Kind.header }
+    var progress: CGFloat
+    var animatableData: CGFloat {
+        get { progress }
+        set { progress = newValue }
+    }
+
+    private func mix(_ a: CGFloat, _ b: CGFloat) -> CGFloat { a + (b - a) * progress }
+    /// In whole pixels, or what hangs from the right edge would tremble.
+    private var width: CGFloat { (mix(AmpluraMenu.width, AmpluraMenu.bigWidth) * 2).rounded() / 2 }
+    private static func own(_ kind: Kind) -> ProposedViewSize { .init(width: kind == .big ? AmpluraMenu.bigWidth : AmpluraMenu.width, height: nil) }
+
+    func sizeThatFits(proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) -> CGSize {
+        func height(_ kind: Kind) -> CGFloat? { subviews.first { $0[Part.self] == kind }?.sizeThatFits(Self.own(kind)).height }
+        let small = height(.small) ?? 0
+        return CGSize(width: width, height: (height(.header) ?? 0) + max(0, mix(small, height(.big) ?? small)))
+    }
+
+    func placeSubviews(in bounds: CGRect, proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) {
+        var top = bounds.minY
+        for view in subviews {
+            let kind = view[Part.self]
+            if kind == .header {
+                view.place(at: bounds.origin, proposal: .init(width: bounds.width, height: nil))
+                top += view.sizeThatFits(Self.own(kind)).height
+            } else {
+                view.place(at: CGPoint(x: bounds.maxX, y: top), anchor: .topTrailing, proposal: Self.own(kind))
+            }
         }
     }
 }
 
-private extension AnyTransition {
-    /// In once the glass has nearly arrived, and gone before it leaves.
-    static let afterGlass = asymmetric(insertion: .opacity.animation(.easeOut(duration: 0.2).delay(0.28)),
-                                       removal: .opacity.animation(.easeOut(duration: 0.03)))
+private extension View {
+    /// One of the two contents. The one that leaves is gone before the other is all there.
+    func sheetPart(_ kind: SheetLayout.Kind, shown: Bool) -> some View {
+        opacity(shown ? 1 : 0)
+            .animation(shown ? .easeOut(duration: 0.2).delay(0.05) : .easeOut(duration: 0.12), value: shown)
+            .environment(\.isShown, shown)
+            .allowsHitTesting(shown)
+            .accessibilityHidden(!shown)
+            .layoutValue(key: SheetLayout.Part.self, value: kind)
+    }
+
+    /// The sheet of Liquid Glass. What's on it stays inside while it grows or shrinks.
+    func glassSheet() -> some View {
+        clipShape(RoundedRectangle(cornerRadius: 22, style: .continuous)).roundedRectGlass(cornerRadius: 22)
+    }
+}
+
+/// How the panel is shown right now.
+final class PanelState: ObservableObject {
+    static let shared = PanelState()
+    /// Everything there is, rather than the few things used most. Small when the app starts, and after
+    /// that however it was left.
+    @Published var big = false { didSet { update() } }
+    /// Stays open while other apps are used, and can be dragged anywhere.
+    @Published var pinned = false
+    @Published var visible = false { didSet { update(); if !visible { prepared = false } } }
+    /// The big panel is made when the pointer comes near its button, so it's there at the click.
+    @Published var prepared = false
+    /// What fits between the menu bar and the bottom of the screen.
+    @Published var room: CGFloat = 800
+
+    private func update() {
+        let shown = visible && big
+        if shown { prepared = true }
+        Mixer.shared.showsMeters = shown
+        MeterHub.shared.runs = shown
+        if shown { AlertController.shared.readVolume() }
+    }
+}
+
+/// Makes the panel wide and narrow again.
+private struct SizeButton: View {
+    @ObservedObject var panel: PanelState
+
+    var body: some View {
+        HeaderButton(symbols: ("arrow.left.and.right", "arrow.right.and.line.vertical.and.arrow.left"), on: panel.big,
+                     help: panel.big ? "Back to the small panel" : "Every app's volume, effects and more") { panel.big.toggle() }
+            .onHover { if $0, !panel.prepared { panel.prepared = true } }
+    }
+}
+
+private struct PinButton: View {
+    @Binding var pinned: Bool
+
+    var body: some View {
+        HeaderButton(symbols: ("pin", "pin.fill"), on: pinned, help: pinned ? "Close when clicking elsewhere" : "Keep open, and drag anywhere",
+                     tint: pinned ? .accentColor : nil) { pinned.toggle() }
+    }
+}
+
+/// The same size and look as the ••• button beside it.
+private struct HeaderButton: View {
+    let symbols: (off: String, on: String)
+    let on: Bool
+    let help: String
+    var tint: Color? = nil
+    let action: () -> Void
+
+    var body: some View {
+        Button(action: action) {
+            ZStack {
+                Image(systemName: symbols.off).opacity(on ? 0 : 1)
+                Image(systemName: symbols.on).opacity(on ? 1 : 0)
+            }
+            .font(.system(size: 10, weight: .semibold))
+            .foregroundStyle(tint.map { AnyShapeStyle($0) } ?? AnyShapeStyle(.secondary))
+            .frame(width: PanelStyle.roundButton, height: PanelStyle.roundButton)
+            .headerButtonSurface()
+            .contentShape(Circle())
+        }
+        .buttonStyle(GlowButtonStyle())
+        .geometryGroup()  // its parts move as one
+        .help(help)
+        .accessibilityLabel(help)
+    }
+}
+
+/// The part of a pinned panel it's dragged by.
+private struct WindowHandle: NSViewRepresentable {
+    final class Handle: NSView {
+        override func mouseDown(with event: NSEvent) { window?.performDrag(with: event) }
+        override func acceptsFirstMouse(for event: NSEvent?) -> Bool { true }
+    }
+    func makeNSView(context: Context) -> Handle { Handle() }
+    func updateNSView(_ view: Handle, context: Context) {}
 }
 
 /// A soft shadow around a sheet, and only around it: under the glass it would darken it.
@@ -274,7 +407,7 @@ final class MenuBarState: ObservableObject {
     private init() {
         update()
         let sound = SoundController.shared, buds = AppModel.shared.buds
-        for change in [sound.objectWillChange, buds.objectWillChange] {
+        for change in [sound.objectWillChange, sound.level.objectWillChange, buds.objectWillChange] {
             // They publish before the values change, so look on the next turn.
             change.receive(on: DispatchQueue.main).sink { [weak self] in self?.update() }.store(in: &observers)
         }
