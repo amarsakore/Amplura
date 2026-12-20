@@ -67,6 +67,7 @@ final class TapInput {
     private(set) var scope: Scope
     private(set) var mutes: Bool
     private var formatListener: PropertyListener?
+    private var current: ChainValues
 
     /// What the audio thread works with. Core Audio holds on to it for as long as it may call.
     private final class Core {
@@ -131,6 +132,7 @@ final class TapInput {
         round = smallBuffer(aggregate)
         ring = Ring(rate: rate)
         chain = Chain(rate: rate, values: values)
+        current = values
         units.forEach { $0.prepare(rate: rate) }
         let core = Core(ring: ring, chain: chain, units: units, onFirst: onFirst)
         self.core = core
@@ -150,7 +152,13 @@ final class TapInput {
     var heard: Int { ring.written.load() }
     var isWaiting: Bool { heard == 0 }
 
-    func set(_ values: ChainValues) { queue.sync { chain.set(values) } }
+    func set(_ values: ChainValues) {
+        guard values != current else { return }  // the engine sends them on every check
+        current = values
+        let prepared = chain.prepare(values)
+        let old = queue.sync { chain.apply(prepared) }
+        _ = old  // freed here, not on the audio thread
+    }
 
     func set(units new: [UnitHost]) {
         let old = core.units
@@ -198,6 +206,7 @@ final class OutputBus {
     /// The size of the rounds it plays in.
     let round: Int
     private let queue = DispatchQueue(label: "amplura.out", qos: .userInteractive)
+    private var current: ChainValues
     private let core: Core
     private var proc: AudioDeviceIOProcID?
 
@@ -235,6 +244,7 @@ final class OutputBus {
         self.device = device
         self.format = format
         chain = Chain(rate: format.rate, values: values)
+        current = values
         round = smallBuffer(device)
         units.forEach { $0.prepare(rate: format.rate) }
         let core = Core(chain: chain, units: units)
@@ -251,7 +261,13 @@ final class OutputBus {
     /// Rounds played so far, for the watchdog.
     var rounds: Int { core.rounds.load() }
 
-    func set(_ values: ChainValues) { queue.sync { chain.set(values) } }
+    func set(_ values: ChainValues) {
+        guard values != current else { return }  // the engine sends them on every check
+        current = values
+        let prepared = chain.prepare(values)
+        let old = queue.sync { chain.apply(prepared) }
+        _ = old  // freed here, not on the audio thread
+    }
 
     func set(units new: [UnitHost]) {
         let old = core.units

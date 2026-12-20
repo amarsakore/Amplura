@@ -558,8 +558,17 @@ private struct InputOptions: View {
 final class DeviceRates: ObservableObject {
     @Published private(set) var current = 0.0
     @Published private(set) var choices: [Double] = []
+    /// Another app, or Audio MIDI Setup, can change it as well.
+    private var listener: PropertyListener?
+    private var watched: AudioDeviceID?
 
-    func read(_ device: AudioDeviceID) { current = CA.sampleRate(device) ?? 0; choices = SampleRate.choices(device) }
+    func read(_ device: AudioDeviceID) {
+        current = CA.sampleRate(device) ?? 0
+        choices = SampleRate.choices(device)
+        guard watched != device else { return }
+        watched = device
+        listener = PropertyListener(device, CA.address(kAudioDevicePropertyNominalSampleRate), on: .main) { [weak self] in self?.read(device) }
+    }
 
     func set(_ rate: Double, _ device: AudioDeviceID) {
         SampleRate.set(device, rate)
@@ -719,14 +728,28 @@ enum MuteText {
 /// The apps the list always has, to take out with a click, and others to add.
 private struct AddAppMenu: View {
     @ObservedObject var mixer: Mixer
+    /// Looked up when the menu shows up, when the pointer comes to it and when apps open or quit, not
+    /// each time the mixer changes.
+    @StateObject private var open = OpenApps()
+
+    private final class OpenApps: ObservableObject {
+        @Published private(set) var list: [(name: String, path: String, id: String)] = []
+
+        func look() {
+            list = NSWorkspace.shared.runningApplications.filter { $0.activationPolicy == .regular }
+                .compactMap { app in app.bundleURL.map { (app.localizedName ?? $0.lastPathComponent, $0.path, app.bundleIdentifier ?? "") } }
+                .sorted { $0.0.localizedStandardCompare($1.0) == .orderedAscending }
+        }
+    }
 
     /// Running apps that aren't in the list yet.
-    private var running: [(name: String, path: String)] {
+    private var running: [(name: String, path: String, id: String)] {
         let known = Set(mixer.favorites.map(\.id))
-        return NSWorkspace.shared.runningApplications.filter { $0.activationPolicy == .regular && !known.contains($0.bundleIdentifier ?? "") }
-            .compactMap { app in app.bundleURL.map { (app.localizedName ?? $0.lastPathComponent, $0.path) } }
-            .sorted { $0.0.localizedStandardCompare($1.0) == .orderedAscending }
+        return open.list.filter { !known.contains($0.id) }
     }
+
+    private static let launches = NSWorkspace.shared.notificationCenter.publisher(for: NSWorkspace.didLaunchApplicationNotification)
+        .merge(with: NSWorkspace.shared.notificationCenter.publisher(for: NSWorkspace.didTerminateApplicationNotification))
 
     var body: some View {
         MenuPill(title: "Edit List", symbol: "checklist") {
@@ -741,6 +764,9 @@ private struct AddAppMenu: View {
             }
         }
         .help("Choose which apps are always in the list")
+        .onAppear { open.look() }
+        .onHover { if $0 { open.look() } }
+        .onReceive(Self.launches) { _ in open.look() }
     }
 
     private func choose() {
@@ -748,7 +774,7 @@ private struct AddAppMenu: View {
         panel.allowedContentTypes = [.application]
         panel.directoryURL = URL(fileURLWithPath: "/Applications")
         NSApp.activate(ignoringOtherApps: true)
-        if panel.runModal() == .OK, let url = panel.url { mixer.addFavorite(path: url.path) }
+        if AmpluraDelegate.choose(with: panel) == .OK, let url = panel.url { mixer.addFavorite(path: url.path) }
     }
 }
 

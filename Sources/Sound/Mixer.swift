@@ -78,6 +78,8 @@ final class Mixer: ObservableObject {
     private var quietTimer: DispatchWorkItem?
     private let defaults: UserDefaults
     private var started = false
+    /// A new plan is on its way.
+    private var replanning = false
 
     init(defaults: UserDefaults = .standard) {
         self.defaults = defaults
@@ -99,6 +101,7 @@ final class Mixer: ObservableObject {
     }
 
     func shutdown() {
+        started = false  // a plan still on its way isn't sent after this
         Recorder.shared.stop(wait: true)
         collectUnitStates()
         saveNow()
@@ -418,7 +421,18 @@ final class Mixer: ObservableObject {
         return (sound.devices + sound.hidden).filter { $0.uid == route }
     }
 
+    /// Sliders ask for this many times a second, so the engine gets one new plan per turn of the run loop.
     func replan() {
+        guard started, !replanning else { return }
+        replanning = true
+        DispatchQueue.main.async { [weak self] in
+            guard let self else { return }
+            self.replanning = false
+            self.replanNow()
+        }
+    }
+
+    private func replanNow() {
         guard started else { return }
         engine.apply(makePlan())
         if let source = Recorder.shared.source { scope(recording: source).map(Recorder.shared.update) }
@@ -436,7 +450,7 @@ final class Mixer: ObservableObject {
             own.route = nil
             own.overdrive.on = false
             // Amplura's part of the volume is only for outputs that have none.
-            if OutputVolume.get(current.id) != nil { own.volume = 1; own.muted = false }
+            if !sound.isSoftVolume { own.volume = 1; own.muted = false }
             plan.everything = own.values(boostGain: boost, turnedDown: own.fullSound ? OutputVolume.turnedDown(current.id) : 0)
             plan.units = units(own)
             plan.shapesEverything = plan.everything.changesSound || !plan.units.isEmpty

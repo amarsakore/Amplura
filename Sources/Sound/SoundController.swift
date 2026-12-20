@@ -124,7 +124,15 @@ final class SoundController: ObservableObject {
     private(set) var muted: Bool { get { level.muted } set { level.muted = newValue } }
     @Published private(set) var hasVolume = false
     /// For outputs without a volume of their own, such as many HDMI displays, Amplura does it.
-    private var isSoftVolume: Bool { current.map { OutputVolume.get($0.id) == nil } ?? false }
+    var isSoftVolume: Bool {
+        guard let current else { return false }
+        if let known = softVolume, known.id == current.id { return known.soft }
+        let soft = OutputVolume.get(current.id) == nil
+        softVolume = (current.id, soft)
+        return soft
+    }
+    /// Whether the current output has no volume of its own, asked once rather than at every step of the slider.
+    private var softVolume: (id: AudioDeviceID, soft: Bool)?
     /// How it's going with the booster, the effects and each app's volume.
     @Published private(set) var booster = MixEngine.State.off
     @Published var strength: BoostStrength {
@@ -176,6 +184,7 @@ final class SoundController: ObservableObject {
     }
 
     private func refresh() {
+        softVolume = nil  // the devices changed: ask the output again
         let now = SoundOutput.shared.current?.id
         let (list, rest) = SoundDevice.all(current: now), before = devices
         if rest != hidden { hidden = rest }
@@ -225,6 +234,7 @@ final class SoundController: ObservableObject {
 
     private func watchVolume() {
         listeners = []
+        softVolume = nil
         guard let id = current?.id else { return }
         let output = kAudioObjectPropertyScopeOutput
         for address in [OutputVolume.main(output), CA.address(kAudioDevicePropertyVolumeScalar, output, 1), CA.address(kAudioDevicePropertyMute, output)] {
@@ -235,6 +245,7 @@ final class SoundController: ObservableObject {
     private func readVolume() {
         guard !dragging else { return }
         let own = current.flatMap { OutputVolume.get($0.id) }.map(Double.init)
+        if let current { softVolume = (current.id, own == nil) }
         let soft = own == nil ? current.map { mixer.settings(output: $0.uid) } : nil
         let level = own ?? soft?.volume, isMuted = soft?.muted ?? current.flatMap { BudsAudio.isMuted($0.id) } ?? false
         if hasVolume != (level != nil) { hasVolume = level != nil }

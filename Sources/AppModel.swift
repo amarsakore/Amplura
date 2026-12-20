@@ -138,9 +138,19 @@ final class AppModel: ObservableObject {
 
     // MARK: Launch at login
 
+    private var loginStatus: (on: Bool, at: Date)?
+
+    /// Menus and Settings read this each time they're drawn, and every read asks another process. A
+    /// second-old answer is good enough, and still notices a change made in System Settings.
     var launchAtLogin: Bool {
-        get { SMAppService.mainApp.status == .enabled }
+        get {
+            if let known = loginStatus, Date().timeIntervalSince(known.at) < 1 { return known.on }
+            let on = SMAppService.mainApp.status == .enabled
+            loginStatus = (on, Date())
+            return on
+        }
         set {
+            loginStatus = nil
             objectWillChange.send()
             do {
                 if newValue { try SMAppService.mainApp.register() } else { try SMAppService.mainApp.unregister() }

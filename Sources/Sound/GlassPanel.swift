@@ -137,6 +137,8 @@ final class StatusPanel: NSObject {
     private(set) var isOpen = false
     /// When a click somewhere else closed the panel.
     private var clickedAway = Date.distantPast
+    /// A file chooser the panel opened is in front of it.
+    private var isBehind = false
     private var wheel: MenuBarWheel?
 
     init(content: some View, menu: @escaping () -> NSMenu, onShow: @escaping () -> Void) {
@@ -159,10 +161,14 @@ final class StatusPanel: NSObject {
         wheel = MenuBarWheel { [weak self] in self?.item.button?.window }
         item.button?.addTrackingArea(NSTrackingArea(rect: .zero, options: [.mouseEnteredAndExited, .activeAlways, .inVisibleRect], owner: self))
         // Another app coming forward (System Settings from the panel, ⌘Tab) closes it, like any menu.
+        // Amplura itself coming forward, for a file chooser the panel opens, doesn't.
         NSWorkspace.shared.notificationCenter.publisher(for: NSWorkspace.didActivateApplicationNotification)
-            .sink { [weak self] _ in self?.leave() }.store(in: &observers)
+            .sink { [weak self] note in
+                let app = note.userInfo?[NSWorkspace.applicationUserInfoKey] as? NSRunningApplication
+                if app?.processIdentifier != ProcessInfo.processInfo.processIdentifier { self?.leave() }
+            }.store(in: &observers)
         // A pinned panel is a window among others.
-        PanelState.shared.$pinned.removeDuplicates().sink { [weak self] in self?.panel.window.level = $0 ? .floating : .popUpMenu }
+        PanelState.shared.$pinned.removeDuplicates().sink { [weak self] in self?.panel.window.level = Self.level(pinned: $0) }
             .store(in: &observers)
     }
 
@@ -173,9 +179,25 @@ final class StatusPanel: NSObject {
         return min(icon.minY - 1, screen.visibleFrame.maxY, screen.frame.maxY - screen.safeAreaInsets.top) - 5
     }
 
+    private static func level(pinned: Bool) -> NSWindow.Level { pinned ? .floating : .popUpMenu }
+
     /// Something else was clicked or came forward.
-    private func leave() {
-        if !PanelState.shared.pinned { hide() }
+    func leave() {
+        if !PanelState.shared.pinned, !isBehind { hide() }
+    }
+
+    /// Keeps the panel open, but below other windows, while `work` shows a file chooser. The panel is
+    /// usually above all windows and closes at a click outside it, such as one in the chooser.
+    func stayBehind<Result>(_ work: () -> Result) -> Result {
+        guard isOpen else { return work() }
+        isBehind = true
+        panel.window.level = .normal
+        defer {
+            isBehind = false
+            panel.window.level = Self.level(pinned: PanelState.shared.pinned)
+            if isOpen { panel.window.makeKey() }
+        }
+        return work()
     }
 
     private var iconFrame: NSRect? {
@@ -194,7 +216,7 @@ final class StatusPanel: NSObject {
     /// A click outside this app, which includes the menu bar: macOS passes those on the icon to
     /// `clicked` as well. Closing the panel here too would make that open it again.
     private func clickedElsewhere(at point: NSPoint) {
-        guard isOpen, !PanelState.shared.pinned, !isOnIcon(point) else { return }
+        guard isOpen, !isBehind, !PanelState.shared.pinned, !isOnIcon(point) else { return }
         clickedAway = Date()
         hide()
     }

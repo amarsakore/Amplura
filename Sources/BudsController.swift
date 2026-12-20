@@ -142,8 +142,17 @@ final class BudsController: NSObject, ObservableObject, BudsLink, IOBluetoothRFC
     /// disconnect while the Mac sleeps, IOBluetooth can go on reporting them as connected, and
     /// every open just pages buds that aren't there. So after two failures, wait 6 s, 12 s, …
     /// up to 5 min between tries, until the buds really connect or a reconnect is asked for.
-    private var failedOpens = 0
+    private var failedOpens = 0 { didSet { if failedOpens == 0 { earlyCloses = 0 } } }
     private var nextOpen = Date.distantPast
+    /// How many of those did open, but closed again before the buds said anything.
+    private var earlyCloses = 0
+    /// Buds that just connected get a moment before the health check opens their channel (see
+    /// deviceDidConnect).
+    private var settleUntil = Date.distantPast
+    /// When the link last came up (system uptime, which a clock change doesn't move) and when the buds
+    /// were last heard before that, to tell a channel that closes straight away from a normal close.
+    private var linkUpAt = 0.0
+    private var heardBeforeLinkUp = Date.distantPast
     private var pollTimer: Timer?
     private var healthTimer: Timer?
     private var connectNotification: IOBluetoothUserNotification?
@@ -208,7 +217,7 @@ final class BudsController: NSObject, ObservableObject, BudsLink, IOBluetoothRFC
         // Safety net for every path above: if the buds are connected to this Mac but the app
         // isn't talking to them, connect — no Retry click needed.
         healthTimer = Timer.common(3, repeats: true) { [weak self] in
-            guard let self, !self.released, !self.sentAway, self.link == .searching, Date() >= self.nextOpen, self.findBuds() != nil else { return }
+            guard let self, !self.released, !self.sentAway, self.link == .searching, Date() >= self.nextOpen, Date() >= self.settleUntil, self.findBuds() != nil else { return }
             self.log?(.info, "buds are connected but the app isn't, connecting")
             self.retryCount = 0
             self.connect()
@@ -943,11 +952,11 @@ final class BudsController: NSObject, ObservableObject, BudsLink, IOBluetoothRFC
         opening.onClose = { [weak self] reason in
             guard let self else { return }
             self.log?(.info, "Bluetooth LE: \(reason)")
-            if self.link == .connected {
+            if self.link == .connected, !self.closedEarly {
                 self.closeChannel()
                 self.scheduleRetry()
             } else {
-                self.linkFailed()
+                self.linkFailed(early: self.closedEarly)
             }
         }
         opening.open()
@@ -985,10 +994,13 @@ final class BudsController: NSObject, ObservableObject, BudsLink, IOBluetoothRFC
         DispatchQueue.main.asyncAfter(deadline: .now() + 8, execute: work)
     }
 
-    private func openFailed() {
+    private func openFailed(early: Bool = false) {
         failedOpens += 1
+        if early { earlyCloses += 1 }
+        // A link that opens and closes again can still work a moment later, so that gets more tries
+        // than one that never opens.
         if let device, let type = driver.map({ type(of: $0) }), type.basicsIfSilent(device),
-           failedOpens >= (type.lowEnergy == nil ? 2 : 1), device.isConnected() {
+           failedOpens - earlyCloses >= (type.lowEnergy == nil ? 2 : 1) || earlyCloses >= 4, device.isConnected() {
             useBasics()
             return
         }
@@ -1010,9 +1022,9 @@ final class BudsController: NSObject, ObservableObject, BudsLink, IOBluetoothRFC
     }
 
     /// Tears down a dead channel and schedules a backed-off retry without resetting `failedOpens`.
-    private func linkFailed() {
+    private func linkFailed(early: Bool = false) {
         closeChannel()
-        openFailed()
+        openFailed(early: early)
         scheduleRetry()
     }
 
@@ -1069,7 +1081,8 @@ final class BudsController: NSObject, ObservableObject, BudsLink, IOBluetoothRFC
         failedOpens = 0
         nextOpen = .distantPast
         // Give the buds a moment to finish setting up audio profiles before opening RFCOMM:
-        // at 1.5 s the open hangs; by ~3 s it succeeds in under 0.2 s.
+        // at 1.5 s the open hangs; by ~3 s it succeeds in under 0.2 s. The health check waits too.
+        settleUntil = Date() + 3
         retryTimer?.invalidate()
         retryTimer = Timer.common(3, repeats: false) { [weak self] in self?.connectToBest() }
     }
@@ -1124,6 +1137,8 @@ final class BudsController: NSObject, ObservableObject, BudsLink, IOBluetoothRFC
         link = .connected
         cameBackFromRelease = false
         retryCount = 0
+        linkUpAt = ProcessInfo.processInfo.systemUptime
+        heardBeforeLinkUp = lastReceived
         sentAway = false
         hadSound = BudsAudio.outputDevice(forAddress: address) != nil
         disconnectNotification?.unregister()
@@ -1187,8 +1202,19 @@ final class BudsController: NSObject, ObservableObject, BudsLink, IOBluetoothRFC
             driver?.linkOpened()
             return
         }
+        if closedEarly {
+            log?(.info, "channel closed before the buds said anything, counting it as a failed open")
+            linkFailed(early: true)
+            return
+        }
         closeChannel()
         scheduleRetry()
+    }
+
+    /// The link closed within a few seconds of coming up, with nothing heard from the buds. Retrying
+    /// that at once would loop forever (linkUp resets the retries), so it counts as a failed open.
+    private var closedEarly: Bool {
+        link == .connected && ProcessInfo.processInfo.systemUptime - linkUpAt < 5 && lastReceived == heardBeforeLinkUp
     }
 
     func rfcommChannelData(_ rfcommChannel: IOBluetoothRFCOMMChannel!, data dataPointer: UnsafeMutableRawPointer!, length dataLength: Int) {

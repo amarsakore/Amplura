@@ -129,7 +129,7 @@ struct ChainValues: Equatable {
 /// Volume, balance and equalizers for one source, then a limiter. New values glide in, so nothing
 /// clicks. `set` and `process` must not run at the same time; the caller uses one queue for both.
 final class Chain {
-    static let maxFilters = 24
+    static let maxFilters = 26  // the equalizer's 10, a headphone profile's 14 and full sound's 2
     private static let step = 32  // the equalizers' values move once every so many frames
     private static let threshold: Float = 0.89  // about −1 dBFS
     private static let lookahead = 256  // a power of two, at least the longest look-ahead
@@ -184,16 +184,40 @@ final class Chain {
 
     deinit { mix.deallocate(); filters.deallocate(); memory.deallocate(); around.deallocate(); ring.deallocate(); peak.deallocate() }
 
-    func set(_ new: ChainValues) {
-        if new.filters != values.filters {
-            let used = new.filters.prefix(Self.maxFilters)
-            for i in 0..<Self.maxFilters {
-                let c = i < used.count ? used[i].coefficients(rate: rate) : EQFilter.flat
-                for j in 0..<5 { filters[5 * (Self.maxFilters + i) + j] = c[j] }
-            }
-            active = max(active, used.count)
+    /// New values, worked out away from the audio thread: `prepare` may allocate, `apply` doesn't,
+    /// so only `apply` has to run where `process` can't.
+    struct Prepared {
+        let values: ChainValues
+        /// 5 per filter for all `maxFilters`, or nil when the equalizers stay as they are.
+        let coefficients: [Double]?
+        let used: Int
+    }
+
+    /// Call from the thread that calls `apply`; it reads what that one wrote last.
+    func prepare(_ new: ChainValues) -> Prepared {
+        guard new.filters != values.filters else { return Prepared(values: new, coefficients: nil, used: 0) }
+        let used = new.filters.prefix(Self.maxFilters)
+        var c = [Double]()
+        c.reserveCapacity(5 * Self.maxFilters)
+        for i in 0..<Self.maxFilters { c += i < used.count ? used[i].coefficients(rate: rate) : EQFilter.flat }
+        return Prepared(values: new, coefficients: c, used: used.count)
+    }
+
+    func set(_ new: ChainValues) { _ = apply(prepare(new)) }
+
+    /// Returns the values it had, to be let go of away from the audio thread.
+    func apply(_ new: Prepared) -> ChainValues {
+        if let c = new.coefficients {
+            for i in 0..<5 * Self.maxFilters { filters[5 * Self.maxFilters + i] = c[i] }
+            active = max(active, new.used)
             settling = Int(0.15 * rate)
         }
+        let old = values
+        apply(values: new.values)
+        return old
+    }
+
+    private func apply(values new: ChainValues) {
         values = new
         let g = new.gain * new.preamp
         mix[4] = g * new.ll; mix[5] = g * new.rr; mix[6] = g * new.lr; mix[7] = g * new.rl
@@ -308,7 +332,9 @@ final class Chain {
     private func finish(_ s: Stereo, _ frames: Int) {
         let sr = Float(rate), k = 1 - expf(-1 / ((values.slow ? 0.6 : 0.014) * sr))
         let ahead = min(Self.lookahead - 1, Int(0.0015 * sr)), mask = Self.lookahead - 1
-        let attack = 1 - expf(-1 / (0.0003 * sr)), release = 1 - expf(-1 / (0.2 * sr))
+        // The attack has to be done within the look-ahead, or the start of a peak gets through: an
+        // eighth of it leaves 0.03% of the way to go when the peak comes out.
+        let attack = 1 - expf(-8 / Float(max(1, ahead))), release = 1 - expf(-1 / (0.2 * sr))
         var ll = mix[0], rr = mix[1], lr = mix[2], rl = mix[3]
         let tll = mix[4], trr = mix[5], tlr = mix[6], trl = mix[7]
         var lg = limit, h = hold, hc = holdCount, w = write, top = peak.pointee
@@ -318,7 +344,12 @@ final class Chain {
             let x = s.l[i], y = s.r[i]
             let l = x * ll + y * rl, r = y * rr + x * lr
             let p = max(abs(l), abs(r))
-            if p >= h { h = p; hc = ahead } else if hc > 0 { hc -= 1 } else { h = p }
+            if p >= h { h = p; hc = ahead } else if hc > 0 { hc -= 1 } else {
+                // The hold is over: go down to the loudest sample still on its way out, not this one.
+                var m = p
+                for j in 1..<max(1, ahead) { let d = (w - j) & mask; m = max(m, abs(ring[2 * d]), abs(ring[2 * d + 1])) }
+                h = m; hc = ahead
+            }
             let wanted: Float = h > ceiling ? ceiling / h : 1
             lg += (wanted - lg) * (wanted < lg ? attack : release)
             ring[2 * w] = l; ring[2 * w + 1] = r
@@ -355,23 +386,29 @@ final class SharedCount {
 
 /// Sound on its way from the one that makes it to everyone who plays it, without locks.
 final class Ring {
-    static let capacity = 1 << 16  // stereo frames, over a second at 48 kHz
-    static let mask = capacity - 1
+    /// Stereo frames, a power of two: over a second at 48 kHz, and at any rate room for the longest
+    /// wait of an output group (0.6 s) in half of it.
+    let capacity: Int
+    let mask: Int
     let rate: Double
     fileprivate let data: UnsafeMutablePointer<Float>
     let written = SharedCount()
 
     init(rate: Double) {
         self.rate = rate
-        data = .allocate(capacity: 2 * Self.capacity)
-        data.initialize(repeating: 0, count: 2 * Self.capacity)
+        var frames = 1 << 16
+        while Double(frames) < 1.2 * rate { frames <<= 1 }
+        capacity = frames
+        mask = frames - 1
+        data = .allocate(capacity: 2 * frames)
+        data.initialize(repeating: 0, count: 2 * frames)
     }
     deinit { data.deallocate() }
 
     func push(_ s: Stereo, frames: Int) {
         let w = written.load()
         for i in 0..<frames {
-            let j = ((w + i) & Self.mask) * 2
+            let j = ((w + i) & mask) * 2
             data[j] = s.l[i]; data[j + 1] = s.r[i]
         }
         written.store(w + frames)
@@ -397,49 +434,98 @@ final class RingReader {
     private var target: Int
     private var primed = false
     private var level = 0.0  // the queue, smoothed
+    /// The queue it starts with. A dry spell adds to it, and that is taken back once it isn't needed.
+    private let base: Int
+    /// Ring frames since it last ran dry, and the shortest queue in the current half minute.
+    private var quiet = 0, lowest = Int.max, watched = 0
+    /// A shorter queue was decided on and the reader plays in step: it catches up to it.
+    private var shorten = false
+    /// Frames left of a fade-in, after starting or catching up, so neither clicks.
+    private var fade = 0
+    private let fadeLength: Int
 
     /// `queue` and `delay` are in frames of the ring. `sameClock`: the ring is filled in step with this output.
     init(_ ring: Ring, outputRate: Double, queue: Int, delay: Int = 0, sameClock: Bool) {
         self.ring = ring
         step = ring.rate / outputRate
         follows = !sameClock || abs(step - 1) > 1e-9
-        target = min(Ring.capacity / 2, queue + delay + (follows ? Self.taps : 0))
+        target = min(ring.capacity / 2, queue + delay + (follows ? Self.taps : 0))
+        base = target
+        fadeLength = max(1, Int(0.005 * outputRate))
         if follows { kernel = Self.makeKernel(cutoff: min(1, 1 / step)) }
     }
 
     deinit { kernel?.deallocate() }
 
     /// For recordings, which take all there is whenever they get to it.
-    var waiting: Int { min(ring.written.load() - read, Ring.capacity / 2) }
+    var waiting: Int { min(ring.written.load() - read, ring.capacity / 2) }
     func take(into out: Stereo, frames: Int) {
-        read = max(read, ring.written.load() - Ring.capacity / 2)  // the rest is overwritten by now
+        read = max(read, ring.written.load() - ring.capacity / 2)  // the rest is overwritten by now
         _ = copy(into: out, frames, frames)
     }
 
     /// Adds `frames` frames to what's in `out`.
     func mix(into out: Stereo, frames: Int) {
         let w = ring.written.load()
-        var queued = w - read
+        var queued = w - read, start = 0
         if !primed {
             guard queued >= target, w > 0 else { return }  // silence until enough is queued
             read = w - target; queued = target; fraction = 0; level = Double(target); primed = true
-        } else if queued > target + max(Self.resync, target / 2) || queued < 0 {
-            read = w - target; queued = target; level = Double(target)  // fell behind: catch up
+            fade = fadeLength
+        } else if shorten || queued > target + max(Self.resync, target / 2) || queued < 0 {
+            shorten = false
+            // Fell behind: what was playing fades out, then it catches up and fades back in. The faded
+            // frames count as played, so it starts that much further on, or the delay would grow by them.
+            if queued > 0 { start = fadeOut(into: out, min(frames, fadeLength, queued, target)) }  // never past where it lands
+            read = w - target + start; queued = target - start; level = Double(target); fade = fadeLength
         }
-        let n = follows ? resample(into: out, frames, queued) : copy(into: out, frames, queued)
+        let rest = out.advanced(by: start)
+        let n = start + (follows ? resample(into: rest, frames - start, queued) : copy(into: rest, frames - start, queued))
         played.store(played.load() + n)
-        if n < frames {  // ran dry: keep a little more from now on
+        if n < frames {  // ran dry: keep a little more for a while
             primed = false
-            target = min(Ring.capacity / 2, target + 128)
+            target = min(ring.capacity / 2, target + 128)
+            quiet = 0; lowest = .max; watched = 0
+        } else if target > base {
+            ease(queued, frames)
         }
     }
 
-    private func copy(into out: Stereo, _ frames: Int, _ queued: Int) -> Int {
-        let n = min(queued, frames), data = ring.data
-        for i in 0..<n {
-            let j = ((read + i) & Ring.mask) * 2
-            out.l[i] += data[j]; out.r[i] += data[j + 1]
+    /// What a dry spell added is kept while they keep coming, so one that comes back every so often
+    /// is learned, as before. After five minutes without one it's taken back, 128 frames each half
+    /// minute that had room to spare, so a one-off doesn't leave the delay longer for good and
+    /// outputs that play together stay together.
+    private func ease(_ queued: Int, _ frames: Int) {
+        let used = Int((Double(frames) * step).rounded(.up))  // ring frames, as `queued` is
+        quiet += used; watched += used
+        lowest = min(lowest, queued)
+        guard watched >= Int(30 * ring.rate) else { return }
+        if quiet >= Int(300 * ring.rate), lowest > target - 128 {  // the extra 128 weren't touched
+            target = max(base, target - 128)
+            shorten = !follows  // one that follows the queue drifts there by itself
         }
+        lowest = .max; watched = 0
+    }
+
+    /// The next frames from where it was, fading to silence. Doesn't move on: it's about to jump.
+    private func fadeOut(into out: Stereo, _ n: Int) -> Int {
+        let data = ring.data, mask = ring.mask
+        for i in 0..<n {
+            let j = ((read + i) & mask) * 2, g = 1 - Float(i + 1) / Float(n)
+            out.l[i] += data[j] * g; out.r[i] += data[j + 1] * g
+        }
+        return n
+    }
+
+    private func copy(into out: Stereo, _ frames: Int, _ queued: Int) -> Int {
+        let n = min(queued, frames), data = ring.data, mask = ring.mask, length = Float(fadeLength)
+        var f = fade
+        for i in 0..<n {
+            let j = ((read + i) & mask) * 2, g: Float = f > 0 ? 1 - Float(f) / length : 1
+            if f > 0 { f -= 1 }
+            out.l[i] += data[j] * g; out.r[i] += data[j + 1] * g
+        }
+        fade = f
         read += n
         return n
     }
@@ -448,18 +534,21 @@ final class RingReader {
         guard let kernel else { return 0 }
         level += (Double(queued) - level) * 0.02
         let correction = min(max((level - Double(target)) * 2e-6, -0.002), 0.002)
-        let step = step * (1 + correction), data = ring.data, taps = Self.taps
-        var left = queued
+        let step = step * (1 + correction), data = ring.data, taps = Self.taps, mask = ring.mask, length = Float(fadeLength)
+        var left = queued, f = fade
+        defer { fade = f }
         for i in 0..<frames {
             guard left > taps else { return i }
+            let g: Float = f > 0 ? 1 - Float(f) / length : 1
+            if f > 0 { f -= 1 }
             let p = fraction * Double(Self.phases), phase = Int(p), t = Float(p - Double(phase))
             let a = kernel + phase * taps, b = a + taps
             var l: Float = 0, r: Float = 0
             for j in 0..<taps {
-                let c = a[j] + (b[j] - a[j]) * t, s = ((read + j) & Ring.mask) * 2
+                let c = a[j] + (b[j] - a[j]) * t, s = ((read + j) & mask) * 2
                 l += data[s] * c; r += data[s + 1] * c
             }
-            out.l[i] += l; out.r[i] += r
+            out.l[i] += l * g; out.r[i] += r * g
             fraction += step
             let whole = Int(fraction)
             fraction -= Double(whole)

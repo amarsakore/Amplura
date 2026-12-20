@@ -21,7 +21,7 @@ final class HUD {
         let host = NSHostingView(rootView: HUDView(symbol: symbol, title: title, detail: detail, tinted: tinted))
         let size = host.fittingSize
         panel.contentView = host
-        if let screen = NSScreen.main {
+        if let screen = NSScreen.withPointer {
             let frame = screen.visibleFrame
             panel.setFrame(NSRect(x: frame.midX - size.width / 2, y: frame.minY + 120,
                                   width: size.width, height: size.height), display: true)
@@ -60,6 +60,14 @@ final class HUD {
         panel.ignoresMouseEvents = true
         panel.collectionBehavior = [.canJoinAllSpaces, .stationary, .fullScreenAuxiliary]
         return panel
+    }
+}
+
+extension NSScreen {
+    /// The display the pointer is on, which is where the user is looking.
+    static var withPointer: NSScreen? {
+        let point = NSEvent.mouseLocation
+        return screens.first { NSMouseInRect(point, $0.frame, false) } ?? main
     }
 }
 

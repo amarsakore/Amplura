@@ -60,12 +60,23 @@ enum CA {
     }
 
     /// Core Audio's own object for this app, to leave it out when asking what's playing.
+    /// Asked each time what's playing changes, so it's looked up once. Core Audio's objects are made
+    /// anew when its service restarts, and so is this one then.
     static func ownProcess() -> AudioObjectID? {
+        _ = restartListener
+        if let known = ownLock.withLock({ own }) { return known }
         var address = address(kAudioHardwarePropertyTranslatePIDToProcessObject), pid = getpid()
         var id = AudioObjectID(kAudioObjectUnknown), size = UInt32(MemoryLayout<AudioObjectID>.size)
         let status = AudioObjectGetPropertyData(system, &address, UInt32(MemoryLayout<pid_t>.size), &pid, &size, &id)
-        return status == noErr && id != kAudioObjectUnknown ? id : nil
+        guard status == noErr, id != kAudioObjectUnknown else { return nil }  // not known yet: asked again next time
+        ownLock.withLock { own = id }
+        return id
     }
+
+    private static let ownLock = NSLock()
+    private static var own: AudioObjectID?
+    private static let restartListener = PropertyListener(system, address(kAudioHardwarePropertyServiceRestarted),
+                                                          on: .global(qos: .utility)) { ownLock.withLock { own = nil } }
 }
 
 /// Calls back on `queue` while it's kept. A C callback rather than Core Audio's block version: Swift

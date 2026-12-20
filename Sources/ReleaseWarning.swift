@@ -28,7 +28,7 @@ final class ReleaseWarning {
         let host = NSHostingView(rootView: view)
         let size = host.fittingSize
         panel.contentView = host
-        if let screen = NSScreen.main {
+        if let screen = NSScreen.withPointer {
             let frame = screen.visibleFrame
             panel.setFrame(NSRect(x: frame.midX - size.width / 2, y: frame.minY + 120,
                                   width: size.width, height: size.height), display: true)
@@ -44,7 +44,8 @@ final class ReleaseWarning {
         let shown = generation
         NSAnimationContext.runAnimationGroup({ $0.duration = 0.25; panel.animator().alphaValue = 0 },
                                              completionHandler: { [weak self] in
-                                                 if self?.generation == shown { panel.orderOut(nil) }
+                                                 // Its countdown would keep ticking in a hidden window.
+                                                 if self?.generation == shown { panel.orderOut(nil); panel.contentView = nil }
                                              })
     }
 

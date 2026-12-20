@@ -30,9 +30,13 @@ final class Recorder: ObservableObject {
         began = Date()
         last = nil
         problem = nil
+        let began = began
         queue.async { [self] in
             do {
-                let new = try Session(scope: scope, to: Self.newFile(name), queue: queue)
+                // A tap whose format changes would keep writing at the old rate: the file ends there.
+                let new = try Session(scope: scope, to: Self.newFile(name), queue: queue, onFormat: {
+                    DispatchQueue.main.async { if self.began == began { self.stop() } }  // this recording, not a newer one
+                })
                 session = new
             } catch {
                 DispatchQueue.main.async { self.source = nil; self.problem = "Couldn't start recording" }
@@ -77,9 +81,9 @@ final class Recorder: ObservableObject {
         private let list = AudioBufferList.allocate(maximumBuffers: 2)
         private var written = 0
 
-        init(scope: TapInput.Scope, to url: URL, queue: DispatchQueue) throws {
+        init(scope: TapInput.Scope, to url: URL, queue: DispatchQueue, onFormat: @escaping () -> Void) throws {
             self.url = url
-            input = try TapInput(scope, mutes: false, values: .untouched, units: [], control: queue, onFirst: {}, onFormat: {})
+            input = try TapInput(scope, mutes: false, values: .untouched, units: [], control: queue, onFirst: {}, onFormat: onFormat)
             let rate = input.ring.rate
             reader = RingReader(input.ring, outputRate: rate, queue: 0, sameClock: true)
             var aac = AudioStreamBasicDescription(mSampleRate: rate, mFormatID: kAudioFormatMPEG4AAC, mFormatFlags: 0, mBytesPerPacket: 0,
