@@ -104,6 +104,8 @@ struct SourceSettings: Codable, Equatable {
         if equalizer.on, !equalizer.isFlat {
             v.filters += equalizer.filters
             preamp += equalizer.preamp
+        } else if headphones?.on == true {
+            v.filters += Equalizer().filters  // flat, so the profile keeps its places when the equalizer comes and goes
         }
         if let headphones, headphones.on {
             v.filters += headphones.filters
@@ -150,7 +152,9 @@ struct Equalizer: Codable, Equatable {
     var preset: String? = "Flat"
 
     var isFlat: Bool { preamp == 0 && gains.allSatisfy { $0 == 0 } }
-    var filters: [EQFilter] { zip(Self.bands, gains).filter { $0.1 != 0 }.map { EQFilter(hz: $0.0, gain: $0.1, q: 1.41) } }
+    /// One filter for every band, flat ones too: each band keeps its place in the chain, so moving
+    /// one through 0 dB doesn't make the others glide into each other's places.
+    var filters: [EQFilter] { zip(Self.bands, gains).map { EQFilter(hz: $0.0, gain: $0.1, q: 1.41) } }
 
     mutating func use(_ preset: EQChoice) {
         gains = preset.gains

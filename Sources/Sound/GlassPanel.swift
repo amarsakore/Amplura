@@ -159,8 +159,12 @@ final class StatusPanel: NSObject {
         wheel = MenuBarWheel { [weak self] in self?.item.button?.window }
         item.button?.addTrackingArea(NSTrackingArea(rect: .zero, options: [.mouseEnteredAndExited, .activeAlways, .inVisibleRect], owner: self))
         // Another app coming forward (System Settings from the panel, ⌘Tab) closes it, like any menu.
+        // Amplura itself coming forward, for a file chooser the panel opens, doesn't.
         NSWorkspace.shared.notificationCenter.publisher(for: NSWorkspace.didActivateApplicationNotification)
-            .sink { [weak self] _ in self?.leave() }.store(in: &observers)
+            .sink { [weak self] note in
+                let app = note.userInfo?[NSWorkspace.applicationUserInfoKey] as? NSRunningApplication
+                if app?.processIdentifier != ProcessInfo.processInfo.processIdentifier { self?.leave() }
+            }.store(in: &observers)
         // A pinned panel is a window among others.
         PanelState.shared.$pinned.removeDuplicates().sink { [weak self] in self?.panel.window.level = $0 ? .floating : .popUpMenu }
             .store(in: &observers)

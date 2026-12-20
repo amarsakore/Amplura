@@ -26,6 +26,7 @@ final class SonyDriver: BrandDriver {
     private var isV2 = true
     private var functions: Set<UInt8> = []
     private var buffer: [UInt8] = []
+    private var overflowed = false
     private var sequence: UInt8 = 0
     private lazy var queue = RequestQueue<[UInt8]>(timeout: 1.5) { [weak self] payload in
         guard let self else { return }
@@ -57,12 +58,14 @@ final class SonyDriver: BrandDriver {
     override func received(_ bytes: [UInt8]) {
         for byte in bytes {
             if byte == Self.start {
-                buffer = []
+                buffer = []; overflowed = false
             } else if byte == Self.end {
-                readFrame(buffer)
-                buffer = []
-            } else {
+                if !overflowed { readFrame(buffer) }  // a cut-off frame could still pass its 8-bit checksum
+                buffer = []; overflowed = false
+            } else if buffer.count < 2048 {
                 buffer.append(byte)
+            } else {
+                overflowed = true  // past that it's no frame
             }
         }
     }

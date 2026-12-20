@@ -236,8 +236,10 @@ extension IOBluetoothDevice {
 
 extension Timer {
     /// A timer in the common run-loop modes, so it also fires while a menu or the popover is open.
+    /// It may fire up to a tenth of its interval late, so the system can wake for several at once.
     static func common(_ interval: TimeInterval, repeats: Bool, _ block: @escaping () -> Void) -> Timer {
         let timer = Timer(timeInterval: interval, repeats: repeats) { _ in block() }
+        timer.tolerance = interval / 10
         RunLoop.main.add(timer, forMode: .common)
         return timer
     }

@@ -25,11 +25,11 @@ class BrandDriver: BudsDriver {
     }
 
     override class func hasControlService(_ device: IOBluetoothDevice) -> Bool {
-        !device.isSpeaker && services.contains { device.getServiceRecord(for: .init(text: $0)) != nil }
+        !device.isSpeaker && services.contains { device.getServiceRecord(for: .named($0)) != nil }
     }
 
     override class func controlChannels(on device: IOBluetoothDevice) -> [BluetoothRFCOMMChannelID] {
-        var channels = services.compactMap { device.channel(of: .init(text: $0)) }
+        var channels = services.compactMap { device.channel(of: .named($0)) }
         if usesSerialPort, let port = device.channel(of: .serialPort) { channels.append(port) }
         return channels
     }
@@ -380,6 +380,20 @@ extension IOBluetoothSDPUUID {
         let digits = Array(text.filter { $0 != "-" })
         let bytes = stride(from: 0, to: digits.count - 1, by: 2).compactMap { UInt8(String(digits[$0...$0 + 1]), radix: 16) }
         self.init(bytes: bytes, length: bytes.count)
+    }
+
+    private static let madeLock = NSLock()
+    private static var made: [String: IOBluetoothSDPUUID] = [:]
+
+    /// The same object each time for a UUID in text form: buds detection asks for every brand's
+    /// services every few seconds.
+    static func named(_ text: String) -> IOBluetoothSDPUUID {
+        madeLock.withLock {
+            if let uuid = made[text] { return uuid }
+            let uuid = IOBluetoothSDPUUID(text: text)
+            made[text] = uuid
+            return uuid
+        }
     }
 }
 

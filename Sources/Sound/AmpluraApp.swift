@@ -437,18 +437,30 @@ final class MenuBarState: ObservableObject {
             .sink { [weak self] _ in self?.update() }.store(in: &observers)
     }
 
+    /// What the icon is drawn from. Most changes it hears about, such as each step of the volume, leave this as it was.
+    private enum Look: Equatable {
+        case buds(level: Int?, connected: Bool, symbol: String, text: String?)
+        case speaker(muted: Bool)
+    }
+    private var look: Look?
+
     private func update() {
         let sound = SoundController.shared, buds = AppModel.shared.buds
-        let new: NSImage
+        let new: Look
         if sound.current.map(buds.isOutput) ?? false {
             let battery = MenuBarBattery(rawValue: UserDefaults.standard.string(forKey: "menuBarBattery") ?? "") ?? .off
-            new = MenuBarIcon.image(level: buds.budsBattery, connected: buds.link == .connected, symbol: buds.symbol,
-                                    text: battery.text(left: buds.sideInCase == .left ? nil : buds.left,
-                                                       right: buds.sideInCase == .right ? nil : buds.right, single: buds.single))
+            new = .buds(level: buds.budsBattery, connected: buds.link == .connected, symbol: buds.symbol,
+                        text: battery.text(left: buds.sideInCase == .left ? nil : buds.left,
+                                           right: buds.sideInCase == .right ? nil : buds.right, single: buds.single))
         } else {
-            new = sound.muted || sound.hasVolume && sound.volume == 0 ? SpeakerIcon.muted : SpeakerIcon.on
+            new = .speaker(muted: sound.muted || sound.hasVolume && sound.volume == 0)
         }
-        if new !== image { image = new }
+        guard new != look else { return }
+        look = new
+        switch new {
+        case let .buds(level, connected, symbol, text): image = MenuBarIcon.image(level: level, connected: connected, symbol: symbol, text: text)
+        case let .speaker(muted): image = muted ? SpeakerIcon.muted : SpeakerIcon.on
+        }
     }
 }
 
@@ -482,9 +494,10 @@ enum FirstLaunch {
     private static let done = "copiedFromBudsControl"
 
     static func copySettings(into defaults: UserDefaults = .standard, from domain: String = budsControl) {
-        guard !defaults.bool(forKey: done) else { return }
+        // Without Buds Control's settings there's nothing to bring yet, so it looks again next time.
+        guard !defaults.bool(forKey: done), let old = UserDefaults.standard.persistentDomain(forName: domain) else { return }
         defaults.set(true, forKey: done)
-        for (key, value) in UserDefaults.standard.persistentDomain(forName: domain) ?? [:]
+        for (key, value) in old
         where !key.hasPrefix("NSWindow") && !key.hasPrefix("NSStatusItem") && defaults.object(forKey: key) == nil {
             defaults.set(value, forKey: key)
         }

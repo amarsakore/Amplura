@@ -9,9 +9,41 @@ enum BudsAudio {
     /// "AA-BB-CC-DD-EE-FF:output").
     static func outputDevice(forAddress address: String?) -> AudioDeviceID? {
         guard let key = address?.uppercased().replacingOccurrences(of: ":", with: "-") else { return nil }
-        return allDevices().first { id in
-            hasOutput(id) && (string(id, kAudioDevicePropertyDeviceUID)?.uppercased().contains(key) ?? false)
+        _ = devicesListener
+        let (cached, generation) = cacheLock.withLock { (cache[key], cacheGeneration) }
+        // The notice that devices changed can come after someone asks, so a kept answer is checked too:
+        // a device by its UID (an id can be given to another device after Core Audio restarts), and
+        // "none" by the number of devices, which grows when the buds come back.
+        let count = deviceCount()
+        if let cached {
+            if let id = cached.id, isBuds(id, key) { return id }
+            if cached.id == nil, cached.count == count, Date().timeIntervalSince(cached.at) < 3 { return nil }
         }
+        let found = allDevices().first { isBuds($0, key) }
+        // Not kept if the devices changed while looking: the answer may already be out of date.
+        cacheLock.withLock { if cacheGeneration == generation { cache[key] = (found, Date(), count) } }
+        return found
+    }
+
+    private static func isBuds(_ id: AudioDeviceID, _ key: String) -> Bool {
+        hasOutput(id) && (string(id, kAudioDevicePropertyDeviceUID)?.uppercased().contains(key) ?? false)
+    }
+
+    private static func deviceCount() -> UInt32 {
+        var address = AudioObjectPropertyAddress(mSelector: kAudioHardwarePropertyDevices, mScope: kAudioObjectPropertyScopeGlobal,
+                                                 mElement: kAudioObjectPropertyElementMain)
+        var size: UInt32 = 0
+        return AudioObjectGetPropertyDataSize(AudioObjectID(kAudioObjectSystemObject), &address, 0, nil, &size) == noErr ? size : 0
+    }
+
+    /// The buds' checks run every second, so the device found for each address is kept until audio
+    /// devices come or go. "None" is only kept for 3 s: a new device's outputs may show up after it.
+    private static let cacheLock = NSLock()
+    private static var cache: [String: (id: AudioDeviceID?, at: Date, count: UInt32)] = [:]
+    private static var cacheGeneration = 0
+    private static let devicesListener = PropertyListener(CA.system, CA.address(kAudioHardwarePropertyDevices),
+                                                          on: .global(qos: .utility)) {
+        cacheLock.withLock { cache = [:]; cacheGeneration += 1 }
     }
 
     /// Whether anything on this Mac is currently streaming to the device.

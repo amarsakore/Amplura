@@ -96,6 +96,9 @@ struct Frame {
 /// Handles LEB128 multi-byte frame lengths for bulk packets (e.g. multipoint device lists).
 struct FrameParser {
     private var buffer: [UInt8] = []
+    /// Longer than any frame the buds send (multipoint device lists are a few hundred bytes). A 0xAA
+    /// in the middle of other bytes that claims more isn't a frame start, or the parser would wait forever.
+    private static let maxFrame = 4096
 
     mutating func feed(_ data: [UInt8]) -> [Frame] {
         buffer += data
@@ -118,7 +121,12 @@ struct FrameParser {
                 shift += 7
                 if shift > 21 { break }
             }
-            guard complete else { break }
+            guard complete else {
+                // Too many length bytes: not a frame start. Otherwise wait for the rest of the length.
+                if shift > 21 { i += 1; continue }
+                break
+            }
+            guard totalLen <= Self.maxFrame else { i += 1; continue }
             let frameEnd = pos + totalLen
             guard frameEnd <= buffer.count else { break }
 

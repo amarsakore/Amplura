@@ -146,6 +146,7 @@ final class LowEnergyLink: NSObject, CBCentralManagerDelegate, CBPeripheralDeleg
     }
 
     func peripheral(_ peripheral: CBPeripheral, didUpdateNotificationStateFor characteristic: CBCharacteristic, error: Error?) {
+        if isOpen, characteristic.isNotifying { return }  // told again; the link is fine
         guard characteristic.isNotifying, !isOpen else { return fail("no answers from the control service") }
         timer?.invalidate()
         timer = nil

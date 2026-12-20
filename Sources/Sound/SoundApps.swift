@@ -122,12 +122,11 @@ final class SoundAppMonitor {
 /// App icons, looked up once.
 enum AppIcon {
     private static var cache: [String: NSImage] = [:]
+    private static let none = NSImage(systemSymbolName: "app.dashed", accessibilityDescription: nil) ?? NSImage()
 
     static func image(_ path: String?) -> NSImage {
-        guard let path, FileManager.default.fileExists(atPath: path) else {
-            return NSImage(systemSymbolName: "app.dashed", accessibilityDescription: nil) ?? NSImage()
-        }
-        if let known = cache[path] { return known }
+        if let path, let known = cache[path] { return known }
+        guard let path, FileManager.default.fileExists(atPath: path) else { return none }
         let icon = NSWorkspace.shared.icon(forFile: path)
         icon.size = NSSize(width: 32, height: 32)
         cache[path] = icon

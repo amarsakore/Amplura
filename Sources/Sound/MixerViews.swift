@@ -558,8 +558,17 @@ private struct InputOptions: View {
 final class DeviceRates: ObservableObject {
     @Published private(set) var current = 0.0
     @Published private(set) var choices: [Double] = []
+    /// Another app, or Audio MIDI Setup, can change it as well.
+    private var listener: PropertyListener?
+    private var watched: AudioDeviceID?
 
-    func read(_ device: AudioDeviceID) { current = CA.sampleRate(device) ?? 0; choices = SampleRate.choices(device) }
+    func read(_ device: AudioDeviceID) {
+        current = CA.sampleRate(device) ?? 0
+        choices = SampleRate.choices(device)
+        guard watched != device else { return }
+        watched = device
+        listener = PropertyListener(device, CA.address(kAudioDevicePropertyNominalSampleRate), on: .main) { [weak self] in self?.read(device) }
+    }
 
     func set(_ rate: Double, _ device: AudioDeviceID) {
         SampleRate.set(device, rate)
@@ -719,12 +728,22 @@ enum MuteText {
 /// The apps the list always has, to take out with a click, and others to add.
 private struct AddAppMenu: View {
     @ObservedObject var mixer: Mixer
+    /// Looked up when the menu shows up, when the pointer comes to it and when apps open or quit, not
+    /// each time the mixer changes.
+    @State private var apps: [(name: String, path: String, id: String)] = []
 
     /// Running apps that aren't in the list yet.
-    private var running: [(name: String, path: String)] {
+    private var running: [(name: String, path: String, id: String)] {
         let known = Set(mixer.favorites.map(\.id))
-        return NSWorkspace.shared.runningApplications.filter { $0.activationPolicy == .regular && !known.contains($0.bundleIdentifier ?? "") }
-            .compactMap { app in app.bundleURL.map { (app.localizedName ?? $0.lastPathComponent, $0.path) } }
+        return apps.filter { !known.contains($0.id) }
+    }
+
+    private static let launches = NSWorkspace.shared.notificationCenter.publisher(for: NSWorkspace.didLaunchApplicationNotification)
+        .merge(with: NSWorkspace.shared.notificationCenter.publisher(for: NSWorkspace.didTerminateApplicationNotification))
+
+    private static func runningApps() -> [(name: String, path: String, id: String)] {
+        NSWorkspace.shared.runningApplications.filter { $0.activationPolicy == .regular }
+            .compactMap { app in app.bundleURL.map { (app.localizedName ?? $0.lastPathComponent, $0.path, app.bundleIdentifier ?? "") } }
             .sorted { $0.0.localizedStandardCompare($1.0) == .orderedAscending }
     }
 
@@ -741,6 +760,9 @@ private struct AddAppMenu: View {
             }
         }
         .help("Choose which apps are always in the list")
+        .onAppear { apps = Self.runningApps() }
+        .onHover { if $0 { apps = Self.runningApps() } }
+        .onReceive(Self.launches) { _ in apps = Self.runningApps() }
     }
 
     private func choose() {

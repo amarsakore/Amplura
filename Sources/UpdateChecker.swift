@@ -49,13 +49,16 @@ final class UpdateChecker: ObservableObject {
         checking = true
         var request = URLRequest(url: Self.endpoint, timeoutInterval: 15)
         request.setValue("application/vnd.github+json", forHTTPHeaderField: "Accept")
-        URLSession.shared.dataTask(with: request) { [weak self] data, _, error in
+        URLSession.shared.dataTask(with: request) { [weak self] data, response, error in
             var release: Release?
             var message: String
-            if let data, let json = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
+            var checked = false
+            if let data, (response as? HTTPURLResponse)?.statusCode == 200,
+               let json = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
                let tag = json["tag_name"] as? String,
                let page = (json["html_url"] as? String).flatMap(URL.init(string:)) {
                 let version = tag.hasPrefix("v") ? String(tag.dropFirst()) : tag
+                checked = true
                 if Self.isNewer(version, than: Self.currentVersion) {
                     let assets = json["assets"] as? [[String: Any]] ?? []
                     let zip = assets.first { ($0["name"] as? String) == "Amplura.zip" }?["browser_download_url"] as? String
@@ -69,7 +72,8 @@ final class UpdateChecker: ObservableObject {
                 message = "Couldn't check for updates" + (error.map { ": \($0.localizedDescription)" } ?? ".")
             }
             DispatchQueue.main.async {
-                self?.available = release
+                // A check that didn't get through leaves an update found before as it was.
+                if checked { self?.available = release }
                 self?.lastResult = message
                 self?.checking = false
             }
@@ -83,13 +87,18 @@ final class UpdateChecker: ObservableObject {
             .trimmingCharacters(in: .whitespacesAndNewlines)
     }
 
+    /// A pre-release, such as 3.1.0-beta, comes before the release of the same number.
     static func isNewer(_ a: String, than b: String) -> Bool {
-        let x = a.split(separator: ".").map { Int($0) ?? 0 }, y = b.split(separator: ".").map { Int($0) ?? 0 }
+        func parts(_ v: String) -> (numbers: [Int], pre: Bool) {
+            let halves = v.split(separator: "-", maxSplits: 1)
+            return ((halves.first ?? "").split(separator: ".").map { Int($0) ?? 0 }, halves.count > 1)
+        }
+        let (x, xPre) = parts(a), (y, yPre) = parts(b)
         for i in 0..<max(x.count, y.count) {
             let l = i < x.count ? x[i] : 0, r = i < y.count ? y[i] : 0
             if l != r { return l > r }
         }
-        return false
+        return yPre && !xPre
     }
 
     // MARK: Install
@@ -128,7 +137,11 @@ final class UpdateChecker: ObservableObject {
         DispatchQueue.main.async { self.install = .installing }
         let fm = FileManager.default
         let work = fm.temporaryDirectory.appendingPathComponent("AmpluraUpdate-\(UUID().uuidString)")
+        let backup = work.appendingPathComponent("old.app")
         try fm.createDirectory(at: work, withIntermediateDirectories: true)
+        // Gone unless it holds the old app: the relaunch removes it then, once this process has exited,
+        // and if putting the old app back failed it's all that's left of it.
+        defer { if !fm.fileExists(atPath: backup.path) { try? fm.removeItem(at: work) } }
         try run("/usr/bin/ditto", ["-x", "-k", zip.path, work.path])
 
         // Find the app inside and make sure it's really Amplura, and actually newer.
@@ -148,7 +161,6 @@ final class UpdateChecker: ObservableObject {
             throw UpdateError("Can't write to \(current.deletingLastPathComponent().path). Move Amplura to Applications and try again.")
         }
         // Swap: move the old app aside, move the new one in, and put the old one back on failure.
-        let backup = work.appendingPathComponent("old.app")
         try fm.moveItem(at: current, to: backup)
         do {
             try fm.moveItem(at: newApp, to: current)
@@ -156,17 +168,18 @@ final class UpdateChecker: ObservableObject {
             try? fm.moveItem(at: backup, to: current)
             throw error
         }
-        relaunch(current)
+        relaunch(current, removing: work)
     }
 
-    /// Opens the new copy once this process has exited, then quits. The helper shell is started in
-    /// its own session (setsid via nohup + &) so it outlives the app.
-    private func relaunch(_ app: URL) {
+    /// Opens the new copy once this process has exited, removes the old one with the rest of the
+    /// download, then quits. The helper shell is started in its own session (setsid via nohup + &) so
+    /// it outlives the app.
+    private func relaunch(_ app: URL, removing work: URL) {
         let pid = ProcessInfo.processInfo.processIdentifier
-        let wait = "while kill -0 \(pid) 2>/dev/null; do sleep 0.2; done; /usr/bin/open \"$1\""
+        let wait = "while kill -0 \(pid) 2>/dev/null; do sleep 0.2; done; /usr/bin/open \"$1\"; /bin/rm -rf \"$2\""
         let p = Process()
         p.executableURL = URL(fileURLWithPath: "/bin/sh")
-        p.arguments = ["-c", "/usr/bin/nohup /bin/sh -c '\(wait)' sh \"$0\" >/dev/null 2>&1 &", app.path]
+        p.arguments = ["-c", "/usr/bin/nohup /bin/sh -c '\(wait)' sh \"$0\" \"$1\" >/dev/null 2>&1 &", app.path, work.path]
         try? p.run()
         p.waitUntilExit()
         DispatchQueue.main.async { NSApp.terminate(nil) }
