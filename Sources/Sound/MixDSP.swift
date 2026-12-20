@@ -122,6 +122,13 @@ struct ChainValues: Equatable {
     var cross: Float = 0
     /// The volume takes its time, as when a timed mute ends.
     var slow = false
+    /// 3D sound for headphones: 0 is off, otherwise `Spatializer.kind`. How much of it is heard, and
+    /// how loud its bass is, change without starting it again.
+    var spatial = 0
+    var spatialAmount: Float = 1
+    var spatialBass: Float = 1
+    /// One bit for each of its seven speakers that plays.
+    var spatialSpeakers: UInt8 = 0x7F
 
     static let untouched = ChainValues()
 }
@@ -136,6 +143,10 @@ final class Chain {
 
     private let rate: Double
     private var values = ChainValues.untouched
+    /// 3D sound, which comes first. `spatialKind` is what `prepare` last asked for; `spatialMix` is how much is heard now.
+    private var spatializer: Spatializer?
+    private var spatialKind = 0
+    private var spatialMix: Float = 0
 
     // Where each number is now and where it's going.
     private let mix: UnsafeMutablePointer<Float>       // gain·preamp by side: ll rr lr rl, then their targets
@@ -191,30 +202,54 @@ final class Chain {
         /// 5 per filter for all `maxFilters`, or nil when the equalizers stay as they are.
         let coefficients: [Double]?
         let used: Int
+        /// The 3D sound to use from now on, when `swapsSpatial`; nil turns it off.
+        let spatializer: Spatializer?
+        let swapsSpatial: Bool
+    }
+
+    /// What `apply` took out, to be let go of away from the audio thread.
+    struct Leftovers {
+        let values: ChainValues
+        let spatializer: Spatializer?
     }
 
     /// Call from the thread that calls `apply`; it reads what that one wrote last.
     func prepare(_ new: ChainValues) -> Prepared {
-        guard new.filters != values.filters else { return Prepared(values: new, coefficients: nil, used: 0) }
-        let used = new.filters.prefix(Self.maxFilters)
-        var c = [Double]()
-        c.reserveCapacity(5 * Self.maxFilters)
-        for i in 0..<Self.maxFilters { c += i < used.count ? used[i].coefficients(rate: rate) : EQFilter.flat }
-        return Prepared(values: new, coefficients: c, used: used.count)
+        var coefficients: [Double]?, used = 0
+        if new.filters != values.filters {
+            let kept = new.filters.prefix(Self.maxFilters)
+            var c = [Double]()
+            c.reserveCapacity(5 * Self.maxFilters)
+            for i in 0..<Self.maxFilters { c += i < kept.count ? kept[i].coefficients(rate: rate) : EQFilter.flat }
+            coefficients = c
+            used = kept.count
+        }
+        var made: Spatializer?, swaps = false
+        if new.spatial != spatialKind {  // starting an engine takes a while, so it's done here
+            spatialKind = new.spatial
+            swaps = true
+            made = new.spatial == 0 ? nil : Spatializer(rate: rate, kind: new.spatial)
+        }
+        return Prepared(values: new, coefficients: coefficients, used: used, spatializer: made, swapsSpatial: swaps)
     }
 
     func set(_ new: ChainValues) { _ = apply(prepare(new)) }
 
-    /// Returns the values it had, to be let go of away from the audio thread.
-    func apply(_ new: Prepared) -> ChainValues {
+    func apply(_ new: Prepared) -> Leftovers {
         if let c = new.coefficients {
             for i in 0..<5 * Self.maxFilters { filters[5 * Self.maxFilters + i] = c[i] }
             active = max(active, new.used)
             settling = Int(0.15 * rate)
         }
+        var oldSpatial: Spatializer?
+        if new.swapsSpatial {
+            oldSpatial = spatializer
+            if spatializer == nil { spatialMix = 0 }  // a new room or mode goes on as loud; only the first fades in
+            spatializer = new.spatializer
+        }
         let old = values
         apply(values: new.values)
-        return old
+        return Leftovers(values: old, spatializer: oldSpatial)
     }
 
     private func apply(values new: ChainValues) {
@@ -225,6 +260,14 @@ final class Chain {
     }
 
     func process(_ s: Stereo, frames: Int) {
+        // First, so the equalizers can still shape what it makes. It glides to how much is wanted,
+        // switching on and off as well, and costs nothing once it's all the way off.
+        let wanted = values.spatialAmount
+        if let spatializer, spatialMix > 0 || wanted > 0 {
+            let step = Float(frames) / Float(0.05 * rate)
+            spatialMix = spatialMix < wanted ? min(wanted, spatialMix + step) : max(wanted, spatialMix - step)
+            spatializer.process(s, frames: frames, mix: spatialMix, bassGain: values.spatialBass, speakers: values.spatialSpeakers)
+        }
         var done = 0
         while done < frames {
             let n = min(Self.step, frames - done)

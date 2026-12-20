@@ -135,6 +135,7 @@ struct EffectsArea: View {
                 overdrive
             }
             equalizer
+            spatialRow(settings.spatial)  // always there, like the equalizer: off until it's switched on
             if let headphones = settings.headphones { headphoneRow(headphones) }
             if view.searching { HeadphoneSearch { profile in edit { $0.headphones = profile }; view.searching = false } }
             if let even = settings.even { evenRow(even) }
@@ -219,6 +220,23 @@ struct EffectsArea: View {
         } controls: {
             ChoicePill(["Light", "Medium", "Strong"], picked: crossfeed.strength - 1) { i in edit { $0.crossfeed = .init(strength: i + 1) } }
             removeButton { edit { $0.crossfeed = nil } }
+        }
+    }
+
+    /// An app whose own 3D isn't used, as the one for everything already does it where it plays.
+    private var coveredByEverything: Bool {
+        guard case .app(let row) = source else { return false }
+        return mixer.coveredBy3D.contains(row.id)
+    }
+
+    private func spatialRow(_ saved: SourceSettings.Spatial?) -> some View {
+        var off = SourceSettings.Spatial()
+        off.on = false
+        let spatial = saved ?? off
+        return BoxRow(title: "3D Sound", subtitle: coveredByEverything ? "Already on for everything in 3D Sound" : "Speakers around you, in your headphones") {
+            MiniSwitch("3D Sound", on: spatial.on) { on in edit { var s = $0.spatial ?? off; s.on = on; $0.spatial = s } }
+        } controls: {
+            ChoicePill(["No Room", "Room", "Hall"], picked: spatial.room) { i in edit { var s = $0.spatial ?? off; s.room = i; $0.spatial = s } }
         }
     }
 

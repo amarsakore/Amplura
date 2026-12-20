@@ -19,6 +19,7 @@ struct BigPanel: View {
                 VStack(spacing: 0) {
                     SystemSection(sound: sound, buds: buds, mixer: mixer, view: view)
                     AppsSection(mixer: mixer, view: view)
+                    if sound.current != nil { SpatialSection(sound: sound, mixer: mixer, view: view).transition(.opacity) }
                     if budsHere { BudsSection(buds: buds, sound: sound).transition(.opacity) }
                 }
             }
@@ -157,6 +158,8 @@ private struct SourceRow<Icon: View, Device: View>: View {
     let mute: () -> Void
     var drag: (Bool) -> Void = { _ in }
     var boost: (on: Bool, strength: BoostStrength, toggle: () -> Void)? = nil
+    /// In the booster's place, for rows that are switched on and off rather than boosted.
+    var toggle: RoundToggle? = nil
     var effects: (active: Bool, bypassed: Bool)? = nil
     /// What the button that shows up beside the name under the pointer does.
     var corner: (symbol: String, help: String, action: () -> Void)? = nil
@@ -213,7 +216,8 @@ private struct SourceRow<Icon: View, Device: View>: View {
                     .foregroundStyle(percent > 100 ? AnyShapeStyle(Color.orange) : AnyShapeStyle(.secondary))
                     .frame(width: Grid.percent, alignment: .trailing)
                 Group {
-                    if let boost { BoostButton(on: boost.on, strength: boost.strength, action: boost.toggle) } else { Color.clear }
+                    if let boost { BoostButton(on: boost.on, strength: boost.strength, action: boost.toggle) }
+                    else if let toggle { toggle } else { Color.clear }
                 }
                 .frame(width: Grid.button, height: Grid.button)
                 device().frame(maxWidth: .infinity)
@@ -463,6 +467,107 @@ private struct SystemSection: View {
             }
             .equatable()
         }
+    }
+}
+
+/// Amplura's 3D sound for what the Mac plays, between the apps and the earbuds: one line with how
+/// much of it is heard and a switch, and its choices under More. The same setting as in the output's
+/// effects.
+private struct SpatialSection: View {
+    @ObservedObject var sound: SoundController
+    @ObservedObject var mixer: Mixer
+    @ObservedObject var view: MixerViewState
+    static let id = "spatial"
+
+    var body: some View {
+        Following(mixer.state(output: sound.current?.uid ?? "")) { state in
+            let spatial = state.settings.spatial, on = spatial?.on == true
+            VStack(spacing: PanelStyle.rowGap) {
+                SourceRow(id: Self.id, name: "3D Sound", detail: Text(on ? spatial!.summary : "Off"), dimmed: !on, hasMeter: false,
+                          level: Binding(get: { spatial?.amount ?? 1 }, set: { value in change { $0.amount = value; $0.on = value > 0.005 } }),
+                          percent: Int(((spatial?.amount ?? 1) * 100).rounded()), hasVolume: true, muted: !on,
+                          canMute: false, mute: {},
+                          toggle: RoundToggle(symbol: "cube.transparent", on: on, label: "3D Sound",
+                                              help: on ? "3D Sound on: speakers around you" : "3D Sound off. Puts speakers around you when on.") {
+                              change { $0.on = !on }
+                          },
+                          effects: (active: on, bypassed: false), view: view) {
+                    RowSymbol("cube.transparent")
+                } device: {
+                    Text("Speakers around you").font(.panelBody).foregroundStyle(.secondary).frame(maxWidth: .infinity, alignment: .leading)
+                }
+                if view.open == Self.id { options(spatial ?? .init(), on: on).transition(.opacity) }
+            }
+            .panelSection(PanelStyle.rowPadding)
+        }
+    }
+
+    private func options(_ spatial: SourceSettings.Spatial, on: Bool) -> some View {
+        HStack(alignment: .center, spacing: 20) {
+            VStack(alignment: .leading, spacing: 10) {
+                ChoicePill(SourceSettings.Spatial.modes, picked: spatial.mode, width: 240) { i in change { $0.mode = i; $0.on = true } }
+                ChoicePill(SourceSettings.Spatial.rooms, picked: spatial.room, width: 240) { i in change { $0.room = i; $0.on = true } }
+                HStack(spacing: 10) {
+                    Text("Bass").font(.panelBody).foregroundStyle(.secondary)
+                    Slider(value: Binding(get: { spatial.bass }, set: { value in change { $0.bass = value.rounded() } }), in: -6...6)
+                        .panelSlider().accessibilityLabel("3D bass")
+                    Text(spatial.bass == 0 ? "As is" : String(format: "%+.0f dB", spatial.bass))
+                        .font(.panelBody.monospacedDigit()).foregroundStyle(.secondary).frame(width: 48, alignment: .trailing)
+                }
+                .frame(width: 240)
+                Text(spatial.mode == 0 ? "Through Apple's HRTF, the way your head and ears hear each direction."
+                                       : "Only the time and level between your ears: brighter, less coloured.")
+                    .font(.panelBody).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true).frame(width: 240, alignment: .leading)
+            }
+            SpeakerMap(on: on, speakers: spatial.speakers) { i in change { $0.speakers[i].toggle() } }
+                .frame(width: 160, height: 140).frame(maxWidth: .infinity)
+        }
+        .padding(.leading, PanelStyle.iconColumn + PanelStyle.iconGap)
+    }
+
+    private func change(_ change: @escaping (inout SourceSettings.Spatial) -> Void) {
+        guard let uid = sound.current?.uid else { return }
+        mixer.editOutput(uid) { var s = $0.spatial ?? .init(); change(&s); $0.spatial = s }
+    }
+}
+
+/// Where the seven speakers are around you: front left and right, middle, sides and back. A click
+/// on one switches it off or on.
+private struct SpeakerMap: View {
+    let on: Bool
+    let speakers: [Bool]
+    let toggle: (Int) -> Void
+    private static let angles: [Double] = [-30, 30, 0, -90, 90, -150, 150]  // as Spatializer places them
+
+    var body: some View {
+        GeometryReader { geometry in
+            let size = geometry.size, c = CGPoint(x: size.width / 2, y: size.height / 2), r = min(size.width, size.height) / 2 - 10
+            ZStack {
+                Circle().stroke(Color.secondary.opacity(0.5), style: StrokeStyle(lineWidth: 1, dash: [3, 4]))
+                    .frame(width: 2 * r, height: 2 * r).position(c)
+                Image(systemName: "person.fill").font(.system(size: 18)).foregroundStyle(.secondary)
+                    .position(c).accessibilityLabel("You")
+                ForEach(Self.angles.indices, id: \.self) { i in
+                    let a = Self.angles[i] * .pi / 180, playing = speakers.indices.contains(i) && speakers[i]
+                    Button { toggle(i) } label: {
+                        Circle()
+                            .fill(playing && on ? Color.accentColor : Color.clear)
+                            .overlay { Circle().strokeBorder(playing ? Color.accentColor : Color.secondary, lineWidth: 1.5) }
+                            .frame(width: 12, height: 12)
+                            .frame(width: 24, height: 24)
+                            .contentShape(Circle())
+                    }
+                    .buttonStyle(.plain)
+                    .opacity(on ? 1 : 0.4)
+                    .help("\(SourceSettings.Spatial.speakerNames[i]): \(playing ? "on" : "off")")
+                    .accessibilityLabel(SourceSettings.Spatial.speakerNames[i])
+                    .accessibilityValue(playing ? "On" : "Off")
+                    .position(x: c.x + r * sin(a), y: c.y - r * cos(a))
+                }
+            }
+        }
+        .animation(.snappy(duration: 0.2), value: on)
+        .animation(.snappy(duration: 0.2), value: speakers)
     }
 }
 

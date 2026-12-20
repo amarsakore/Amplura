@@ -198,6 +198,7 @@ final class Mixer: ObservableObject {
         var new = settings(app: id)
         change(&new)
         guard new != settings(app: id) else { return }
+        noteSpatial(id, was: settings(app: id).spatial?.isOn == true, now: new.spatial?.isOn == true)
         let wasChanged = isChanged(id)
         apps[id] = new == SourceSettings() ? nil : new
         fading.remove(id)
@@ -210,6 +211,7 @@ final class Mixer: ObservableObject {
         var new = settings(output: uid)
         change(&new)
         guard new != settings(output: uid) else { return }
+        noteSpatial("output:" + uid, was: settings(output: uid).spatial?.isOn == true, now: new.spatial?.isOn == true)
         outputs[uid] = new == SourceSettings() ? nil : new
         changed()
     }
@@ -438,6 +440,31 @@ final class Mixer: ObservableObject {
         if let source = Recorder.shared.source { scope(recording: source).map(Recorder.shared.update) }
     }
 
+    // MARK: 3D sound
+
+    /// Apps whose own 3D isn't used, as the one for everything already does it where they play.
+    @Published private(set) var coveredBy3D: Set<String> = []
+    /// 3D switched off stays ready this long, so switching it back is at once. Then the sound is let go.
+    private static let spatialWarmth: TimeInterval = 300
+    private var spatialOff: [String: Date] = [:]
+
+    private func noteSpatial(_ key: String, was: Bool, now: Bool) {
+        if was && !now {
+            spatialOff[key] = Date()
+            DispatchQueue.main.asyncAfter(deadline: .now() + Self.spatialWarmth + 1) { [weak self] in self?.replan() }
+        } else if now {
+            spatialOff[key] = nil
+        }
+    }
+
+    /// 3D that's off is kept, silent, only while it was switched off a moment ago; otherwise nothing of it
+    /// stays, nor the tap it needed.
+    private func keepsSpatialWarm(_ key: String, _ values: inout ChainValues) {
+        guard values.spatial != 0, values.spatialAmount == 0 else { return }
+        if let off = spatialOff[key], Date().timeIntervalSince(off) < Self.spatialWarmth { return }
+        values.spatial = 0
+    }
+
     func makePlan() -> MixEngine.Plan {
         var plan = MixEngine.Plan()
         plan.output = sound.current?.id
@@ -452,11 +479,12 @@ final class Mixer: ObservableObject {
             // Amplura's part of the volume is only for outputs that have none.
             if !sound.isSoftVolume { own.volume = 1; own.muted = false }
             plan.everything = own.values(boostGain: boost, turnedDown: own.fullSound ? OutputVolume.turnedDown(current.id) : 0)
+            keepsSpatialWarm("output:" + current.uid, &plan.everything)
             plan.units = units(own)
             plan.shapesEverything = plan.everything.changesSound || !plan.units.isEmpty
             if let currentGroup { plan.others = connected(currentGroup).map(\.id).filter { $0 != current.id } }
         }
-        var shaped: Set<AudioObjectID> = []
+        var shaped: Set<AudioObjectID> = [], covered: Set<String> = []
         for app in activity.apps {
             let settings = settings(app: app.id)
             if settings.leaveAlone { plan.exempt += app.processes; continue }
@@ -467,10 +495,19 @@ final class Mixer: ObservableObject {
                                             quieter: quieted.contains(app.id) ? quieter.rawValue : 1)
             source.units = units(settings)
             source.outputs = target
+            keepsSpatialWarm(app.id, &source.values)
+            // 3D for everything already shapes it where the Mac plays: not twice. Kept at none of the way
+            // rather than taken out, so switching the one for everything off brings the app's own back at once.
+            if plan.everything.spatial != 0, plan.everything.spatialAmount > 0, let main = plan.output, target.contains(main),
+               source.values.spatial != 0 {
+                source.values.spatialAmount = 0
+                if settings.spatial?.isOn == true { covered.insert(app.id) }
+            }
             source.shapes = source.values.changesSound || source.values.slow || !source.units.isEmpty || Set(target) != Set(natural)
             if source.shapes { shaped.formUnion(app.processes) }
             plan.sources.append(source)
         }
+        if covered != coveredBy3D { coveredBy3D = covered }
         if let output = plan.output {
             let exempt = Set(plan.exempt)
             plan.playing = activity.playing.contains { $0.value.contains(output) && !shaped.contains($0.key) && !exempt.contains($0.key) }
@@ -814,6 +851,6 @@ enum SoundAction: String, CaseIterable, Identifiable {
 extension ChainValues {
     /// Anything that can be heard.
     var changesSound: Bool {
-        gain != 1 || preamp != 1 || ll != 1 || rr != 1 || lr != 0 || rl != 0 || !filters.isEmpty || even > 0 || cross > 0
+        gain != 1 || preamp != 1 || ll != 1 || rr != 1 || lr != 0 || rl != 0 || !filters.isEmpty || even > 0 || cross > 0 || spatial != 0
     }
 }
