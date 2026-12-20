@@ -123,6 +123,9 @@ extension BudsController {
             // "Noise Cancellation" doesn't fit there.
             var status = state.mode?.shortTitle ?? "Connected"
             if state.mode == .anc, let level = state.level { status += " · \(level.title)" }
+            #if AMPLURA
+            if state.needsBothIn { status = "Put both in first" }
+            #endif
             return budsBattery.map { "\($0)% · \(status)" } ?? status
         case .connecting: return "Connecting…"
         case .searching where takingBack: return "Connecting…"

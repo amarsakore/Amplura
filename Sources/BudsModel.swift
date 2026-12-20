@@ -47,6 +47,8 @@ struct BudsState: Equatable {
     /// When the stored hearing profile was made, as HeyMelody named it.
     var hearingProfile: String?
     var switches: [BudsSwitch: Bool] = [:]
+    /// The buds just turned down a noise mode because one of them isn't worn.
+    var needsBothIn = false
     /// How loud the buds' own sounds are, 1 to 10.
     var promptVolume: Int?
     /// Bass boost's level, -5 to +5.

@@ -166,6 +166,7 @@ final class SamsungDriver: BrandDriver {
 
     override func closed() {
         buffer = []
+        state.needsBothIn = false
         endFitTest()
         findTimer?.invalidate()
         if state.findingBuds { state.findingBuds = false }
@@ -211,6 +212,13 @@ final class SamsungDriver: BrandDriver {
             readExtended(p)
             // Samsung's app introduces itself here: version 1, not a Samsung phone, Android 34.
             send(Message.managerInfo, [1, 2, 34])
+        case Message.acknowledge:
+            // The answer to a new mode is the one they use. Buds Pro stay off unless both are worn.
+            if p.first == Message.setNoise, let mode = p.at(1), mode != lastNoise, !bothWorn {
+                readNoise(mode)
+                state.needsBothIn = true
+                after(5) { [weak self] in self?.state.needsBothIn = false }
+            }
         case Message.status: readStatus(p)
         case Message.noiseChanged:
             if let mode = p.first { readNoise(mode) }
@@ -258,7 +266,11 @@ final class SamsungDriver: BrandDriver {
         case .live: if let on = p.at(12) { show(on == 1 ? .anc : .off) }
         case .on, nil: break
         default:
-            if model?.hasHighAndLow == true, let level = p.at(24) { highLevel = level == 1 }
+            if model?.hasHighAndLow == true, let level = p.at(24) {
+                highLevel = level == 1
+                // Known while ANC is off too, so turning it on doesn't change the strength.
+                state.level = highLevel ? .max : .mild
+            }
             if let mode = p.at(12) { readNoise(mode) }
         }
     }
@@ -292,6 +304,10 @@ final class SamsungDriver: BrandDriver {
 
     private var highLevel = true
 
+    /// The mode sent last, as the buds number them.
+    private var lastNoise: UInt8?
+    private var bothWorn: Bool { EarSide.allCases.allSatisfy { state.wear[$0] == .inEar } }
+
     private func readNoise(_ mode: UInt8) {
         switch mode {
         case 0: show(.off)
@@ -318,6 +334,7 @@ final class SamsungDriver: BrandDriver {
         guard noiseModes.contains(mode) else { return false }
         var new = state
         new.mode = mode
+        new.needsBothIn = false
         if mode == .anc { new.level = level }
         state = new
         switch model {
@@ -333,6 +350,7 @@ final class SamsungDriver: BrandDriver {
             case .anc: level == .adaptive ? 3 : 1
             case .transparency: 2
             }
+            lastNoise = code
             send(Message.setNoise, [code])
         }
         return true
