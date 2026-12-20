@@ -1,14 +1,14 @@
 # Protocols
 
-How Buds Control talks to each brand: how a pair is recognised, what a frame looks like, and the commands the app uses.
+How Amplura talks to each brand: how a pair is recognised, what a frame looks like, and the commands the app uses.
 All numbers are hexadecimal unless noted. `LE` is little endian, `BE` big endian.
 
 These are facts about the devices, worked out and documented by the projects named in each section. If you build on them,
-credit those projects. Only OnePlus, OPPO and realme have been checked on real hardware here.
+credit those projects. Only OnePlus, Realme and Samsung have been checked on real hardware here.
 
 | Brand | Transport | Frame starts | Checksum | Driver |
 |---|---|---|---|---|
-| [OnePlus, OPPO, realme](#oneplus-oppo-and-realme) | RFCOMM | `AA` | none | `OppoDriver` |
+| [OnePlus, Oppo, Realme](#oneplus-oppo-and-realme) | RFCOMM | `AA` | none | `OppoDriver` |
 | [Samsung](#samsung) | RFCOMM | `FD` (`FE` on the first Buds) | CRC-16/XMODEM | `SamsungDriver` |
 | [Sony](#sony) | RFCOMM | `3E` | 8-bit sum | `SonyDriver` |
 | [Soundcore](#soundcore) | RFCOMM | `08 EE` / `09 FF` | 8-bit sum | `SoundcoreDriver` |
@@ -17,15 +17,15 @@ credit those projects. Only OnePlus, OPPO and realme have been checked on real h
 | [Xiaomi, Redmi](#xiaomi-and-redmi) | RFCOMM | `FE DC BA` | none, ends `EF` | `XiaomiDriver` |
 | [Bose](#bose) | RFCOMM | none | none | `BoseDriver` |
 | [Sennheiser](#sennheiser) | RFCOMM | `FF` (GAIA v3) | optional XOR | `SennheiserDriver` |
-| [Sennheiser MOMENTUM 3](#sennheiser-momentum-3) | RFCOMM | `EB FE` | CRC-8 | `Momentum3Driver` |
-| [EarFun, SOUNDPEATS, Moondrop](#earfun-soundpeats-and-moondrop) | RFCOMM | `FF` (GAIA) | optional XOR | `GaiaBrands.swift` |
+| [Sennheiser Momentum 3](#sennheiser-momentum-3) | RFCOMM | `EB FE` | CRC-8 | `Momentum3Driver` |
+| [EarFun, SoundPeats, Moondrop](#earfun-soundpeats-and-moondrop) | RFCOMM | `FF` (GAIA) | optional XOR | `GaiaBrands.swift` |
 | [Jabra](#jabra) | RFCOMM | `04 09` / `09 04` | none | `JabraDriver` |
 | [JBL](#jbl) | Bluetooth LE | `AA` | none | `JBLDriver` |
-| [boAt](#boat) | Bluetooth LE | counter | none | `BoatDriver` |
-| [1MORE, UGREEN, Baseus](#1more-ugreen-and-baseus) | RFCOMM | varies | varies | `SerialBrands.swift` |
+| [Boat](#boat) | Bluetooth LE | counter | none | `BoatDriver` |
+| [1More, Ugreen, Baseus](#1more-ugreen-and-baseus) | RFCOMM | varies | varies | `SerialBrands.swift` |
 | [Any brand: Fast Pair](#google-fast-pair) | RFCOMM | none | none | `BasicDriver` |
 
-## OnePlus, OPPO and realme
+## OnePlus, Oppo and Realme
 
 Facts from oppo-pods, RawS-Music, Gadgetbridge and QuickBuds; commands confirmed on the OnePlus Buds 4 by buds4 and OpenBuds.
 
@@ -213,7 +213,7 @@ is dropped.
 
 ## Sennheiser
 
-MOMENTUM 4, MOMENTUM True Wireless 4, ACCENTUM and HDB 630. Facts from Gadgetbridge, momentumctl and
+Momentum 4, Momentum True Wireless 4, Accentum and HDB 630. Facts from Gadgetbridge, momentumctl and
 sennheiser-desktop-client. Service `a2129ff3-081b-4c45-8afe-469d9c4842ec`. Don't guess a channel: opening the wrong one can
 switch these headphones off.
 
@@ -237,7 +237,7 @@ Flag 1 adds the XOR byte and flag 2 makes the length two bytes. In the command, 
 | `1201` | | firmware |
 | | `0007` | ask for reports about a feature |
 
-### Sennheiser MOMENTUM 3
+### Sennheiser Momentum 3
 
 Facts from Gadgetbridge. Service `1ddce62a-ecb1-4455-8153-0743c87aec9f`. Only noise control can be changed, by switching
 between noise cancelling and transparency.
@@ -248,11 +248,11 @@ EB FE 01 00 01 00 00 00 <length, 16-bit LE> <checksum> 00 <group, 16-bit LE> <co
 
 The length and the checksum (CRC-8 with polynomial 07, starting from FF) cover the group, command and data. `2A` and `3F` inside are sent as `3F 2F` and `3F 3F`.
 
-## EarFun, SOUNDPEATS and Moondrop
+## EarFun, SoundPeats and Moondrop
 
 Facts from Gadgetbridge. GAIA frames on the serial port, each brand with its own commands.
 
-| | EarFun | SOUNDPEATS | Moondrop Space Travel |
+| | EarFun | SoundPeats | Moondrop Space Travel |
 |---|---|---|---|
 | Vendor | `000A` | `000A` | `001D` |
 | Battery left, right, case | `0306`, `0307`, `0317` | `0306`, `0307`, `0323` | from macOS |
@@ -289,7 +289,7 @@ AA <command> <length> <data…>
 Commands: `06` device information including battery (its length has two bytes), `25` battery, `91` noise control, `80` low
 latency, `36` find.
 
-## boAt
+## Boat
 
 Models on Bluetrum chips. Facts from Boat-hearables-desktop. GATT service `fdb3`, write `ff17`, notify `ff18`.
 
@@ -301,16 +301,16 @@ The kind is 1 for a request, 2 for an answer and 3 for a report. The part holds 
 message. Commands: `27` information (battery `01`, low latency `08`, spatial audio `18`), `28` reports, `20` equalizer, `25`
 low latency, `32` spatial audio, `2A` find.
 
-boAt also sells models on other makers' chips, whose protocols aren't known. They get the basics.
+Boat also sells models on other makers' chips, whose protocols aren't known. They get the basics.
 
-## 1MORE, UGREEN and Baseus
+## 1More, Ugreen and Baseus
 
 Facts from Gadgetbridge. Serial port, one small protocol per model.
 
 | | Frame | Commands |
 |---|---|---|
-| 1MORE SonoFlow | `11 01 00 <command> …` | `4E` battery and firmware, `5F` / `5E` noise control |
-| UGREEN HiTune Max5c | `AA BB CC <command> <length> <data> <CRC-16/ARC>`; answers start `DD EE FF`, reports `85 86 87` | `04` state, `05` EQ, `08` low latency, `09` noise control, `12` spatial audio |
+| 1More SonoFlow | `11 01 00 <command> …` | `4E` battery and firmware, `5F` / `5E` noise control |
+| Ugreen HiTune Max5c | `AA BB CC <command> <length> <data> <CRC-16/ARC>`; answers start `DD EE FF`, reports `85 86 87` | `04` state, `05` EQ, `08` low latency, `09` noise control, `12` spatial audio |
 | Baseus Bowie MC1 | `BA <command> <data>`; answers start `AA` and have a fixed length per command | `01` everything, `02` battery, `27` case, `23` / `24` low latency, `53` / `54` bass |
 
 ## Google Fast Pair

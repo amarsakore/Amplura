@@ -47,6 +47,8 @@ struct BudsState: Equatable {
     /// When the stored hearing profile was made, as HeyMelody named it.
     var hearingProfile: String?
     var switches: [BudsSwitch: Bool] = [:]
+    /// The buds just turned down a noise mode because one of them isn't worn.
+    var needsBothIn = false
     /// How loud the buds' own sounds are, 1 to 10.
     var promptVolume: Int?
     /// Bass boost's level, -5 to +5.
@@ -76,6 +78,7 @@ struct BatteryLevels: Equatable {
     var caseBattery: BudsState.Battery?
 
     var isEmpty: Bool { self == BatteryLevels() }
+    var lowest: Int? { [left?.level, right?.level, single?.level].compactMap { $0 }.min() }
 }
 
 /// Settings that only some buds have. The popover shows one only when the driver says the buds
@@ -153,6 +156,29 @@ enum BudsSwitch: UInt8, CaseIterable, Identifiable {
         case .smartVolume: "Smart volume"
         case .vocalEnhance: "Clear voices"
         case .dualConnection: "Dual connection"
+        }
+    }
+
+    /// For a row with room for a few words.
+    func short(headphones: Bool) -> String {
+        switch self {
+        case .spatialAudio: "Sound all around you"
+        case .bassBoost: "Deeper bass"
+        case .wearDetection: headphones ? "When you take them off" : "When you take one out"
+        case .smartVolume: "Follows the noise around you"
+        case .vocalEnhance: "In calls and videos"
+        case .dualConnection: "Two devices at once"
+        }
+    }
+
+    var symbol: String {
+        switch self {
+        case .spatialAudio: "move.3d"
+        case .bassBoost: "hifispeaker"
+        case .wearDetection: "playpause"
+        case .smartVolume: "speaker.wave.2"
+        case .vocalEnhance: "person.wave.2"
+        case .dualConnection: "laptopcomputer.and.iphone"
         }
     }
 

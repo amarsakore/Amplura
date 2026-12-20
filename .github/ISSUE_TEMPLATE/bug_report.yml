@@ -18,14 +18,14 @@ body:
   - type: input
     id: model
     attributes:
-      label: Earbuds or headphones
+      label: Earbuds, headphones or other output
     validations:
       required: true
   - type: input
     id: versions
     attributes:
-      label: Buds Control and macOS versions
-      placeholder: Buds Control 2.0.1, macOS 26.1
+      label: Amplura and macOS versions
+      placeholder: Amplura 3.0.0, macOS 26.1
     validations:
       required: true
   - type: textarea
@@ -33,6 +33,6 @@ body:
     attributes:
       label: Log (optional)
       description: >
-        Settings › General › Show developer options, then copy the packet log from the Developer tab. It can contain the
+        Settings › Earbuds › Show developer options, then copy the packet log from the Developer tab. It can contain the
         names and Bluetooth addresses of your other devices; replace those first.
       render: text

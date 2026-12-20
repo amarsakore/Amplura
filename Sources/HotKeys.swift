@@ -75,7 +75,7 @@ enum ShortcutAction: String, CaseIterable, Identifiable {
 
     var symbol: String {
         switch self {
-        case .switchDevice: "iphone.and.arrow.right.outward"
+        case .switchDevice: "iphone.and.arrow.forward"
         case .cycle: "arrow.triangle.2.circlepath"
         case .anc: NoiseMode.anc.symbol
         case .transparency: NoiseMode.transparency.symbol
@@ -133,6 +133,8 @@ final class HotKeyCenter {
 /// Click, then press a key combination. Esc cancels, ⌫ clears.
 struct ShortcutRecorder: View {
     @Binding var shortcut: Shortcut?
+    /// With the button that clears it.
+    var clears = true
     var onRecordingChange: (Bool) -> Void = { _ in }
 
     @StateObject private var state = RecorderState()
@@ -150,7 +152,7 @@ struct ShortcutRecorder: View {
             }
             .buttonStyle(.glass)
 
-            if shortcut != nil && !recording {
+            if clears && shortcut != nil && !recording {
                 Button {
                     shortcut = nil
                 } label: {

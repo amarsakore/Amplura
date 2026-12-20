@@ -11,10 +11,14 @@ final class HUD {
     private var generation = 0
 
     func show(mode: NoiseMode, level: ANCLevel?, deviceName: String) {
+        show(symbol: mode.symbol, title: mode.title, detail: level.map { "\($0.title) level" } ?? deviceName, tinted: mode != .off)
+    }
+
+    func show(symbol: String, title: String, detail: String, tinted: Bool = true) {
         let panel = self.panel ?? makePanel()
         self.panel = panel
 
-        let host = NSHostingView(rootView: HUDView(mode: mode, level: level, deviceName: deviceName))
+        let host = NSHostingView(rootView: HUDView(symbol: symbol, title: title, detail: detail, tinted: tinted))
         let size = host.fittingSize
         panel.contentView = host
         if let screen = NSScreen.main {
@@ -60,19 +64,20 @@ final class HUD {
 }
 
 private struct HUDView: View {
-    let mode: NoiseMode
-    let level: ANCLevel?
-    let deviceName: String
+    let symbol: String
+    let title: String
+    let detail: String
+    let tinted: Bool
 
     var body: some View {
         HStack(spacing: 14) {
-            Image(systemName: mode.symbol)
+            Image(systemName: symbol)
                 .font(.system(size: 24, weight: .medium))
                 .frame(width: 44, height: 44)
-                .tintedCircleGlass(mode == .off ? nil : .accentColor)
+                .tintedCircleGlass(tinted ? .accentColor : nil)
             VStack(alignment: .leading, spacing: 2) {
-                Text(mode.title).font(.headline)
-                Text(level.map { "\($0.title) level" } ?? deviceName)
+                Text(title).font(.headline)
+                Text(detail)
                     .font(.subheadline)
                     .foregroundStyle(.secondary)
             }

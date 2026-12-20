@@ -68,7 +68,7 @@ private struct ReleaseWarningView: View {
 
     var body: some View {
         HStack(spacing: 14) {
-            Image(systemName: "iphone.and.arrow.right.outward")
+            Image(systemName: "iphone.and.arrow.forward")
                 .font(.system(size: 22, weight: .medium))
                 .frame(width: 44, height: 44)
                 .tintedCircleGlass(.accentColor)
