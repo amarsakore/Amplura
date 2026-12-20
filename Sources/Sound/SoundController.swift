@@ -23,7 +23,7 @@ struct SoundDevice: Identifiable, Equatable {
             if n.contains("bud") || n.contains("enco") || n.contains("earbud") { return "earbuds" }
             return n.contains("speaker") || n.contains("boom") ? "hifispeaker.fill" : "headphones"
         case kAudioDeviceTransportTypeHDMI, kAudioDeviceTransportTypeDisplayPort, kAudioDeviceTransportTypeThunderbolt: return "display"
-        case kAudioDeviceTransportTypeAirPlay: return "airplay.audio"
+        case kAudioDeviceTransportTypeAirPlay: return "airplayaudio"
         case kAudioDeviceTransportTypeUSB: return n.contains("head") ? "headphones" : n.contains("display") ? "display" : "hifispeaker.fill"
         default: return "speaker.wave.2.fill"
         }

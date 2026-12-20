@@ -283,7 +283,7 @@ audio layers with simulated ones and runs the app's real sources:
 | Two pairs at once, with the sound moving between them | 38 passed |
 | Touch & hold modes and dual connection | 143 passed |
 | The sound engine with real apps and real taps, measured at the output: levels, filters, gaps, clicks, two outputs, recording | 41 passed |
-| Mixer, settings and the panel: what's saved, clicks, growing, closing | 88 passed |
+| Mixer, settings and the panel: what's saved, clicks, growing, closing | 90 passed |
 | Every mix of features, pairs and panel states, drawn and searched for gaps and cut-off text | 11,088 drawn, 0 wrong |
 | Drivers against recorded messages (8 Samsung, 4 Sony, 24 Soundcore), over 1,000 Xiaomi login vectors and garbage input | 631 passed on 2.0.0 |
 | Randomized OnePlus, Oppo and Realme sessions, 1.5.0 against 2.0.0 | 2,000 identical |

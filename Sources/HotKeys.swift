@@ -75,7 +75,7 @@ enum ShortcutAction: String, CaseIterable, Identifiable {
 
     var symbol: String {
         switch self {
-        case .switchDevice: "iphone.and.arrow.right.outward"
+        case .switchDevice: "iphone.and.arrow.forward"
         case .cycle: "arrow.triangle.2.circlepath"
         case .anc: NoiseMode.anc.symbol
         case .transparency: NoiseMode.transparency.symbol

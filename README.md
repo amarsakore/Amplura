@@ -273,7 +273,7 @@ For 3.0.0, the app's real code ran against simulated Bluetooth devices, and its 
 |---|---|
 | Earbuds: connecting, hand-over, two pairs, AirPods, ten other models, refused and silent channels | 495 checks passed |
 | Sound engine, measuring what comes out of the Mac | 41 checks passed |
-| Mixer, settings and the panel's behaviour | 88 checks passed |
+| Mixer, settings and the panel's behaviour | 90 checks passed |
 | Every mix of earbud features and panel states, drawn and searched for gaps and cut-off text | 11,088 drawings, 0 wrong |
 
 | Read more | |
@@ -294,6 +294,12 @@ For 3.0.0, the app's real code ran against simulated Bluetooth devices, and its 
    **System Audio Recording**: that's how Amplura gets hold of the sound to change it.
 
 Needs macOS 14.2 or later, on Apple silicon or Intel. Pair earbuds in System Settings first.
+
+| macOS | |
+|---|---|
+| 26 and later | Everything, with Liquid Glass |
+| 14.2 to 15 | Everything, with blurred panels instead of Liquid Glass. The look was checked, but 3.0.0 hasn't run on a Mac with these versions yet: [tell us how it goes](../../issues/new/choose) |
+| 14.0 and 14.1 | [Buds Control 2.0.1](../../releases/tag/v2.0.1), for earbuds only. macOS added what the mixer needs in 14.2 |
 
 > [!TIP]
 > **Coming from Buds Control?** This is its next version, with everything it did and the whole sound side on top. Your
