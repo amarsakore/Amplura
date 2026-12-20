@@ -149,7 +149,7 @@ a per-app mixer with the controls of earbuds from many brands.
 | Needs macOS | 14.2 | 15 | 10.13 | 12 | 15 | 14 |
 
 <sub>– means the maker's own page doesn't list it. Checked on 20 December 2026 against the pages of
-[SoundSource](https://rogueamoeba.com/soundsource/), [eqMac](https://eqmac.app/features),
+[SoundSource](https://rogueamoeba.com/soundsource/), [eqMac](https://eqmac.app/),
 [Boom 3D](https://www.globaldelight.com/boom/) ([App Store](https://apps.apple.com/app/id1233048948)),
 [FineTune](https://github.com/ronitsingh10/FineTune) and [AirBuddy](https://airbuddy.app/)
 ([headsets](https://support.airbuddy.app/articles/which-headsets-are-supported-by-airbuddy/)).
