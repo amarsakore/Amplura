@@ -126,6 +126,9 @@ extension BudsController {
             return budsBattery.map { "\($0)% · \(status)" } ?? status
         case .connecting: return "Connecting…"
         case .searching where takingBack: return "Connecting…"
+        #if AMPLURA
+        case .searching where isComing: return "Connecting…"
+        #endif
         case .searching: return released ? "With \(phoneName)" : "Not connected"
         }
     }
@@ -140,17 +143,15 @@ struct BudsControls: View {
     var expanded = false
     /// Without More and the row that sends the Mac's sound to the buds: Amplura has both elsewhere.
     var mainOnly = false
-    /// In Amplura's big panel the levels stay in every mode, so it keeps its height; one switches to ANC.
-    @Environment(\.cardsAreRows) private var isRow
 
     var body: some View {
         VStack(spacing: 10) {
             if buds.link == .connected {
                 // Only what this model has: no noise control at all on buds without ANC.
                 if buds.supports(.noiseControl) {
-                    modes
-                    if buds.mode == .anc || isRow, !buds.availableLevels.isEmpty {
-                        levels.transition(.blurReplace)
+                    NoiseModePicker(buds: buds)
+                    if buds.mode == .anc, !buds.availableLevels.isEmpty {
+                        NoiseLevelPicker(buds: buds).transition(.blurReplace)
                     }
                 }
                 // Own stack with no spacing: the gap above the panel is part of the panel, so a
@@ -172,40 +173,6 @@ struct BudsControls: View {
         .animation(.snappy(duration: 0.22), value: buds.link)
         .animation(.snappy(duration: 0.22), value: buds.released)
         .animation(.spring(response: 0.38, dampingFraction: 0.82), value: expanded)
-    }
-
-    // MARK: Modes and levels — lens-style segmented controls (see LiquidSegmented)
-
-    private var modes: some View {
-        LiquidSegmented(items: buds.availableModes, selection: buds.mode,
-                        onSelect: { buds.setMode($0) }) { mode, selected in
-            HStack(spacing: 5) {
-                Image(systemName: mode.symbol)
-                    .font(.system(size: 12, weight: .semibold))
-                    .symbolEffect(.bounce, value: selected)
-                if selected {
-                    Text(mode.shortTitle)
-                        .font(.popoverSelected)
-                        .lineLimit(1)
-                        .fixedSize()
-                        .transition(.scale(scale: 0.6).combined(with: .opacity))
-                }
-            }
-            .foregroundStyle(selected ? Color.primary : Color.secondary)
-            .help(mode.title)
-            .accessibilityLabel(mode.title)
-        } widthFor: { _, selected in selected ? nil : 40 }
-    }
-
-    private var levels: some View {
-        LiquidSegmented(items: buds.availableLevels, selection: buds.mode == .anc ? buds.level : nil, height: 22,
-                        onSelect: { buds.setMode(.anc, level: $0) }, label: { level, selected in
-            Text(level.title)
-                .font(selected ? .popoverSelected : .popoverLabel)
-                .foregroundStyle(selected ? Color.primary : Color.secondary)
-                .lineLimit(1)
-                .minimumScaleFactor(0.8)  // five levels (with Adaptive) are a tight fit
-        }, fitToLabels: true)
     }
 
     // MARK: Battery — one compact line
@@ -230,9 +197,16 @@ struct BudsControls: View {
             } else {
                 let icon = buds.isHeadphones ? "headphones" : "earbuds"
                 if buds.single == nil {
+                    #if AMPLURA
+                    Text("No battery level")
+                        .font(.popoverBody)
+                        .foregroundStyle(.secondary)
+                        .padding(.leading, PanelStyle.iconColumn + PanelStyle.iconGap)
+                    #else
                     Text("No battery level from these \(buds.isHeadphones ? "headphones" : "earbuds")")
                         .font(.popoverBody)
                         .foregroundStyle(.secondary)
+                    #endif
                     Spacer(minLength: 8)
                     caseLabel
                 } else if let caseLabel {
@@ -250,14 +224,7 @@ struct BudsControls: View {
         .animation(.easeOut(duration: 0.2), value: caseLabel == nil)
     }
 
-    private var caseLabel: BatteryLabel? {
-        if let live = buds.caseBattery {
-            return BatteryLabel(symbol: "airpods.chargingcase", battery: live)
-        }
-        return buds.lastCase.map {
-            BatteryLabel(symbol: "airpods.chargingcase", battery: .init(level: $0.level, charging: false), lastSeen: $0.date)
-        }
-    }
+    private var caseLabel: BatteryLabel? { BatteryLabel(caseOf: buds) }
 
     // MARK: Disconnected
 
@@ -293,7 +260,56 @@ struct BudsControls: View {
         #endif
     }
 
-    private var connecting: Bool { buds.link == .connecting || buds.takingBack }
+    private var connecting: Bool {
+        #if AMPLURA
+        if buds.isComing { return true }
+        #endif
+        return buds.link == .connecting || buds.takingBack
+    }
+}
+
+// MARK: - Modes and levels — lens-style segmented controls (see LiquidSegmented)
+
+struct NoiseModePicker: View {
+    @ObservedObject var buds: BudsController
+    var height: CGFloat = 30
+
+    var body: some View {
+        LiquidSegmented(items: buds.availableModes, selection: buds.mode, height: height,
+                        onSelect: { buds.setMode($0) }) { mode, selected in
+            HStack(spacing: 5) {
+                Image(systemName: mode.symbol)
+                    .font(.system(size: 12, weight: .semibold))
+                    .symbolEffect(.bounce, value: selected)
+                if selected {
+                    Text(mode.shortTitle)
+                        .font(.popoverSelected)
+                        .lineLimit(1)
+                        .fixedSize()
+                        .transition(.scale(scale: 0.6).combined(with: .opacity))
+                }
+            }
+            .foregroundStyle(selected ? Color.primary : Color.quiet)
+            .help(mode.title)
+            .accessibilityLabel(mode.title)
+        } widthFor: { _, selected in selected ? nil : 40 }
+    }
+}
+
+/// Amplura's big panel shows the levels in every mode, and picking one switches to ANC.
+struct NoiseLevelPicker: View {
+    @ObservedObject var buds: BudsController
+
+    var body: some View {
+        LiquidSegmented(items: buds.availableLevels, selection: buds.mode == .anc ? buds.level : nil, height: 22,
+                        onSelect: { buds.setMode(.anc, level: $0) }, label: { level, selected in
+            Text(level.title)
+                .font(selected ? .popoverSelected : .popoverLabel)
+                .foregroundStyle(selected ? Color.primary : Color.quiet)
+                .lineLimit(1)
+                .minimumScaleFactor(0.8)  // five levels (with Adaptive) are a tight fit
+        }, fitToLabels: true)
+    }
 }
 
 enum SettingsWindow {
@@ -317,7 +333,7 @@ enum SettingsWindow {
     }
 }
 
-private struct BatteryLabel: View {
+struct BatteryLabel: View {
     let symbol: String
     let battery: BudsState.Battery?
     /// Set when `battery` is a remembered reading rather than a live one.
@@ -355,6 +371,17 @@ private struct BatteryLabel: View {
         let sameDay = Calendar.current.isDate(date, inSameDayAs: now)
         let when = date.formatted(date: sameDay ? .omitted : .abbreviated, time: .shortened)
         return "Last reported: \(when). Open the case to update it."
+    }
+}
+
+extension BatteryLabel {
+    /// The case's level, or the last one it had while it's closed.
+    init?(caseOf buds: BudsController) {
+        if let live = buds.caseBattery {
+            self.init(symbol: "airpods.chargingcase", battery: live)
+        } else if let last = buds.lastCase {
+            self.init(symbol: "airpods.chargingcase", battery: .init(level: last.level, charging: false), lastSeen: last.date)
+        } else { return nil }
     }
 }
 

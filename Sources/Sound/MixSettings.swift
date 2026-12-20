@@ -11,12 +11,17 @@ struct SourceSettings: Codable, Equatable {
     var overdrive = Overdrive()
     var equalizer = Equalizer()
     var balance: Balance?
+    var even: Even?
+    var width: Width?
+    var crossfeed: Crossfeed?
     var headphones: HeadphoneProfile?
     var units: [UnitSettings] = []
     /// All effects off for now, each keeping its own switch.
     var bypass = false
     /// Amplura doesn't touch this app at all.
     var leaveAlone = false
+    /// Apps only: turned down while something else plays.
+    var stepsBack = false
     /// Outputs only: more bass and a little more treble the lower the volume, as ears hear less of them then.
     var fullSound = false
 
@@ -32,11 +37,15 @@ struct SourceSettings: Codable, Equatable {
         overdrive = value(.overdrive, Overdrive())
         equalizer = value(.equalizer, Equalizer())
         balance = value(.balance, nil)
+        even = value(.even, nil)
+        width = value(.width, nil)
+        crossfeed = value(.crossfeed, nil)
         headphones = value(.headphones, nil)
         units = value(.units, [])
         bypass = value(.bypass, false)
         leaveAlone = value(.leaveAlone, false)
         fullSound = value(.fullSound, false)
+        stepsBack = value(.stepsBack, false)
     }
 
     /// Up to four times as loud.
@@ -53,19 +62,41 @@ struct SourceSettings: Codable, Equatable {
         var pans = false
     }
 
+    /// Brings loud and quiet parts closer together, so neither needs a hand on the volume.
+    struct Even: Codable, Equatable {
+        var on = true
+        var strong = false
+    }
+
+    /// 0 is mono, 1 as it came, 2 as wide as it gets.
+    struct Width: Codable, Equatable {
+        var on = true
+        var value = 1.0
+    }
+
+    /// Lets each ear hear a little of the other side, as with speakers.
+    struct Crossfeed: Codable, Equatable {
+        var on = true
+        /// 1 to 3.
+        var strength = 2
+        var amount: Float { [0.18, 0.3, 0.42][min(3, max(1, strength)) - 1] }
+    }
+
     /// How loud the slider says it is, 1 being as it came.
     var level: Double { volume * Double(overdrive.on && !bypass ? overdrive.times : 1) }
 
     var hasEffects: Bool {
-        overdrive.on && overdrive.times > 1 || equalizer.on && !equalizer.isFlat || balance?.on == true || headphones?.on == true || fullSound || units.contains(where: \.on)
+        overdrive.on && overdrive.times > 1 || equalizer.on && !equalizer.isFlat || balance?.on == true || even?.on == true || width.map { $0.on && $0.value != 1 } == true
+            || crossfeed?.on == true || headphones?.on == true || fullSound || units.contains(where: \.on)
     }
 
-    /// `turnedDown` is how far the output's own volume is below its loudest, in decibels.
-    func values(boostGain: Double, silent: Bool = false, fade: Bool = false, turnedDown: Double = 0) -> ChainValues {
+    /// `turnedDown` is how far the output's own volume is below its loudest, in decibels, and `quieter`
+    /// what's left of the level while the app steps back.
+    func values(boostGain: Double, silent: Bool = false, fade: Bool = false, turnedDown: Double = 0, quieter: Double = 1) -> ChainValues {
         var v = ChainValues()
         let level = level
         // Below 100% the slider follows the ear; above it, 200% is twice the sound.
-        v.gain = muted || silent ? 0 : Float((level <= 1 ? level * level : level) * (boost ? boostGain : 1))
+        v.gain = muted || silent ? 0 : Float((level <= 1 ? level * level : level) * (boost ? boostGain : 1) * quieter * quieter)
         v.slow = fade
         v.loud = boost || level > 1
         guard !bypass else { return v }
@@ -88,9 +119,20 @@ struct SourceSettings: Codable, Equatable {
         }
         v.preamp = Float(pow(10, preamp / 20))
         v.loud = v.loud || v.filters.contains { $0.gain > 0 }
+        if let even, even.on { v.even = even.strong ? 0.85 : 0.5; v.loud = true }
+        if let crossfeed, crossfeed.on { v.cross = crossfeed.amount }
         if let balance, balance.on, abs(balance.value) > 0.005 {
             let b = Float(balance.value)
             if b > 0 { v.ll = 1 - b; v.lr = balance.pans ? b : 0 } else { v.rr = 1 + b; v.rl = balance.pans ? -b : 0 }
+        }
+        if let width, width.on, abs(width.value - 1) > 0.005 {
+            // First what the sides share and what they don't, then the balance.
+            let same = Float(1 + width.value) / 2, other = Float(1 - width.value) / 2, b = v
+            v.ll = same * b.ll + other * b.rl
+            v.rl = other * b.ll + same * b.rl
+            v.rr = same * b.rr + other * b.lr
+            v.lr = other * b.rr + same * b.lr
+            v.loud = v.loud || width.value > 1
         }
         return v
     }
@@ -171,6 +213,15 @@ struct QuickConfig: Codable, Equatable, Identifiable {
     var name: String
     var setup: Setup
     var shortcut: Shortcut?
+    var start: Start?
+
+    /// What makes it start by itself: an output that connects, by UID, or an app that opens, by bundle ID.
+    struct Start: Codable, Equatable {
+        enum Kind: String, Codable { case output, app }
+        var kind: Kind
+        var id: String
+        var name: String
+    }
 
     struct Setup: Codable, Equatable {
         /// An output's UID or a group's ID.

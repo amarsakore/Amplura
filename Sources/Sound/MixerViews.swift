@@ -19,7 +19,7 @@ struct BigPanel: View {
                 VStack(spacing: 0) {
                     SystemSection(sound: sound, buds: buds, mixer: mixer, view: view)
                     AppsSection(mixer: mixer, view: view)
-                    if budsHere { budsSection }
+                    if budsHere { BudsSection(buds: buds, sound: sound).transition(.opacity) }
                 }
             }
             footer
@@ -34,47 +34,6 @@ struct BigPanel: View {
 
     /// The header and the footer, which are always there.
     private static let around: CGFloat = 54 + 48
-
-    /// The buds' controls in two columns, with the headings and rows of the other sections.
-    private var budsSection: some View {
-        let connected = buds.link == .connected, extra = switches
-        return HStack(alignment: .top, spacing: 2 * PanelStyle.inset) {
-            VStack(spacing: 8) {
-                HStack(spacing: PanelStyle.iconGap) {
-                    RowSymbol(buds.symbol).frame(width: PanelStyle.iconColumn)
-                    Text(buds.isHeadphones ? "Headphones" : "Earbuds").font(.popoverHeading)
-                    Spacer(minLength: 0)
-                }
-                .frame(height: Grid.button)
-                BudsControls(buds: buds, mainOnly: true)
-                if connected { MoreControls(buds: buds, spacing: 4, part: .lowLatency, switches: extra.left) }
-            }
-            if connected { MoreControls(buds: buds, spacing: 4, part: [.equalizer, .rest], switches: extra.right) }
-        }
-        .environment(\.cardsAreRows, true)
-        .padding(.horizontal, PanelStyle.inset)
-        .padding(.vertical, PanelStyle.sectionPadding)
-        .frame(maxWidth: .infinity, alignment: .leading)
-        .cardSurface()
-        .transition(.opacity)
-    }
-
-    /// The switches these buds have, spread so both columns end on one line. One that would leave a
-    /// gap stays in Settings, where they all are.
-    private var switches: (left: [BudsSwitch], right: [BudsSwitch]) {
-        let row: CGFloat = 36
-        var left: CGFloat = 56, right: CGFloat = row  // the heading and the batteries; Release to phone
-        if buds.supports(.noiseControl) { left += 46 + (buds.availableLevels.isEmpty ? 0 : 38) }
-        if buds.supports(.lowLatency) { left += row }
-        if buds.supports(.equalizer) { right += 64 }
-        for feature in [DeviceFeature.findBuds, .gestures] where buds.supports(feature) { right += row }
-        var now: (left: [BudsSwitch], right: [BudsSwitch]) = ([], []), best = now, gap = abs(left - right)
-        for setting in [BudsSwitch.spatialAudio, .bassBoost, .wearDetection, .vocalEnhance, .smartVolume] where buds.switches[setting] != nil {
-            if left <= right + 8 { now.left.append(setting); left += row } else { now.right.append(setting); right += row }
-            if abs(left - right) <= gap + 8 { best = now; gap = min(gap, abs(left - right)) }
-        }
-        return best
-    }
 
     private var footer: some View {
         HStack(spacing: 8) {
@@ -170,7 +129,7 @@ private struct SectionHeading: View {
                 Spacer().frame(width: Grid.percent)
                 caption("Boost").fixedSize().frame(width: Grid.button)
                 caption(device).frame(maxWidth: .infinity, alignment: .leading).padding(.leading, 10)
-                caption(effects ? "FX" : "").frame(width: Grid.button)
+                caption(effects ? "More" : "").fixedSize().frame(width: Grid.button)
             }
         }
         .frame(height: Grid.button)
@@ -201,7 +160,10 @@ private struct SourceRow<Icon: View, Device: View>: View {
     var drag: (Bool) -> Void = { _ in }
     var boost: (on: Bool, strength: BoostStrength, toggle: () -> Void)? = nil
     var effects: (active: Bool, bypassed: Bool)? = nil
+    /// What the button that shows up beside the name under the pointer does.
+    var corner: (symbol: String, help: String, action: () -> Void)? = nil
     @ObservedObject var view: MixerViewState
+    @StateObject private var hover = RowHover()
     @ViewBuilder let icon: () -> Icon
     @ViewBuilder let device: () -> Device
 
@@ -216,10 +178,14 @@ private struct SourceRow<Icon: View, Device: View>: View {
             }
             .opacity(dimmed ? 0.5 : 1)
             HStack(spacing: Grid.gap) {
-                VStack(alignment: .leading, spacing: 0) {
-                    Text(name).font(.popoverBody).lineLimit(1).truncationMode(.tail)
-                        .foregroundStyle(dimmed ? .secondary : .primary)
-                    if let detail { detail.font(.popoverBody.monospacedDigit()).foregroundStyle(.secondary).lineLimit(1) }
+                HStack(spacing: 4) {
+                    VStack(alignment: .leading, spacing: 0) {
+                        Text(name).font(.popoverBody).lineLimit(1).truncationMode(.tail)
+                            .foregroundStyle(dimmed ? .secondary : .primary)
+                        if let detail { detail.font(.popoverBody.monospacedDigit()).foregroundStyle(.secondary).lineLimit(1) }
+                    }
+                    Spacer(minLength: 0)
+                    if let corner, hover.inside { cornerButton(corner).transition(.opacity) }
                 }
                 .frame(width: Grid.name, alignment: .leading)
                 HStack(spacing: 4) {
@@ -260,6 +226,24 @@ private struct SourceRow<Icon: View, Device: View>: View {
             }
         }
         .frame(height: Grid.row)
+        .contentShape(Rectangle())
+        .onHover { inside in
+            guard corner != nil else { return }
+            withAnimation(.easeOut(duration: 0.12)) { hover.inside = inside }
+        }
+        .accessibilityActions { if let corner { Button(corner.help, action: corner.action) } }
+    }
+
+    private func cornerButton(_ corner: (symbol: String, help: String, action: () -> Void)) -> some View {
+        Button(action: corner.action) {
+            Image(systemName: corner.symbol).font(.system(size: 9, weight: .bold)).foregroundStyle(.secondary)
+                .frame(width: 18, height: 18)
+                .controlSurface(Circle())
+                .contentShape(Circle())
+        }
+        .buttonStyle(.plain)
+        .help(corner.help)
+        .accessibilityLabel("\(corner.help): \(name)")
     }
 
     private func fxButton(_ effects: (active: Bool, bypassed: Bool)) -> some View {
@@ -574,26 +558,29 @@ private struct InputOptions: View {
     }
 }
 
+final class DeviceRates: ObservableObject {
+    @Published private(set) var current = 0.0
+    @Published private(set) var choices: [Double] = []
+
+    func read(_ device: AudioDeviceID) { current = CA.sampleRate(device) ?? 0; choices = SampleRate.choices(device) }
+
+    func set(_ rate: Double, _ device: AudioDeviceID) {
+        SampleRate.set(device, rate)
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.4) { self.read(device) }
+    }
+}
+
 /// A device's sample rate, with the others it has.
 struct RateRow: View {
     let device: AudioDeviceID
-    @StateObject private var rates = Rates()
-
-    private final class Rates: ObservableObject {
-        @Published var current = 0.0
-        @Published var choices: [Double] = []
-        func read(_ device: AudioDeviceID) { current = CA.sampleRate(device) ?? 0; choices = SampleRate.choices(device) }
-    }
+    @StateObject private var rates = DeviceRates()
 
     var body: some View {
         BoxRow(title: "Sample rate", symbol: "waveform") {
             if rates.choices.count > 1 {
                 MenuPill(title: SampleRate.title(rates.current)) {
                     ForEach(rates.choices, id: \.self) { rate in
-                        MenuCheck(SampleRate.title(rate), on: rate == rates.current) {
-                            SampleRate.set(device, rate)
-                            DispatchQueue.main.asyncAfter(deadline: .now() + 0.4) { rates.read(device) }
-                        }
+                        MenuCheck(SampleRate.title(rate), on: rate == rates.current) { rates.set(rate, device) }
                     }
                 }
             } else {
@@ -646,6 +633,8 @@ private struct AppRow: View {
     private var detail: Text? {
         if let until = mixer.timedMutes[row.id] { return MuteText.until(until) }
         if settings.leaveAlone { return Text("Left alone") }
+        if mixer.quieted.contains(row.id) { return Text("Quieter for now") }
+        if mixer.leaving.contains(row.id) { return Text("Until it stops") }
         return nil
     }
 
@@ -660,7 +649,9 @@ private struct AppRow: View {
                       if mixer.timedMutes[row.id] != nil { mixer.endMute(row.id) } else { mixer.edit(app: row.id) { $0.muted.toggle() } }
                   },
                   boost: settings.leaveAlone ? nil : (settings.boost, SoundController.shared.strength, { mixer.edit(app: row.id) { $0.boost.toggle() } }),
-                  effects: (settings.hasEffects, settings.bypass), view: view) {
+                  effects: (settings.hasEffects, settings.bypass),
+                  corner: row.isFavorite ? ("xmark", "Remove from the list", { mixer.remove(row.id) }) : ("pin", "Keep in the list", { mixer.toggleFavorite(row) }),
+                  view: view) {
             Image(nsImage: AppIcon.image(row.path)).resizable().interpolation(.high).accessibilityHidden(true)
         } device: {
             MenuPill(title: title, symbol: symbol, fills: true,
@@ -681,7 +672,7 @@ private struct AppRow: View {
                     Divider()
                     Menu("To Other Apps") {
                         ForEach(sound.loopbacks) { device in
-                            MenuCheck(device.name, on: settings.route == device.uid) { mixer.edit(app: row.id) { $0.route = device.uid } }
+                            MenuCheck(buds.name(of: device), on: settings.route == device.uid) { mixer.edit(app: row.id) { $0.route = device.uid } }
                         }
                     }
                 }
@@ -716,13 +707,14 @@ struct AppOptions: View {
     }
 
     @ViewBuilder private func items(_ settings: SourceSettings) -> some View {
-        Button(row.isFavorite ? "Remove from Favorites" : "Keep in the List") { mixer.toggleFavorite(row) }
+        Button(row.isFavorite ? "Remove from the List" : "Keep in the List") { mixer.toggleFavorite(row) }
         if row.isFavorite {
             Button("Move Up") { mixer.moveFavorite(row.id, by: -1) }.disabled(mixer.favorites.first?.id == row.id)
             Button("Move Down") { mixer.moveFavorite(row.id, by: 1) }.disabled(mixer.favorites.last?.id == row.id)
         }
         Divider()
-        MenuCheck("Bypass Effects", on: settings.bypass) { mixer.edit(app: row.id) { $0.bypass.toggle() } }
+        MenuCheck("Quieter While Others Play", on: settings.stepsBack) { mixer.edit(app: row.id) { $0.stepsBack.toggle() } }.disabled(settings.leaveAlone)
+        MenuCheck("Effects Off for Now", on: settings.bypass) { mixer.edit(app: row.id) { $0.bypass.toggle() } }
         MenuCheck("Leave This App Alone", on: settings.leaveAlone) { mixer.edit(app: row.id) { $0.leaveAlone.toggle() } }
         Divider()
         Button("Reset") { mixer.edit(app: row.id) { $0 = SourceSettings() } }.disabled(settings == SourceSettings())
@@ -736,6 +728,7 @@ enum MuteText {
 
 // MARK: - Footer
 
+/// The apps the list always has, to take out with a click, and others to add.
 private struct AddAppMenu: View {
     @ObservedObject var mixer: Mixer
 
@@ -748,12 +741,18 @@ private struct AddAppMenu: View {
     }
 
     var body: some View {
-        MenuPill(title: "Add App", symbol: "plus") {
-            ForEach(running, id: \.path) { app in Button(app.name) { mixer.addFavorite(path: app.path) } }
-            Divider()
-            Button("Other…") { choose() }
+        MenuPill(title: "Edit List", symbol: "checklist") {
+            if !mixer.favorites.isEmpty {
+                Section("Click to Remove") {
+                    ForEach(mixer.favorites) { app in MenuCheck(app.name, on: true) { mixer.remove(app.id) } }
+                }
+            }
+            Section("Click to Add") {
+                ForEach(running, id: \.path) { app in Button(app.name) { mixer.addFavorite(path: app.path) } }
+                Button("Other…") { choose() }
+            }
         }
-        .help("Keep an app in the list, whether or not it's playing")
+        .help("Choose which apps are always in the list")
     }
 
     private func choose() {

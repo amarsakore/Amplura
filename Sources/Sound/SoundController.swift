@@ -164,6 +164,7 @@ final class SoundController: ObservableObject {
             dragging = false
             watchVolume()
         }
+        if !before.isEmpty { for device in list where !before.contains(where: { $0.uid == device.uid }) { mixer.startConfig(.output, device.uid) } }
         readVolume()
         mixer.outputChanged()
     }

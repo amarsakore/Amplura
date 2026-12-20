@@ -12,14 +12,6 @@ struct SettingsView: View {
                 }
                 .tag("general")
 
-            #if AMPLURA
-            SoundSettings()
-                .tabItem {
-                    Label("Sound", systemImage: "speaker.wave.2")
-                }
-                .tag("sound")
-            #endif
-
             SetupSettings(buds: model.buds)
                 .tabItem {
                     Label("Setup", systemImage: model.buds.isHeadphones ? "headphones" : "earbuds")
@@ -65,23 +57,31 @@ private struct SetupSettings: View {
     @ObservedObject var buds: BudsController
 
     var body: some View {
-        Form {
-            if buds.link != .connected {
-                Section {
-                    Text("Connect your \(buds.noun) to set them up.").foregroundStyle(.secondary)
-                }
-            } else {
-                if !shown(Self.soundSwitches).isEmpty { sound }
-                if buds.goldenSound != nil { goldenSound }
-                if buds.supportsFitTest { fitCheck }
-                if buds.supports(.gestures) { GestureSettings(buds: buds) }
-                if !shown(Self.budsSwitches).isEmpty || buds.promptVolume != nil { budsSettings }
-                if buds.switches[.dualConnection] != nil { dualConnection }
-                about
+        Form { SetupSections(buds: buds) }
+            .formStyle(.grouped)
+            .onDisappear { buds.stopFitTest() }
+    }
+}
+
+struct SetupSections: View {
+    @ObservedObject var buds: BudsController
+    /// Amplura has the gestures on a page of their own.
+    var withGestures = true
+
+    var body: some View {
+        if buds.link != .connected {
+            Section {
+                Text("Connect your \(buds.noun) to set them up.").foregroundStyle(.secondary)
             }
+        } else {
+            if !shown(Self.soundSwitches).isEmpty { sound }
+            if buds.goldenSound != nil { goldenSound }
+            if buds.supportsFitTest { fitCheck }
+            if withGestures, buds.supports(.gestures) { GestureSettings(buds: buds) }
+            if !shown(Self.budsSwitches).isEmpty || buds.promptVolume != nil { budsSettings }
+            if buds.switches[.dualConnection] != nil { dualConnection }
+            about
         }
-        .formStyle(.grouped)
-        .onDisappear { buds.stopFitTest() }
     }
 
     private static let soundSwitches: [BudsSwitch] = [.spatialAudio, .bassBoost]
@@ -232,7 +232,7 @@ private struct SetupSettings: View {
 
 /// What double tap, triple tap and touch & hold do on each bud, with the actions this brand
 /// accepts, and a switch that stops them all.
-private struct GestureSettings: View {
+struct GestureSettings: View {
     @ObservedObject var buds: BudsController
     @AppStorage("gestureSide") private var gestureSide = Int(EarSide.left.rawValue)
 
@@ -415,11 +415,6 @@ private struct GeneralSettings: View {
                 Text("Menu bar and notifications")
             }
 
-            #if AMPLURA
-            Section("About") {
-                LabeledContent("Version", value: UpdateChecker.currentVersion)
-            }
-            #else
             Section {
                 LabeledContent("Version \(UpdateChecker.currentVersion)") {
                     if let update = updates.available {
@@ -447,7 +442,6 @@ private struct GeneralSettings: View {
             } header: {
                 Text("Updates")
             }
-            #endif
 
             Section {
                 Toggle(isOn: $model.developerMode) {
@@ -494,18 +488,11 @@ private struct ShortcutSettings: View {
                         }
                     }
                 }
-            } header: {
-                #if AMPLURA
-                Text("Earbuds")
-                #endif
             } footer: {
                 Text("Shortcuts work everywhere, even when \(appName) isn't in front. Include ⌘, ⌥, ⌃ or ⇧ (or use an F-key).")
                     .font(.caption)
                     .foregroundStyle(.secondary)
             }
-            #if AMPLURA
-            MixerShortcuts(onRecordingChange: model.setRecording)
-            #endif
         }
         .formStyle(.grouped)
     }
@@ -517,7 +504,7 @@ private struct ShortcutSettings: View {
 
 // MARK: - Developer
 
-private struct DeveloperSettings: View {
+struct DeveloperSettings: View {
     @ObservedObject var buds: BudsController
     @ObservedObject var log: PacketLog
     @StateObject private var raw = SettingsUIState()

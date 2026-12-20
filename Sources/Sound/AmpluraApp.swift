@@ -22,11 +22,11 @@ struct AmpluraApp: App {
     /// Only Settings is a window of SwiftUI's; the icon and its glass panel are the delegate's.
     var body: some Scene {
         Window("\(appName) Settings", id: "settings") {
-            SettingsView(model: .shared)
+            AmpluraSettings(model: .shared)
         }
         .windowResizability(.contentSize)
         .windowToolbarStyle(.unified)
-        .defaultSize(width: 560, height: 600)
+        .defaultSize(width: AmpluraSettings.width, height: 620)
         .defaultPosition(.center)
         .closedAtLaunch()
         .commands { CommandGroup(replacing: .appSettings) { SettingsCommand() } }
@@ -78,8 +78,9 @@ final class AmpluraDelegate: NSObject, NSApplicationDelegate {
         return false
     }
 
-    static func openSettings() {
+    static func openSettings(_ page: SettingsPages.Page? = nil) {
         panel?.hide()
+        if let page { SettingsPages.shared.page = page }
         openWindow.map(SettingsWindow.open)
     }
 
@@ -158,7 +159,11 @@ struct AmpluraMenu: View {
         VStack(spacing: 0) {
             SoundCard(sound: sound, buds: buds, headerShowsOutput: !budsHere)
             if budsHere {
-                BudsControls(buds: buds, mainOnly: true)
+                VStack(spacing: 10) {
+                    if buds.severalHere { PairSwitch(buds: buds, sound: sound, wide: false) }
+                    BudsControls(buds: buds, mainOnly: true)
+                }
+                    .modifier(SteadyHeight(buds: buds))
                     .padding(.horizontal, PanelStyle.inset)
                     .padding(.vertical, PanelStyle.sectionPadding)
                     .cardSurface()
@@ -209,7 +214,7 @@ struct AmpluraMenu: View {
             Button("Reconnect \(buds.title)") { buds.reconnect() }
             if buds.pairs.count > 1 {
                 Picker("Switch to", selection: Binding(get: { buds.currentPair ?? "" }, set: { buds.use($0) })) {
-                    ForEach(buds.pairs) { Text($0.name).tag($0.id) }
+                    ForEach(buds.pairs) { Text($0.title).tag($0.id) }
                 }
                 .pickerStyle(.menu)
             }
@@ -272,8 +277,21 @@ private extension View {
     }
 
     /// The sheet of Liquid Glass. What's on it stays inside while it grows or shrinks.
-    func glassSheet() -> some View {
-        clipShape(RoundedRectangle(cornerRadius: 22, style: .continuous)).roundedRectGlass(cornerRadius: 22)
+    func glassSheet() -> some View { modifier(GlassSheet()) }
+}
+
+/// Dark glass over a white page, and light glass over a black one, turn a middle grey that text is
+/// hard to read on. A thin coat under the text keeps it apart from that, whatever is behind.
+private struct GlassSheet: ViewModifier {
+    @Environment(\.colorScheme) private var colorScheme
+    private static let shape = RoundedRectangle(cornerRadius: 22, style: .continuous)
+
+    func body(content: Content) -> some View {
+        content
+            .foregroundStyle(Color.primary, Color.quiet, Color.primary.opacity(0.25))
+            .background(Self.shape.fill(colorScheme == .dark ? Color.black.opacity(0.28) : Color.white.opacity(0.3)))
+            .clipShape(Self.shape)
+            .roundedRectGlass(cornerRadius: 22)
     }
 }
 

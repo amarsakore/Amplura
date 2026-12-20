@@ -101,6 +101,7 @@ private struct PanelSlider: ViewModifier {
     @Environment(\.colorScheme) private var colorScheme
     func body(content: Content) -> some View {
         content.controlSize(.small).tint(colorScheme == .dark ? .white : .accentColor)  // white is lost on light glass
+            .foregroundStyle(Color.primary, Color.primary.opacity(0.15))  // the empty part
     }
 }
 
@@ -184,7 +185,7 @@ struct BoostButton: View {
     var body: some View {
         Button(action: action) {
             Chevrons()
-                .stroke(on ? Color.white : Color.secondary, style: StrokeStyle(lineWidth: 1.4, lineCap: .round, lineJoin: .round))
+                .stroke(on ? Color.white : Color.quiet, style: StrokeStyle(lineWidth: 1.4, lineCap: .round, lineJoin: .round))
                 .frame(width: 8, height: 9)
                 .frame(width: CardIconButton.size, height: CardIconButton.size)
                 .background(Circle().fill(Color.accentColor.opacity(on ? 1 : 0)))
@@ -227,7 +228,7 @@ extension SoundController {
 
 extension BudsController {
     /// The buds under the name and icon they have in the app, everything else as macOS has it.
-    func name(of device: SoundDevice) -> String { isOutput(device) ? title : device.name }
+    func name(of device: SoundDevice) -> String { isOutput(device) ? title : device.isBluetooth ? Self.plain(device.name) : device.name }
     func symbol(for device: SoundDevice) -> String { isOutput(device) && isHeadphones ? "headphones" : device.symbol }
 
     /// Whether this output is the buds the app is about. Their sound can be here a moment before

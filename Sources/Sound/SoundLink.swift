@@ -1,0 +1,24 @@
+import Foundation
+
+/// `amplura://` links, so Shortcuts, Raycast and scripts can do the everyday things:
+/// `config/Name`, `output/Name`, `volume/50`, `volume/Spotify/50`, `mute`, `mute/Spotify` and `panel`.
+enum SoundLink {
+    static func open(_ url: URL) {
+        guard url.scheme == "amplura", let action = url.host?.lowercased() else { return }
+        let parts = url.pathComponents.filter { $0 != "/" }, mixer = Mixer.shared, sound = SoundController.shared
+        func same(_ a: String, _ b: String?) -> Bool { b.map { a.caseInsensitiveCompare($0) == .orderedSame } ?? false }
+        func app(_ name: String) -> String? { mixer.rows.first { same($0.name, name) || same($0.id, name) }?.id }
+        func level(_ text: String?) -> Double? { text.flatMap(Double.init).flatMap { $0.isFinite ? min(100, max(0, $0)) / 100 : nil } }
+        switch action {
+        case "panel": mixer.onTogglePanel()
+        case "config": mixer.configs.first { same($0.name, parts.first) }.map(mixer.apply)
+        case "output": sound.devices.first { same($0.name, parts.first) || same(AppModel.shared.buds.name(of: $0), parts.first) }.map(mixer.select)
+        case "volume" where parts.count == 1: level(parts[0]).map(sound.setVolume)
+        case "volume" where parts.count == 2:
+            if let id = app(parts[0]), let level = level(parts[1]) { mixer.edit(app: id) { $0.volume = level; $0.muted = false } }
+        case "mute" where parts.isEmpty: sound.toggleMute()
+        case "mute": app(parts[0]).map { id in mixer.edit(app: id) { $0.muted.toggle() } }
+        default: break
+        }
+    }
+}

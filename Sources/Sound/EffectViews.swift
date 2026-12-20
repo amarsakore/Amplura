@@ -44,6 +44,35 @@ extension BoxRow where Leading == AnyView {
     }
 }
 
+/// A few choices side by side, as wide as the sliders around it.
+struct ChoicePill: View {
+    static let width: CGFloat = 170
+    /// For a row without the button at the end.
+    static let wide = width + 8 + PanelStyle.roundButton
+    private struct Choice: Identifiable, Hashable { let id: Int, title: String }
+    private let choices: [Choice]
+    let picked: Int
+    let width: CGFloat
+    let pick: (Int) -> Void
+
+    init(_ titles: [String], picked: Int, width: CGFloat = Self.width, pick: @escaping (Int) -> Void) {
+        self.width = width
+        choices = titles.enumerated().map { Choice(id: $0.offset, title: $0.element) }
+        self.picked = picked
+        self.pick = pick
+    }
+
+    var body: some View {
+        LiquidSegmented(items: choices, selection: choices.indices.contains(picked) ? choices[picked] : nil, height: 18,
+                        onSelect: { pick($0.id) }) { choice, selected in
+            Text(choice.title).font(selected ? .popoverSelected : .popoverLabel)
+                .foregroundStyle(selected ? Color.primary : Color.quiet)
+                .lineLimit(1)
+        }
+        .frame(width: width)
+    }
+}
+
 struct MiniSwitch: View {
     let label: String
     let on: Bool
@@ -108,6 +137,9 @@ struct EffectsArea: View {
             equalizer
             if let headphones = settings.headphones { headphoneRow(headphones) }
             if view.searching { HeadphoneSearch { profile in edit { $0.headphones = profile }; view.searching = false } }
+            if let even = settings.even { evenRow(even) }
+            if let crossfeed = settings.crossfeed { crossfeedRow(crossfeed) }
+            if let width = settings.width { widthRow(width) }
             if let balance = settings.balance { balanceRow(balance) }
             ForEach(settings.units) { unit in unitRow(unit) }
             actions
@@ -117,18 +149,13 @@ struct EffectsArea: View {
 
     // MARK: Overdrive
 
-    private struct Times: Identifiable, Hashable { let id: Int }
-
     private var overdrive: some View {
-        BoxRow(title: "Volume overdrive", subtitle: "Louder than the app can play") {
-            MiniSwitch("Volume overdrive", on: settings.overdrive.on) { on in edit { $0.overdrive.on = on } }
+        BoxRow(title: "Extra loud", subtitle: "For an app that plays too quietly") {
+            MiniSwitch("Extra loud", on: settings.overdrive.on) { on in edit { $0.overdrive.on = on } }
         } controls: {
-            LiquidSegmented(items: (1...4).map(Times.init), selection: Times(id: settings.overdrive.on ? settings.overdrive.times : 1), height: 18,
-                            onSelect: { choice in edit { $0.overdrive = .init(on: choice.id > 1, times: max(2, choice.id)) } }) { item, selected in
-                Text("\(item.id)×").font(selected ? .popoverSelected : .popoverLabel)
-                    .foregroundStyle(selected ? Color.primary : Color.secondary)
+            ChoicePill(["1×", "2×", "3×", "4×"], picked: settings.overdrive.on ? settings.overdrive.times - 1 : 0, width: ChoicePill.wide) { i in
+                edit { $0.overdrive = .init(on: i > 0, times: max(2, i + 1)) }
             }
-            .frame(width: 160)
         }
     }
 
@@ -136,10 +163,10 @@ struct EffectsArea: View {
 
     @ViewBuilder private var equalizer: some View {
         let eq = settings.equalizer
-        BoxRow(title: "10-band equalizer") {
+        BoxRow(title: "Equalizer") {
             MiniSwitch("Equalizer", on: eq.on) { on in edit { $0.equalizer.on = on } }
         } controls: {
-            MenuPill(title: eq.preset ?? "Custom", symbol: "slider.vertical.3") {
+            MenuPill(title: eq.preset ?? "Custom", symbol: "slider.vertical.3", fills: true) {
                 ForEach(EQChoice.builtIn) { preset in
                     MenuCheck(preset.name, on: eq.preset == preset.name) { edit { $0.equalizer.use(preset) } }
                 }
@@ -151,6 +178,7 @@ struct EffectsArea: View {
                     Menu("Delete Preset") { ForEach(mixer.presets) { preset in Button(preset.name) { mixer.deletePreset(preset.name) } } }
                 }
             }
+            .frame(width: ChoicePill.width)
             CardIconButton(symbol: view.banding ? "checkmark" : "pencil", help: view.banding ? "Done" : "Shape the bands",
                            tint: view.banding ? .accentColor : nil) { view.banding.toggle() }
         }
@@ -176,20 +204,47 @@ struct EffectsArea: View {
         }
     }
 
+    private func evenRow(_ even: SourceSettings.Even) -> some View {
+        BoxRow(title: "Even volume", subtitle: "Softens loud parts, lifts quiet ones") {
+            MiniSwitch("Even volume", on: even.on) { on in edit { $0.even?.on = on } }
+        } controls: {
+            ChoicePill(["Gentle", "Strong"], picked: even.strong ? 1 : 0) { i in edit { $0.even = .init(strong: i == 1) } }
+            removeButton { edit { $0.even = nil } }
+        }
+    }
+
+    private func crossfeedRow(_ crossfeed: SourceSettings.Crossfeed) -> some View {
+        BoxRow(title: "Crossfeed", subtitle: "Headphones sound more like speakers") {
+            MiniSwitch("Crossfeed", on: crossfeed.on) { on in edit { $0.crossfeed?.on = on } }
+        } controls: {
+            ChoicePill(["Light", "Medium", "Strong"], picked: crossfeed.strength - 1) { i in edit { $0.crossfeed = .init(strength: i + 1) } }
+            removeButton { edit { $0.crossfeed = nil } }
+        }
+    }
+
+    private func widthRow(_ width: SourceSettings.Width) -> some View {
+        BoxRow(title: "Stereo width", subtitle: width.value < 0.005 ? "Mono: the same on both sides" : width.value == 1 ? "As it is" : "\(Int((width.value * 100).rounded()))%") {
+            MiniSwitch("Stereo width", on: width.on) { on in edit { $0.width?.on = on } }
+        } controls: {
+            Slider(value: Binding(get: { width.value }, set: { value in
+                edit { $0.width = .init(value: abs(value - 1) < 0.05 ? 1 : value) }  // it catches in the middle
+            }), in: 0...2).panelSlider().frame(width: ChoicePill.width).accessibilityLabel("Stereo width")
+            removeButton { edit { $0.width = nil } }
+        }
+    }
+
     private func balanceRow(_ balance: SourceSettings.Balance) -> some View {
         BoxRow(title: balance.pans ? "Pan" : "Balance",
                subtitle: abs(balance.value) < 0.005 ? "Centred" : "\(Int((abs(balance.value) * 100).rounded()))% \(balance.value < 0 ? "left" : "right")") {
             MiniSwitch("Balance", on: balance.on) { on in edit { $0.balance?.on = on } }
         } controls: {
-            Text("L").font(.popoverBody).foregroundStyle(.secondary)
-            Slider(value: Binding(get: { balance.value }, set: { value in
-                edit { $0.balance?.value = abs(value) < 0.04 ? 0 : value; $0.balance?.on = true }  // it catches in the middle
-            }), in: -1...1).panelSlider().frame(width: 160).accessibilityLabel("Balance")
-            Text("R").font(.popoverBody).foregroundStyle(.secondary)
             MenuPill(title: balance.pans ? "Pan" : "Balance") {
                 MenuCheck("Balance: turns the other side down", on: !balance.pans) { edit { $0.balance?.pans = false } }
                 MenuCheck("Pan: moves everything to that side", on: balance.pans) { edit { $0.balance?.pans = true } }
             }
+            Slider(value: Binding(get: { balance.value }, set: { value in
+                edit { $0.balance?.value = abs(value) < 0.04 ? 0 : value; $0.balance?.on = true }  // it catches in the middle
+            }), in: -1...1).panelSlider().frame(width: ChoicePill.width).accessibilityLabel("Balance")
             removeButton { edit { $0.balance = nil } }
         }
     }
@@ -218,15 +273,18 @@ struct EffectsArea: View {
     private var actions: some View {
         HStack(spacing: 8) {
             MenuPill(title: "Add Effect", symbol: "plus") {
-                Button("Balance & Pan") { edit { $0.balance = .init() } }.disabled(settings.balance != nil)
+                Button("Even Volume") { edit { $0.even = .init() } }.disabled(settings.even != nil)
+                Button("Crossfeed for Headphones") { edit { $0.crossfeed = .init() } }.disabled(settings.crossfeed != nil)
                 Button("Headphone EQ…") { view.searching = true }
+                Button("Stereo Width") { edit { $0.width = .init() } }.disabled(settings.width != nil)
+                Button("Balance & Pan") { edit { $0.balance = .init() } }.disabled(settings.balance != nil)
                 Divider()
                 ForEach(view.catalog, id: \.maker) { group in
                     Menu(group.maker) { ForEach(group.items) { item in Button(item.name) { edit { $0.units.append(item.settings()) } } } }
                 }
             }
             Spacer(minLength: 8)
-            MenuPill(title: "Timed Mute", symbol: "timer") {
+            MenuPill(title: "Mute For", symbol: "timer") {
                 ForEach([(30.0, "30 Seconds"), (60, "1 Minute"), (120, "2 Minutes"), (600, "10 Minutes")], id: \.0) { time in
                     Button(time.1) { mixer.mute(source.id, for: time.0) }
                 }
@@ -242,7 +300,7 @@ struct EffectsArea: View {
                     Divider()
                     Button("Record This App") { mixer.record(row.id) }.disabled(recorder.isRecording || !row.isRunning)
                 case .output:
-                    MenuCheck("Bypass Effects", on: settings.bypass) { edit { $0.bypass.toggle() } }
+                    MenuCheck("Effects Off for Now", on: settings.bypass) { edit { $0.bypass.toggle() } }
                     Button("Reset Effects") { edit { old in var new = SourceSettings(); new.volume = old.volume; new.muted = old.muted; old = new } }
                 }
             }

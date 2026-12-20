@@ -76,6 +76,7 @@ struct BatteryLevels: Equatable {
     var caseBattery: BudsState.Battery?
 
     var isEmpty: Bool { self == BatteryLevels() }
+    var lowest: Int? { [left?.level, right?.level, single?.level].compactMap { $0 }.min() }
 }
 
 /// Settings that only some buds have. The popover shows one only when the driver says the buds
@@ -157,11 +158,11 @@ enum BudsSwitch: UInt8, CaseIterable, Identifiable {
     }
 
     /// For a row with room for a few words.
-    var short: String {
+    func short(headphones: Bool) -> String {
         switch self {
         case .spatialAudio: "Sound all around you"
         case .bassBoost: "Deeper bass"
-        case .wearDetection: "When you take one out"
+        case .wearDetection: headphones ? "When you take them off" : "When you take one out"
         case .smartVolume: "Follows the noise around you"
         case .vocalEnhance: "In calls and videos"
         case .dualConnection: "Two devices at once"

@@ -116,6 +116,10 @@ struct ChainValues: Equatable {
     /// Before the equalizers, to make room for what they turn up.
     var preamp: Float = 1
     var filters: [EQFilter] = []
+    /// Evens out loud and quiet parts: 0 leaves them, 1 would make them all the same.
+    var even: Float = 0
+    /// Crossfeed: how much of each side's lower sounds the other ear gets too.
+    var cross: Float = 0
     /// The volume takes its time, as when a timed mute ends.
     var slow = false
 
@@ -140,6 +144,13 @@ final class Chain {
     private var active = 0
     private var settling = 0
 
+    // Evening out: what's heard without its bass, how loud that has been, and the gain for it in dB.
+    private var bass = SIMD2<Float>.zero, power: Float = 0, lift: Float = 0
+    // Crossfeed: each side's lower sounds, on their way to the other ear.
+    private static let path = 128  // a power of two, at least as long as the way around a head
+    private let around: UnsafeMutablePointer<SIMD2<Float>>
+    private var low = SIMD2<Float>.zero, crossing: Float = 0, step = 0
+
     // The limiter.
     private let ring: UnsafeMutablePointer<Float>
     private var limit: Float = 1, hold: Float = 0, holdCount = 0, write = 0
@@ -157,6 +168,8 @@ final class Chain {
         memory.initialize(repeating: .zero, count: 2 * Self.maxFilters)
         ring = .allocate(capacity: 2 * Self.lookahead)
         ring.initialize(repeating: 0, count: 2 * Self.lookahead)
+        around = .allocate(capacity: Self.path)
+        around.initialize(repeating: .zero, count: Self.path)
         peak = .allocate(capacity: 1)
         peak.initialize(to: 0)
         for i in 0..<10 * Self.maxFilters { (filters + i).initialize(to: EQFilter.flat[i % 5]) }
@@ -169,7 +182,7 @@ final class Chain {
         }
     }
 
-    deinit { mix.deallocate(); filters.deallocate(); memory.deallocate(); ring.deallocate(); peak.deallocate() }
+    deinit { mix.deallocate(); filters.deallocate(); memory.deallocate(); around.deallocate(); ring.deallocate(); peak.deallocate() }
 
     func set(_ new: ChainValues) {
         if new.filters != values.filters {
@@ -188,16 +201,74 @@ final class Chain {
     }
 
     /// Whether it would change anything, or still has a change to finish.
-    var isIdle: Bool { values == .untouched && settling <= 0 && abs(mix[0] - 1) < 1e-3 && abs(mix[1] - 1) < 1e-3 }
+    var isIdle: Bool { values == .untouched && settling <= 0 && lift == 0 && crossing == 0 && abs(mix[0] - 1) < 1e-3 && abs(mix[1] - 1) < 1e-3 }
 
     func process(_ s: Stereo, frames: Int) {
         var done = 0
         while done < frames {
             let n = min(Self.step, frames - done)
-            if active > 0 { equalize(s.advanced(by: done), n) }
+            let part = s.advanced(by: done)
+            if values.even > 0 || lift != 0 { evenOut(part, n) }
+            if active > 0 { equalize(part, n) }
+            if values.cross > 0 || crossing != 0 { crossfeed(part, n) }
             done += n
         }
         finish(s, frames)
+    }
+
+    /// Slowly turns quiet parts up and quickly turns loud ones down, towards the level music and
+    /// speech usually have. Silence isn't turned up: the gain stays where it was.
+    private func evenOut(_ s: Stereo, _ n: Int) {
+        let sr = Float(rate), time = Float(n) / sr, k = 1 - expf(-2 * .pi * 150 / sr)
+        var b = bass, sum: Float = 0
+        for i in 0..<n {
+            let x = SIMD2(s.l[i], s.r[i])
+            b += (x - b) * k
+            let y = x - b
+            sum += y.x * y.x + y.y * y.y
+        }
+        bass = Self.flush(b)
+        power += (sum / Float(2 * n) - power) * (1 - expf(-time / 0.05))
+        if !(power > 1e-12) { power = 0 }
+        let before = lift
+        if values.even == 0 {
+            lift -= lift * (1 - expf(-time / 0.1))
+            if abs(lift) < 0.01 { lift = 0 }
+        } else if power > 1e-5 {  // −50 dB
+            let wanted = min(12, max(-20, (-18 - 10 * log10f(power)) * values.even))
+            lift += (wanted - lift) * (1 - expf(-time / (wanted < lift ? 0.12 : 2)))
+        }
+        var gain = powf(10, before / 20)
+        let change = (powf(10, lift / 20) - gain) / Float(n)
+        for i in 0..<n { gain += change; s.l[i] *= gain; s.r[i] *= gain }
+    }
+
+    /// With speakers each ear hears both, the far one a little later and without its treble. With
+    /// headphones it doesn't, which is tiring. Both parts come late, so what the sides share cancels
+    /// out and stays as it is.
+    private func crossfeed(_ s: Stereo, _ n: Int) {
+        let sr = Float(rate), k = 1 - expf(-2 * .pi * 700 / sr), late = min(Self.path - 1, Int(0.0003 * sr)), mask = Self.path - 1
+        var target = crossing + (values.cross - crossing) * (1 - expf(-Float(n) / (0.03 * sr)))
+        if abs(target - values.cross) < 1e-4 { target = values.cross }
+        let change = (target - crossing) / Float(n)
+        var l = low, w = step, amount = crossing
+        for i in 0..<n {
+            amount += change
+            l += (SIMD2(s.l[i], s.r[i]) - l) * k
+            around[w] = l
+            let far = around[(w - late) & mask]
+            s.l[i] += (far.y - far.x) * amount
+            s.r[i] += (far.x - far.y) * amount
+            w = (w + 1) & mask
+        }
+        low = Self.flush(l)
+        step = w
+        crossing = target
+        if crossing == 0 { around.update(repeating: .zero, count: Self.path); low = .zero }
+    }
+
+    @inline(__always) private static func flush(_ v: SIMD2<Float>) -> SIMD2<Float> {
+        SIMD2(abs(v.x) < 1e-15 ? 0 : v.x, abs(v.y) < 1e-15 ? 0 : v.y)
     }
 
     private func equalize(_ s: Stereo, _ n: Int) {

@@ -52,7 +52,12 @@ final class AppModel: ObservableObject {
             .sink { [weak self] _ in self?.buds.outputChanged() }
             .store(in: &observers)
         SoundOutput.shared.$changes.dropFirst().receive(on: DispatchQueue.main)
-            .sink { [weak self] _ in self?.buds.soundDevicesChanged() }
+            .sink { [weak self] _ in
+                self?.buds.soundDevicesChanged()
+                #if AMPLURA  // a second pair came or went
+                self?.buds.listPairs()
+                #endif
+            }
             .store(in: &observers)
         #if !AMPLURA  // the releases are Buds Control's and would replace this app
         updates.startAutomaticChecks { UserDefaults.standard.bool(forKey: "autoCheckUpdates") }

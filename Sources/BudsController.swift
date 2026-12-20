@@ -55,7 +55,10 @@ final class BudsController: NSObject, ObservableObject, BudsLink, IOBluetoothRFC
     /// They do have one, but their control channel didn't open or answer.
     var isQuiet: Bool { isBasic && driverAddress.map(quiet.contains) == true }
     /// The Bluetooth name as the app shows it, without the code Samsung puts after its own ("(A1B2)").
-    var title: String { deviceName.replacingOccurrences(of: #" \([0-9A-F]{4}\)$"#, with: "", options: .regularExpression) }
+    var title: String { Self.plain(deviceName) }
+    static func plain(_ name: String) -> String {
+        name.hasSuffix(")") ? name.replacingOccurrences(of: #" \([0-9A-F]{4}\)$"#, with: "", options: .regularExpression) : name
+    }
     /// Over-ear headphones or a neckband rather than two buds.
     var isHeadphones: Bool { driver?.isHeadphones ?? false }
     /// What to call them in a sentence.
@@ -623,6 +626,10 @@ final class BudsController: NSObject, ObservableObject, BudsLink, IOBluetoothRFC
     /// with a driver of their own, best of all if they advertise its control service. Among the
     /// rest it's the pair this Mac is playing to.
     private func rank(_ device: IOBluetoothDevice) -> Int {
+        #if AMPLURA  // there the one that plays comes before all others, but for one picked since it began
+        if device.addressString != nil, device.addressString == picked { return 6 }
+        if device.addressString != nil, device.addressString == pairPlaying { return 5 }
+        #endif
         if device.addressString == UserDefaults.standard.string(forKey: Self.chosenKey) { return 4 }
         guard driverType(for: device) == BasicDriver.self else { return BudsDrivers.hasControlService(device) ? 3 : 2 }
         guard let output = BudsAudio.defaultOutput() else { return 0 }
@@ -657,6 +664,11 @@ final class BudsController: NSObject, ObservableObject, BudsLink, IOBluetoothRFC
     struct Pair: Identifiable, Equatable {
         let id: String  // the Bluetooth address
         let name: String
+        /// Connected to this Mac now.
+        var isHere = false
+        /// The lowest level of a pair that's here while the app is about another one, if it's known.
+        var battery: Int?
+        var title: String { BudsController.plain(name) }
     }
 
     private static let chosenKey = "chosenBuds"
@@ -667,14 +679,38 @@ final class BudsController: NSObject, ObservableObject, BudsLink, IOBluetoothRFC
 
     func listPairs() {
         let new = Self.paired().compactMap { device in
-            device.addressString.map { Pair(id: $0, name: device.name ?? $0) }
+            device.addressString.map { id -> Pair in
+                var pair = Pair(id: id, name: device.name ?? id, isHere: device.isConnected())
+                #if AMPLURA
+                if !pair.isHere { levels[id] = nil } else if id != driverAddress { pair.battery = device.macBattery?.lowest ?? levels[id] }
+                #endif
+                return pair
+            }
         }
         if new != pairs { pairs = new }
     }
 
+    #if AMPLURA
+    /// They're connected to this Mac and their controls are on the way, also between two attempts.
+    var isComing: Bool {
+        link != .connected && !released && !sentAway && pairs.contains { $0.isHere && $0.id == driverAddress }
+    }
+    /// What each pair said before the controls went to another one.
+    private var levels: [String: Int] = [:]
+    /// The pair picked by hand, which stays until the sound goes somewhere else.
+    private var picked: String?
+    #endif
+
     /// Switches the app to another pair, asking it to connect if it isn't here yet. From then on it
     /// comes before the others.
     func use(_ id: String) {
+        #if AMPLURA
+        picked = id
+        #endif
+        show(id)
+    }
+
+    private func show(_ id: String) {
         guard id != driverAddress, let buds = Self.paired().first(where: { $0.addressString == id }) else { return }
         log?(.info, "switching to \(buds.name ?? "other earbuds")")
         UserDefaults.standard.set(id, forKey: Self.chosenKey)
@@ -697,7 +733,17 @@ final class BudsController: NSObject, ObservableObject, BudsLink, IOBluetoothRFC
     /// The Mac plays to another device now. If that's another pair and the app has no controls for
     /// this one, show the pair in use.
     func outputChanged() {
+        #if AMPLURA  // the panel is about where the sound goes, so the controls are for that pair too
+        picked = nil
+        if let pair = pairPlaying, pair != driverAddress { return show(pair) }
+        #endif
         if isBasic, link == .connected { connectToBest() }
+    }
+
+    /// The connected pair this Mac plays to, whichever one the app shows.
+    private var pairPlaying: String? {
+        guard let output = BudsAudio.defaultOutput() else { return nil }
+        return Self.paired(connected: true).compactMap(\.addressString).first { BudsAudio.outputDevice(forAddress: $0) == output }
     }
 
     // MARK: Disconnecting from macOS
@@ -778,6 +824,12 @@ final class BudsController: NSObject, ObservableObject, BudsLink, IOBluetoothRFC
         guard let type = driverType(for: buds) else { return }
         if let driver, driverAddress == buds.addressString, Swift.type(of: driver) == type { return }
         let new = type.init(link: self)
+        #if AMPLURA
+        if let before = driverAddress, before != buds.addressString {
+            levels[before] = budsBattery
+            DispatchQueue.main.async { self.listPairs() }
+        }
+        #endif
         driver = new
         driverAddress = buds.addressString
         savedEQs = []

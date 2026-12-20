@@ -116,6 +116,7 @@ final class StatusPanel: NSObject {
     private(set) var isOpen = false
     /// When a click somewhere else closed the panel.
     private var clickedAway = Date.distantPast
+    private var wheel: MenuBarWheel?
 
     init(content: some View, menu: @escaping () -> NSMenu, onShow: @escaping () -> Void) {
         self.menu = menu
@@ -124,7 +125,7 @@ final class StatusPanel: NSObject {
         panel = GlassPanel(width: AmpluraMenu.width, bigWidth: AmpluraMenu.bigWidth, content: content) { [weak self] in
             guard let frame = self?.iconFrame else { return nil }
             let screen = self?.item.button?.window?.screen ?? NSScreen.main
-            return (NSPoint(x: frame.midX, y: frame.minY - 6), screen?.visibleFrame ?? .zero)
+            return (NSPoint(x: frame.midX, y: Self.top(below: frame, on: screen)), screen?.visibleFrame ?? .zero)
         }
         panel.window.onEscape = { [weak self] in self?.hide() }
         item.button?.target = self
@@ -134,12 +135,20 @@ final class StatusPanel: NSObject {
             self?.item.button?.image = image
             self?.item.button?.setAccessibilityLabel(image.accessibilityDescription ?? appName)
         }.store(in: &observers)
+        wheel = MenuBarWheel { [weak self] in self?.item.button?.window }
         // Another app coming forward (System Settings from the panel, ⌘Tab) closes it, like any menu.
         NSWorkspace.shared.notificationCenter.publisher(for: NSWorkspace.didActivateApplicationNotification)
             .sink { [weak self] _ in self?.leave() }.store(in: &observers)
         // A pinned panel is a window among others.
         PanelState.shared.$pinned.removeDuplicates().sink { [weak self] in self?.panel.window.level = $0 ? .floating : .popUpMenu }
             .store(in: &observers)
+    }
+
+    /// Just below the menu bar. The notch is as tall as the bar, and the big panel reaches under it,
+    /// so measuring from the icon alone would leave the panel's top edge behind the notch.
+    static func top(below icon: NSRect, on screen: NSScreen?) -> CGFloat {
+        guard let screen else { return icon.minY - 6 }
+        return min(icon.minY - 1, screen.visibleFrame.maxY, screen.frame.maxY - screen.safeAreaInsets.top) - 5
     }
 
     /// Something else was clicked or came forward.
@@ -215,5 +224,31 @@ final class StatusPanel: NSObject {
             guard let self, !self.isOpen else { return }
             self.panel.window.orderOut(nil)
         }
+    }
+}
+
+/// Scrolling on the menu bar icon changes the volume and a middle click mutes, if that's on in Settings.
+final class MenuBarWheel {
+    static let key = "menuBarWheel"
+    private var monitor: Any?
+
+    init(window: @escaping () -> NSWindow?) {
+        monitor = NSEvent.addLocalMonitorForEvents(matching: [.scrollWheel, .otherMouseDown]) { event in
+            guard UserDefaults.standard.bool(forKey: Self.key), let window = window(), event.window === window else { return event }
+            Self.handle(event)
+            return nil
+        }
+    }
+
+    deinit { monitor.map(NSEvent.removeMonitor) }
+
+    static func handle(_ event: NSEvent) {
+        let sound = SoundController.shared
+        guard event.type == .scrollWheel else { sound.toggleMute(); return }
+        guard sound.hasVolume, event.momentumPhase == [] else { return }
+        // Up is louder, whichever way pages scroll.
+        let delta = Double(event.scrollingDeltaY) * (event.isDirectionInvertedFromDevice ? -1 : 1)
+        let new = min(1, max(0, sound.volume + delta * (event.hasPreciseScrollingDeltas ? 0.003 : 0.02)))
+        if new != sound.volume { sound.setVolume(new) }
     }
 }

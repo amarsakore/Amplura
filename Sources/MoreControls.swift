@@ -5,144 +5,20 @@ import SwiftUI
 /// gestures and Release to phone. Which gesture does what is set in Settings.
 struct MoreControls: View {
     @ObservedObject var buds: BudsController
-    var spacing: CGFloat = 8
-    /// Amplura's big panel has them in two columns.
-    struct Part: OptionSet {
-        let rawValue: Int
-        static let equalizer = Part(rawValue: 1), lowLatency = Part(rawValue: 2), rest = Part(rawValue: 4)
-        static let all: Part = [.equalizer, .lowLatency, .rest]
-    }
-    var part = Part.all
-    /// Switches that are otherwise only in Settings, shown in the big panel.
-    var switches: [BudsSwitch] = []
     @StateObject private var eqEdit = EQEditState()
 
     var body: some View {
-        VStack(spacing: spacing) {
-            if part.contains(.equalizer) { equalizer }
+        VStack(spacing: 8) {
+            BudsEqualizer(buds: buds, edit: eqEdit)
             // While the equalizer is being edited it has the panel to itself.
-            if part != .all || !eqEdit.editing {
-                if part.contains(.lowLatency) { lowLatency }
-                ForEach(switches) { switchRow($0) }
-                if part.contains(.rest) {
-                    findBuds
-                    gestureCard
-                    releaseCard
-                }
+            if !eqEdit.editing {
+                lowLatency
+                findBuds
+                gestureCard
+                releaseCard
             }
         }
         .onChange(of: buds.link) { _, link in if link != .connected { eqEdit.editing = false } }
-    }
-
-    // MARK: Equalizer
-
-    @ViewBuilder private var equalizer: some View {
-        if buds.supports(.equalizer) {
-            if eqEdit.editing, buds.supports(.customEQ) {
-                eqEditor.transition(.opacity)
-            } else {
-                Card(title: "Equalizer", symbol: "slider.vertical.3",
-                     action: buds.supports(.customEQ) ? ("pencil", "Edit presets", startEditing) : nil) {
-                    presetRow(buds.eqChoices) { buds.selectEQ($0) }
-                }
-                .transition(.opacity)
-            }
-        }
-    }
-
-    /// The presets as a row of buttons when their names fit, otherwise a dropdown.
-    @ViewBuilder private func presetRow(_ choices: [EQPreset], onSelect: @escaping (EQPreset) -> Void) -> some View {
-        let current = buds.currentEQ
-        if Self.namesFitAsButtons(choices.map(\.name)) {
-            LiquidSegmented(items: choices, selection: current, height: 22, onSelect: onSelect, label: { preset, selected in
-                Text(preset.name)
-                    .font(selected ? .popoverSelected : .popoverLabel)
-                    .foregroundStyle(selected ? Color.primary : Color.secondary)
-                    .lineLimit(1)
-                    .minimumScaleFactor(0.8)  // last resort if the labels can't all fit
-            }, fitToLabels: true)
-        } else {
-            // Long names ("Pure vocals") or 5+ presets: a row of buttons would cut them off.
-            PickerRow(title: "Preset", value: current?.name ?? "Choose",
-                      options: choices.map { ($0.name, nil) }) { onSelect(choices[$0]) }
-        }
-    }
-
-    /// Your own presets: pick one, rename it, add or delete one, and shape its bands.
-    private var eqEditor: some View {
-        let saved = buds.eqChoices.filter { if case .saved = $0.id { true } else { false } }
-        return Card(title: "Equalizer", symbol: "slider.vertical.3", action: ("checkmark", "Done", finishEditing)) {
-            if saved.count > 1 {
-                presetRow(saved) { choice in
-                    commitName()
-                    buds.selectEQ(choice)
-                }
-            }
-            HStack(spacing: 6) {
-                // A pill like the selectors, the same height as the round buttons beside it.
-                TextField("Preset name", text: $eqEdit.name)
-                    .textFieldStyle(.plain)
-                    .font(.popoverBody)
-                    .padding(.horizontal, 10)
-                    .frame(height: CardIconButton.size)
-                    .background(Capsule().fill(Color.primary.opacity(0.07)))
-                    .overlay(Capsule().strokeBorder(Color.primary.opacity(0.08), lineWidth: 0.5))
-                    .onSubmit(commitName)
-                CardIconButton(symbol: "plus", help: "New preset from these bands") {
-                    commitName()
-                    buds.addSavedEQ()
-                }
-                CardIconButton(symbol: "trash", help: "Delete this preset") { buds.deleteActiveEQ() }
-                    .disabled(saved.count < 2)
-            }
-            if let custom = buds.activeCustomEQ {
-                EQBands(eq: custom) { buds.setCustomEQ(gains: $0) }
-            }
-        }
-        .onChange(of: buds.activeSavedEQ.map { buds.savedEQs[$0].name }, initial: true) { _, name in
-            eqEdit.name = name ?? ""
-        }
-    }
-
-    private func startEditing() {
-        // Editing works on a custom EQ, so switch to one if a built-in preset is playing.
-        if buds.activeSavedEQ == nil {
-            if buds.savedEQs.isEmpty {
-                if buds.activeCustomEQ == nil, let slot = buds.customEQs.first { buds.setEQ(slot.id) }
-            } else {
-                buds.loadSavedEQ(0)
-            }
-        }
-        withAnimation(.snappy(duration: 0.25)) { eqEdit.editing = true }
-    }
-
-    private func finishEditing() {
-        commitName()
-        withAnimation(.snappy(duration: 0.25)) { eqEdit.editing = false }
-    }
-
-    private func commitName() {
-        if let name = buds.renameActiveEQ(eqEdit.name) { eqEdit.name = name }
-    }
-
-    /// Buttons when every preset name fits on one row of the popover (Balanced / Vocal / Bass /
-    /// Custom does), otherwise a dropdown. Measured at the selected (semibold) weight, with each
-    /// button's 8 pt side padding, against the row's 206 pt (256 popover − 24 − 20 card − 6 track).
-    /// The answer is kept: the names only change when other buds connect.
-    private static var fitCache: (names: [String], fits: Bool)?
-
-    private static func namesFitAsButtons(_ names: [String]) -> Bool {
-        if let fitCache, fitCache.names == names { return fitCache.fits }
-        let fits: Bool
-        if names.count > 4 {
-            fits = false
-        } else {
-            let size = NSFont.preferredFont(forTextStyle: .caption1).pointSize
-            let font = NSFont.systemFont(ofSize: size, weight: .semibold)
-            fits = names.reduce(0) { $0 + ($1 as NSString).size(withAttributes: [.font: font]).width + 16 } <= 206
-        }
-        fitCache = (names, fits)
-        return fits
     }
 
     // MARK: Low latency
@@ -155,14 +31,6 @@ struct MoreControls: View {
         Card {
             Row(title: "Low latency", subtitle: "For games and video", symbol: "gamecontroller") {
                 Toggle("Low latency", isOn: Binding(get: { buds.gameMode ?? false }, set: { buds.setGameMode($0) })).rowSwitch()
-            }
-        }
-    }
-
-    private func switchRow(_ setting: BudsSwitch) -> some View {
-        Card {
-            Row(title: setting.title, subtitle: setting.short, symbol: setting.symbol) {
-                Toggle(setting.title, isOn: Binding(get: { buds.switches[setting] ?? false }, set: { buds.setSwitch(setting, $0) })).rowSwitch()
             }
         }
     }
@@ -214,6 +82,110 @@ struct MoreControls: View {
                 }
             }
         }
+    }
+}
+
+// MARK: - Equalizer
+
+/// The presets, or while it's being edited your own presets and their bands.
+struct BudsEqualizer: View {
+    @ObservedObject var buds: BudsController
+    @ObservedObject var edit: EQEditState
+
+    var body: some View {
+        if buds.supports(.equalizer) {
+            if edit.editing, buds.supports(.customEQ) {
+                editor.transition(.opacity)
+            } else {
+                Card(title: "Equalizer", symbol: "slider.vertical.3",
+                     action: buds.supports(.customEQ) ? ("pencil", "Edit presets", { edit.start(buds) }) : nil) {
+                    EQPresetRow(buds: buds, choices: buds.eqChoices) { buds.selectEQ($0) }
+                }
+                .transition(.opacity)
+            }
+        }
+    }
+
+    /// Your own presets: pick one, rename it, add or delete one, and shape its bands.
+    private var editor: some View {
+        let saved = buds.eqChoices.filter { if case .saved = $0.id { true } else { false } }
+        return Card(title: "Equalizer", symbol: "slider.vertical.3", action: ("checkmark", "Done", { edit.finish(buds) })) {
+            if saved.count > 1 {
+                EQPresetRow(buds: buds, choices: saved) { choice in
+                    edit.commitName(buds)
+                    buds.selectEQ(choice)
+                }
+            }
+            HStack(spacing: 6) {
+                // A pill like the selectors, the same height as the round buttons beside it.
+                TextField("Preset name", text: $edit.name)
+                    .textFieldStyle(.plain)
+                    .font(.popoverBody)
+                    .padding(.horizontal, 10)
+                    .frame(height: CardIconButton.size)
+                    .background(Capsule().fill(Color.primary.opacity(0.07)))
+                    .overlay(Capsule().strokeBorder(Color.primary.opacity(0.08), lineWidth: 0.5))
+                    .onSubmit { edit.commitName(buds) }
+                CardIconButton(symbol: "plus", help: "New preset from these bands") {
+                    edit.commitName(buds)
+                    buds.addSavedEQ()
+                }
+                CardIconButton(symbol: "trash", help: "Delete this preset") { buds.deleteActiveEQ() }
+                    .disabled(saved.count < 2)
+            }
+            if let custom = buds.activeCustomEQ {
+                EQBands(eq: custom) { buds.setCustomEQ(gains: $0) }
+            }
+        }
+        .onChange(of: buds.activeSavedEQ.map { buds.savedEQs[$0].name }, initial: true) { _, name in
+            edit.name = name ?? ""
+        }
+    }
+}
+
+/// The presets as a row of buttons when their names fit, otherwise a dropdown.
+struct EQPresetRow: View {
+    @ObservedObject var buds: BudsController
+    let choices: [EQPreset]
+    /// Room for the buttons.
+    var width: CGFloat = 206
+    let onSelect: (EQPreset) -> Void
+
+    var body: some View {
+        let current = buds.currentEQ
+        if Self.namesFitAsButtons(choices.map(\.name), width: width) {
+            LiquidSegmented(items: choices, selection: current, height: 22, onSelect: onSelect, label: { preset, selected in
+                Text(preset.name)
+                    .font(selected ? .popoverSelected : .popoverLabel)
+                    .foregroundStyle(selected ? Color.primary : Color.quiet)
+                    .lineLimit(1)
+                    .minimumScaleFactor(0.8)  // last resort if the labels can't all fit
+            }, fitToLabels: true)
+        } else {
+            // Long names ("Pure vocals") or 5+ presets: a row of buttons would cut them off.
+            PickerRow(title: "Preset", value: current?.name ?? "Choose",
+                      options: choices.map { ($0.name, nil) }) { onSelect(choices[$0]) }
+        }
+    }
+
+    /// Buttons when every preset name fits on one row of the popover (Balanced / Vocal / Bass /
+    /// Custom does), otherwise a dropdown. Measured at the selected (semibold) weight, with each
+    /// button's 8 pt side padding, against the row's 206 pt (256 popover − 24 − 20 card − 6 track).
+    /// The answer is kept: the names only change when other buds connect.
+    private static var fitCache: (names: [String], width: CGFloat, fits: Bool)?
+
+    static func namesFitAsButtons(_ names: [String], width: CGFloat) -> Bool {
+        if let fitCache, fitCache.names == names, fitCache.width == width { return fitCache.fits }
+        let fits: Bool
+        if names.count > (width > 206 ? 5 : 4) {
+            fits = false
+        } else {
+            let size = NSFont.preferredFont(forTextStyle: .caption1).pointSize
+            let font = NSFont.systemFont(ofSize: size, weight: .semibold)
+            fits = names.reduce(0) { $0 + ($1 as NSString).size(withAttributes: [.font: font]).width + 16 } <= width
+        }
+        fitCache = (names, width, fits)
+        return fits
     }
 }
 
@@ -442,9 +414,30 @@ private struct EQBands: View {
     }
 }
 
-private final class EQEditState: ObservableObject {
+final class EQEditState: ObservableObject {
     @Published var editing = false
     @Published var name = ""
+
+    func start(_ buds: BudsController) {
+        // Editing works on a custom EQ, so switch to one if a built-in preset is playing.
+        if buds.activeSavedEQ == nil {
+            if buds.savedEQs.isEmpty {
+                if buds.activeCustomEQ == nil, let slot = buds.customEQs.first { buds.setEQ(slot.id) }
+            } else {
+                buds.loadSavedEQ(0)
+            }
+        }
+        withAnimation(.snappy(duration: 0.25)) { editing = true }
+    }
+
+    func finish(_ buds: BudsController) {
+        commitName(buds)
+        withAnimation(.snappy(duration: 0.25)) { editing = false }
+    }
+
+    func commitName(_ buds: BudsController) {
+        if let new = buds.renameActiveEQ(name) { name = new }
+    }
 }
 
 private final class EQDraft: ObservableObject {

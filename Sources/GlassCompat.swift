@@ -141,6 +141,15 @@ enum PanelStyle {
     #endif
 }
 
+extension Color {
+    /// What's said beside the main thing.
+    #if AMPLURA
+    static let quiet = Color.primary.opacity(0.68)
+    #else
+    static let quiet = Color.secondary
+    #endif
+}
+
 extension View {
     func cardSurface() -> some View {
         #if AMPLURA

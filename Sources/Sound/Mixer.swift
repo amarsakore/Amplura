@@ -42,10 +42,16 @@ final class Mixer: ObservableObject {
     @Published private(set) var hiddenOutputs: Set<String> = []
     /// Muted for a while, until when. The Mac's output is `MixEngine.everything`.
     @Published private(set) var timedMutes: [String: Date] = [:]
+    /// Apps that are turned down right now, for a call or because something else plays.
+    @Published private(set) var quieted: Set<String> = []
+    /// Turns the other apps down while one is in a call.
+    @Published var quietsForCalls = false { didSet { save(); refreshQuiet() } }
+    /// How far apps are turned down for a call, or while something else plays.
+    @Published var quieter = Quieter.low { didSet { save(); replan() } }
     /// Plug-ins that couldn't be loaded.
     @Published private(set) var brokenUnits: Set<UUID> = []
     @Published var panelShortcut: Shortcut? { didSet { save(); registerShortcuts() } }
-    /// For the volume of whichever app is playing.
+    /// For `SoundAction`.
     @Published var appShortcuts: [String: Shortcut] = [:] { didSet { save(); registerShortcuts() } }
     /// Outputs from the most wanted down. When one connects or leaves, the Mac plays on the first that's there.
     @Published private(set) var preferredOutputs: [PreferredOutput] = []
@@ -69,6 +75,7 @@ final class Mixer: ObservableObject {
     private var rowTimer: DispatchWorkItem?
     private var saveTimer: DispatchWorkItem?
     private var muteTimers: [String: DispatchWorkItem] = [:]
+    private var quietTimer: DispatchWorkItem?
     private let defaults: UserDefaults
     private var started = false
 
@@ -84,6 +91,10 @@ final class Mixer: ObservableObject {
         monitor.onChange = { [weak self] in self?.update($0) }
         monitor.start()
         NotificationCenter.default.addObserver(forName: NSApplication.didFinishLaunchingNotification, object: nil, queue: .main) { [weak self] _ in self?.registerShortcuts() }
+        NSWorkspace.shared.notificationCenter.addObserver(forName: NSWorkspace.didLaunchApplicationNotification, object: nil, queue: .main) { [weak self] note in
+            let app = note.userInfo?[NSWorkspace.applicationUserInfoKey] as? NSRunningApplication
+            if let id = app?.bundleIdentifier { self?.startConfig(.app, id) }
+        }
         replan()
     }
 
@@ -106,14 +117,29 @@ final class Mixer: ObservableObject {
         }
         for app in activity.apps where app.isPlaying { lastPlayed[app.id] = now }  // until just now
         activity = new
+        refreshQuiet()
         replan()
         refreshRows()
     }
 
     func app(_ id: String) -> SoundApp? { activity.apps.first { $0.id == id } }
 
+    /// Apps taken out of the list by hand. They leave at once, or when they stop, and are back the
+    /// next time they play.
+    @Published private(set) var leaving: Set<String> = []
+    private var left: Set<String> = []
+
+    private func refreshLeaving() {
+        guard !leaving.isEmpty else { return }
+        for app in activity.apps where leaving.contains(app.id) {
+            if !app.isPlaying { left.insert(app.id) } else if left.contains(app.id) { left.remove(app.id); leaving.remove(app.id) }
+        }
+        left.formUnion(leaving.filter { id in !activity.apps.contains { $0.id == id } })
+    }
+
     /// Favorites first, then what plays or did a minute ago, and what runs with its sound changed.
     private func refreshRows() {
+        refreshLeaving()
         let known = Dictionary(activity.apps.map { ($0.id, $0) }, uniquingKeysWith: { a, _ in a }), now = Date()
         var new = favorites.map {
             Row(id: $0.id, name: known[$0.id]?.name ?? $0.name, path: known[$0.id]?.path ?? $0.path, isFavorite: true,
@@ -124,7 +150,7 @@ final class Mixer: ObservableObject {
             .sorted { $0.name.localizedStandardCompare($1.name) == .orderedAscending }
         for app in others {
             let until = lastPlayed[app.id].map { $0 + 60 } ?? .distantPast
-            guard app.isPlaying || until > now || isChanged(app.id) else { continue }
+            guard app.isPlaying || !leaving.contains(app.id) && (until > now || isChanged(app.id)) else { continue }
             if !app.isPlaying, until > now { next = min(next ?? until, until) }
             new.append(Row(id: app.id, name: app.name, path: app.path, isFavorite: false, isRunning: true, isPlaying: app.isPlaying))
         }
@@ -172,6 +198,7 @@ final class Mixer: ObservableObject {
         let wasChanged = isChanged(id)
         apps[id] = new == SourceSettings() ? nil : new
         fading.remove(id)
+        refreshQuiet()
         changed()
         if wasChanged != isChanged(id) { refreshRows() }
     }
@@ -190,9 +217,30 @@ final class Mixer: ObservableObject {
         save()
     }
 
+    /// Every app and output as it comes, keeping the list, groups and quick configs.
+    func resetSound() {
+        apps = [:]
+        outputs = [:]
+        fading = []
+        refreshQuiet()
+        changed()
+        refreshRows()
+    }
+
+    /// Keeps an app in the list, or takes it out. Its volume and effects stay as they are.
     func toggleFavorite(_ row: Row) {
-        if row.isFavorite { favorites.removeAll { $0.id == row.id } }
-        else { favorites.append(FavoriteApp(id: row.id, name: row.name, path: row.path)) }
+        if row.isFavorite { remove(row.id); return }
+        favorites.append(FavoriteApp(id: row.id, name: row.name, path: row.path))
+        leaving.remove(row.id)
+        left.remove(row.id)
+        refreshRows()
+        save()
+    }
+
+    func remove(_ id: String) {
+        favorites.removeAll { $0.id == id }
+        left.remove(id)
+        leaving.insert(id)
         refreshRows()
         save()
     }
@@ -203,6 +251,8 @@ final class Mixer: ObservableObject {
         guard !favorites.contains(where: { $0.id == id }) else { return }
         let name = FileManager.default.displayName(atPath: path).replacingOccurrences(of: ".app", with: "")
         favorites.append(FavoriteApp(id: id, name: name, path: path))
+        leaving.remove(id)
+        left.remove(id)
         refreshRows()
         save()
     }
@@ -252,12 +302,19 @@ final class Mixer: ObservableObject {
         if id == MixEngine.everything {
             sound.setMuted(false)
         } else {
-            fading.insert(id)  // it stays with Amplura until it's back to how it was
-            DispatchQueue.main.asyncAfter(deadline: .now() + 4) { [weak self] in
-                if self?.fading.remove(id) != nil { self?.replan() }
-            }
+            fade([id])
         }
         replan()
+    }
+
+    /// Their volume takes its time for a moment. They stay with Amplura until that's over.
+    private func fade(_ ids: Set<String>) {
+        fading.formUnion(ids)
+        DispatchQueue.main.asyncAfter(deadline: .now() + 4) { [weak self] in
+            guard let self, !self.fading.isDisjoint(with: ids) else { return }
+            self.fading.subtract(ids)
+            self.replan()
+        }
     }
 
     /// Unmuting by hand ends the timer too.
@@ -265,6 +322,37 @@ final class Mixer: ObservableObject {
         guard !on, timedMutes[MixEngine.everything] != nil else { return }
         muteTimers.removeValue(forKey: MixEngine.everything)?.cancel()
         timedMutes[MixEngine.everything] = nil
+    }
+
+    // MARK: Stepping back
+
+    /// Who should be turned down with what plays now. An app that plays and listens is in a call.
+    private var wantedQuiet: Set<String> {
+        let playing = activity.apps.filter(\.isPlaying), inCall = playing.filter(\.isListening)
+        return Set(playing.filter { app in
+            let own = settings(app: app.id)
+            if own.leaveAlone || app.isListening { return false }
+            if quietsForCalls, !inCall.isEmpty { return true }
+            return own.stepsBack && playing.contains { $0.id != app.id && !settings(app: $0.id).stepsBack }
+        }.map(\.id))
+    }
+
+    /// A short sound isn't worth it, and neither is a short pause, so it waits a moment.
+    private func refreshQuiet() {
+        quietTimer?.cancel()
+        quietTimer = nil
+        let wanted = wantedQuiet
+        guard wanted != quieted else { return }
+        let work = DispatchWorkItem { [weak self] in
+            guard let self else { return }
+            let new = self.wantedQuiet, old = self.quieted
+            guard new != old else { return }
+            self.quieted = new
+            self.fade(new.symmetricDifference(old))
+            self.replan()
+        }
+        quietTimer = work
+        DispatchQueue.main.asyncAfter(deadline: .now() + (wanted.isSubset(of: quieted) ? 2 : 1), execute: work)
     }
 
     // MARK: Groups
@@ -361,7 +449,8 @@ final class Mixer: ObservableObject {
             let natural = app.outputs.isEmpty ? [plan.output].compactMap { $0 } : app.outputs
             let route = route(settings).map(\.id), target = route.isEmpty ? natural : route
             var source = MixEngine.Source(id: app.id, processes: app.processes, playing: app.isPlaying, shapes: false)
-            source.values = settings.values(boostGain: boost, silent: timedMutes[app.id] != nil, fade: fading.contains(app.id))
+            source.values = settings.values(boostGain: boost, silent: timedMutes[app.id] != nil, fade: fading.contains(app.id),
+                                            quieter: quieted.contains(app.id) ? quieter.rawValue : 1)
             source.units = units(settings)
             source.outputs = target
             source.shapes = source.values.changesSound || source.values.slow || !source.units.isEmpty || Set(target) != Set(natural)
@@ -401,7 +490,7 @@ final class Mixer: ObservableObject {
 
     func setPreferred(_ new: [PreferredOutput]) { preferredOutputs = new; save() }
 
-    // MARK: The volume of what's playing
+    // MARK: Shortcuts for sound
 
     /// The app a shortcut is for: the one in front if it plays, or else one that does.
     private var audible: SoundApp? {
@@ -412,15 +501,39 @@ final class Mixer: ObservableObject {
 
     private func lastBegan(_ id: String) -> Date { began[id] ?? .distantPast }
 
-    func perform(_ action: AppVolumeAction) {
-        guard let app = audible else { NSSound.beep(); return }
-        edit(app: app.id) { settings in
-            switch action {
-            case .up: settings.volume = min(1, settings.volume + 1.0 / 16); settings.muted = false
-            case .down: settings.volume = max(0, settings.volume - 1.0 / 16)
-            case .mute: settings.muted.toggle()
-            }
+    func perform(_ action: SoundAction) {
+        switch action {
+        case .nextOutput: nextOutput()
+        case .microphone:
+            let input = InputController.shared
+            guard input.canMute else { NSSound.beep(); return }
+            input.toggleMute()
+            tell(input.muted ? "mic.slash.fill" : "mic.fill", input.muted ? "Microphone Off" : "Microphone On", input.current?.name ?? "", tinted: !input.muted)
+        case .up: editAudible { $0.volume = min(1, $0.volume + 1.0 / 16); $0.muted = false }
+        case .down: editAudible { $0.volume = max(0, $0.volume - 1.0 / 16) }
+        case .mute: editAudible { $0.muted.toggle() }
         }
+    }
+
+    private func editAudible(_ change: (inout SourceSettings) -> Void) {
+        guard let app = audible else { NSSound.beep(); return }
+        edit(app: app.id, change)
+        let now = settings(app: app.id)
+        tell(now.muted ? "speaker.slash.fill" : "speaker.wave.2.fill", app.name, now.muted ? "Muted" : "\(Int((now.level * 100).rounded()))%", tinted: !now.muted)
+    }
+
+    /// What a shortcut did, as the one for noise modes shows it.
+    private func tell(_ symbol: String, _ title: String, _ detail: String, tinted: Bool = true) {
+        if AppModel.shared.showHUD { HUD.shared.show(symbol: symbol, title: title, detail: detail, tinted: tinted) }
+    }
+
+    /// The one after the current, of those in the panel.
+    private func nextOutput() {
+        let list = visibleOutputs
+        guard list.count > 1 else { NSSound.beep(); return }
+        let next = list[((list.firstIndex { $0 == sound.current } ?? -1) + 1) % list.count], buds = AppModel.shared.buds
+        select(next)
+        tell(buds.symbol(for: next), buds.name(of: next), "Sound output")
     }
 
     // MARK: Plug-ins
@@ -501,6 +614,27 @@ final class Mixer: ObservableObject {
         refreshRows()
     }
 
+    /// Something connected or opened. If a quick config waits for it, that's used a moment later, when
+    /// macOS is done with its own switching.
+    func startConfig(_ kind: QuickConfig.Start.Kind, _ id: String) {
+        guard let config = configs.first(where: { $0.start?.kind == kind && $0.start?.id == id }) else { return }
+        DispatchQueue.main.asyncAfter(deadline: .now() + 1.5) { [weak self] in
+            guard let self, let config = self.configs.first(where: { $0.id == config.id }) else { return }
+            if kind == .output, !self.sound.devices.contains(where: { $0.uid == id }) { return }
+            self.log?("quick config \(config.name): \(kind.rawValue) \(id)")
+            self.apply(config)
+        }
+    }
+
+    /// One thing starts one config, so another that had it lets it go.
+    func setStart(_ start: QuickConfig.Start?, config id: String) {
+        for i in configs.indices {
+            if configs[i].id == id { configs[i].start = start }
+            else if let start, configs[i].start?.kind == start.kind, configs[i].start?.id == start.id { configs[i].start = nil }
+        }
+        save()
+    }
+
     func renameConfig(_ id: String, _ name: String) {
         guard let i = configs.firstIndex(where: { $0.id == id }), !name.trimmingCharacters(in: .whitespaces).isEmpty else { return }
         configs[i].name = name
@@ -526,7 +660,7 @@ final class Mixer: ObservableObject {
         for i in 0..<registered { HotKeyCenter.shared.unregister(id: Self.firstShortcut + UInt32(i)) }
         var wanted: [(key: String, shortcut: Shortcut, action: () -> Void)] = []
         if let panelShortcut { wanted.append(("panel", panelShortcut, { [weak self] in self?.onTogglePanel() })) }
-        for action in AppVolumeAction.allCases {
+        for action in SoundAction.allCases {
             guard let shortcut = appShortcuts[action.rawValue] else { continue }
             wanted.append((action.rawValue, shortcut, { [weak self] in self?.perform(action) }))
         }
@@ -555,6 +689,8 @@ final class Mixer: ObservableObject {
         var panelShortcut: Shortcut?
         var appShortcuts: [String: Shortcut]?
         var preferred: [PreferredOutput]?
+        var quietsForCalls: Bool?
+        var quieter: Quieter?
     }
     private static let key = "mixer"
 
@@ -570,6 +706,8 @@ final class Mixer: ObservableObject {
         panelShortcut = saved?.panelShortcut
         appShortcuts = saved?.appShortcuts ?? [:]
         preferredOutputs = saved?.preferred ?? []
+        quietsForCalls = saved?.quietsForCalls ?? false
+        quieter = saved?.quieter ?? .low
         favorites = saved?.favorites ?? Self.commonApps()
         loadUnits()
         refreshRows()
@@ -598,7 +736,7 @@ final class Mixer: ObservableObject {
         saveTimer = nil
         let saved = Saved(apps: apps, outputs: outputs, favorites: favorites, groups: groups, group: group, presets: presets,
                           configs: configs, hidden: hiddenOutputs.sorted(), panelShortcut: panelShortcut,
-                          appShortcuts: appShortcuts, preferred: preferredOutputs)
+                          appShortcuts: appShortcuts, preferred: preferredOutputs, quietsForCalls: quietsForCalls, quieter: quieter)
         if let data = try? JSONEncoder().encode(saved) { defaults.set(data, forKey: Self.key) }
     }
 }
@@ -609,18 +747,38 @@ struct PreferredOutput: Codable, Equatable, Identifiable {
     var id: String { uid }
 }
 
-enum AppVolumeAction: String, CaseIterable, Identifiable {
-    case up, down, mute
+/// What's left of an app's level while it steps back.
+enum Quieter: Double, Codable, CaseIterable, Identifiable {
+    case half = 0.5, low = 0.3, silent = 0
+    var id: Double { rawValue }
+    var title: String {
+        switch self {
+        case .half: "A little"
+        case .low: "A lot"
+        case .silent: "Silent"
+        }
+    }
+}
+
+/// What a shortcut can do to the sound.
+enum SoundAction: String, CaseIterable, Identifiable {
+    case nextOutput, microphone, up, down, mute
+    /// The ones for whichever app is playing.
+    static let playing: [SoundAction] = [.up, .down, .mute]
     var id: String { rawValue }
     var title: String {
         switch self {
-        case .up: "Playing app louder"
-        case .down: "Playing app quieter"
-        case .mute: "Mute the playing app"
+        case .nextOutput: "Switch to the next output"
+        case .microphone: "Mute the microphone"
+        case .up: "Louder"
+        case .down: "Quieter"
+        case .mute: "Mute"
         }
     }
     var symbol: String {
         switch self {
+        case .nextOutput: "hifispeaker.2"
+        case .microphone: "mic.slash"
         case .up: "speaker.plus"
         case .down: "speaker.minus"
         case .mute: "speaker.slash"
@@ -631,6 +789,6 @@ enum AppVolumeAction: String, CaseIterable, Identifiable {
 extension ChainValues {
     /// Anything that can be heard.
     var changesSound: Bool {
-        gain != 1 || preamp != 1 || ll != 1 || rr != 1 || lr != 0 || rl != 0 || !filters.isEmpty
+        gain != 1 || preamp != 1 || ll != 1 || rr != 1 || lr != 0 || rl != 0 || !filters.isEmpty || even > 0 || cross > 0
     }
 }
