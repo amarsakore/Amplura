@@ -139,7 +139,7 @@ final class HeadphoneCatalog: ObservableObject {
         panel.allowedContentTypes = [.plainText]
         panel.message = "Choose a ParametricEQ.txt from AutoEq or Equalizer APO."
         NSApp.activate(ignoringOtherApps: true)
-        guard panel.runModal() == .OK, let url = panel.url, let text = try? String(contentsOf: url, encoding: .utf8) else { return }
+        guard AmpluraDelegate.choose(with: panel) == .OK, let url = panel.url, let text = try? String(contentsOf: url, encoding: .utf8) else { return }
         done(HeadphoneProfile(name: url.deletingPathExtension().lastPathComponent.replacingOccurrences(of: " ParametricEQ", with: ""), text: text))
     }
 }

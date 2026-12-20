@@ -142,8 +142,10 @@ final class BudsController: NSObject, ObservableObject, BudsLink, IOBluetoothRFC
     /// disconnect while the Mac sleeps, IOBluetooth can go on reporting them as connected, and
     /// every open just pages buds that aren't there. So after two failures, wait 6 s, 12 s, …
     /// up to 5 min between tries, until the buds really connect or a reconnect is asked for.
-    private var failedOpens = 0
+    private var failedOpens = 0 { didSet { if failedOpens == 0 { earlyCloses = 0 } } }
     private var nextOpen = Date.distantPast
+    /// How many of those did open, but closed again before the buds said anything.
+    private var earlyCloses = 0
     /// Buds that just connected get a moment before the health check opens their channel (see
     /// deviceDidConnect).
     private var settleUntil = Date.distantPast
@@ -954,7 +956,7 @@ final class BudsController: NSObject, ObservableObject, BudsLink, IOBluetoothRFC
                 self.closeChannel()
                 self.scheduleRetry()
             } else {
-                self.linkFailed()
+                self.linkFailed(early: self.closedEarly)
             }
         }
         opening.open()
@@ -992,10 +994,13 @@ final class BudsController: NSObject, ObservableObject, BudsLink, IOBluetoothRFC
         DispatchQueue.main.asyncAfter(deadline: .now() + 8, execute: work)
     }
 
-    private func openFailed() {
+    private func openFailed(early: Bool = false) {
         failedOpens += 1
+        if early { earlyCloses += 1 }
+        // A link that opens and closes again can still work a moment later, so that gets more tries
+        // than one that never opens.
         if let device, let type = driver.map({ type(of: $0) }), type.basicsIfSilent(device),
-           failedOpens >= (type.lowEnergy == nil ? 2 : 1), device.isConnected() {
+           failedOpens - earlyCloses >= (type.lowEnergy == nil ? 2 : 1) || earlyCloses >= 4, device.isConnected() {
             useBasics()
             return
         }
@@ -1017,9 +1022,9 @@ final class BudsController: NSObject, ObservableObject, BudsLink, IOBluetoothRFC
     }
 
     /// Tears down a dead channel and schedules a backed-off retry without resetting `failedOpens`.
-    private func linkFailed() {
+    private func linkFailed(early: Bool = false) {
         closeChannel()
-        openFailed()
+        openFailed(early: early)
         scheduleRetry()
     }
 
@@ -1199,7 +1204,7 @@ final class BudsController: NSObject, ObservableObject, BudsLink, IOBluetoothRFC
         }
         if closedEarly {
             log?(.info, "channel closed before the buds said anything, counting it as a failed open")
-            linkFailed()
+            linkFailed(early: true)
             return
         }
         closeChannel()

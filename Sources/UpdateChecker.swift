@@ -106,6 +106,7 @@ final class UpdateChecker: ObservableObject {
     /// Asks first, showing the release notes, then installs. Without a zip it opens the page.
     func promptAndInstall() {
         guard let release = available else { return }
+        AmpluraDelegate.closePanel()  // it would cover the question
         NSApp.activate(ignoringOtherApps: true)
         let alert = NSAlert()
         alert.messageText = "Update to \(appName) \(release.version)?"
