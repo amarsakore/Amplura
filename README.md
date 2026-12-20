@@ -167,7 +167,7 @@ battery. And Amplura isn't notarized by Apple, so its [first launch](#install) t
 
 | | Earbuds and headphones | What you get | Tested |
 |---|---|---|---|
-| **1** | **OnePlus, Oppo, Realme:** 128 models and variants | Everything the model has | **Thoroughly, on real hardware** |
+| **1** | **OnePlus, Oppo, Realme:** 128 models and variants | Everything the model has | **Real hardware:** OnePlus Buds 4 and Buds Pro 3, Realme Buds T500 Pro and T310 |
 | **2** | **Samsung:** Galaxy Buds, from the first ones to Buds4 Pro | Noise control, presets, auto pause, fit check, find | Galaxy Buds Pro on real hardware, the rest with recordings |
 | **3** | **AirPods,** all generations | Noise control with Adaptive, press and hold, ear detection, battery | Simulated only; **owners wanted** |
 | **4** | **20 more brands,** listed below | The brand's own controls, as each model answers for them | Recordings and simulated devices; **owners wanted** |
@@ -267,7 +267,7 @@ On a MacBook Pro with M1 Pro, 20 December 2026:
 | At rest, with the panel closed | 0.2% of one core, 29 MB of memory |
 | App size, for both Apple silicon and Intel | 14 MB, a 5 MB download |
 
-Before each release, the real sources run against simulated Bluetooth devices, and the real engine against real sound:
+For 3.0.0, the app's real code ran against simulated Bluetooth devices, and its sound engine against real sound:
 
 | Check | Result |
 |---|---|
