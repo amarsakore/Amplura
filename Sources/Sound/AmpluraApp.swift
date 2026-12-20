@@ -87,6 +87,14 @@ final class AmpluraDelegate: NSObject, NSApplicationDelegate {
         SettingsWindow.show()
     }
 
+    /// Before another window of Amplura's opens. A pinned panel stays.
+    static func closePanel() { panel?.leave() }
+
+    /// Shows a file chooser. If the panel opened it, the panel stays open behind it.
+    static func choose(with chooser: NSOpenPanel) -> NSApplication.ModalResponse {
+        panel?.stayBehind { chooser.runModal() } ?? chooser.runModal()
+    }
+
     static func openSoundSettings() {
         panel?.hide()
         SystemSound.openSettings()
@@ -494,10 +502,10 @@ enum FirstLaunch {
     private static let done = "copiedFromBudsControl"
 
     static func copySettings(into defaults: UserDefaults = .standard, from domain: String = budsControl) {
-        // Without Buds Control's settings there's nothing to bring yet, so it looks again next time.
-        guard !defaults.bool(forKey: done), let old = UserDefaults.standard.persistentDomain(forName: domain) else { return }
+        // Only ever once, even if there was nothing to bring: later on it would change settings by itself.
+        guard !defaults.bool(forKey: done) else { return }
         defaults.set(true, forKey: done)
-        for (key, value) in old
+        for (key, value) in UserDefaults.standard.persistentDomain(forName: domain) ?? [:]
         where !key.hasPrefix("NSWindow") && !key.hasPrefix("NSStatusItem") && defaults.object(forKey: key) == nil {
             defaults.set(value, forKey: key)
         }

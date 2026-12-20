@@ -503,6 +503,7 @@ enum UnitEditor {
     static func close(_ id: UUID) { windows[id]?.close() }
 
     private static func show(_ window: NSWindow) {
+        AmpluraDelegate.closePanel()  // it would cover the window
         NSApp.activate(ignoringOtherApps: true)
         window.makeKeyAndOrderFront(nil)
     }
