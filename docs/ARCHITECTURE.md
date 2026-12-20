@@ -281,7 +281,7 @@ audio layers with simulated ones and runs the app's real sources:
 | Ten models of other brands through the whole app: connect, read, change, disconnect, release, silent and refused channels | 212 passed |
 | Connection scenarios: sleep, hand-over, fallback, buds disconnected elsewhere | 59 passed |
 | Two pairs at once, with the sound moving between them | 38 passed |
-| Touch & hold modes and dual connection | 140 passed |
+| Touch & hold modes and dual connection | 143 passed |
 | The sound engine with real apps and real taps, measured at the output: levels, filters, gaps, clicks, two outputs, recording | 41 passed |
 | Mixer, settings and the panel: what's saved, clicks, growing, closing | 88 passed |
 | Every mix of features, pairs and panel states, drawn and searched for gaps and cut-off text | 11,088 drawn, 0 wrong |

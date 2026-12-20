@@ -271,7 +271,7 @@ For 3.0.0, the app's real code ran against simulated Bluetooth devices, and its 
 
 | Check | Result |
 |---|---|
-| Earbuds: connecting, hand-over, two pairs, AirPods, ten other models, refused and silent channels | 492 checks passed |
+| Earbuds: connecting, hand-over, two pairs, AirPods, ten other models, refused and silent channels | 495 checks passed |
 | Sound engine, measuring what comes out of the Mac | 41 checks passed |
 | Mixer, settings and the panel's behaviour | 88 checks passed |
 | Every mix of earbud features and panel states, drawn and searched for gaps and cut-off text | 11,088 drawings, 0 wrong |
