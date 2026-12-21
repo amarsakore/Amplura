@@ -56,13 +56,16 @@ final class UpdateChecker: ObservableObject {
             if let data, (response as? HTTPURLResponse)?.statusCode == 200,
                let json = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
                let tag = json["tag_name"] as? String,
-               let page = (json["html_url"] as? String).flatMap(URL.init(string:)) {
+               let page = (json["html_url"] as? String).flatMap(URL.init(string:)),
+               Self.isAllowedPage(page) {
                 let version = tag.hasPrefix("v") ? String(tag.dropFirst()) : tag
                 checked = true
                 if Self.isNewer(version, than: Self.currentVersion) {
                     let assets = json["assets"] as? [[String: Any]] ?? []
-                    let zip = assets.first { ($0["name"] as? String) == "Amplura.zip" }?["browser_download_url"] as? String
-                    release = Release(version: version, page: page, zip: zip.flatMap(URL.init(string:)),
+                    let zipURL = (assets.first { ($0["name"] as? String) == "Amplura.zip" }?["browser_download_url"] as? String)
+                        .flatMap(URL.init(string:))
+                        .flatMap { Self.isAllowedDownload($0) ? $0 : nil }
+                    release = Release(version: version, page: page, zip: zipURL,
                                       notes: Self.summary(of: json["body"] as? String ?? ""))
                     message = "Version \(version) is available."
                 } else {
@@ -126,10 +129,28 @@ final class UpdateChecker: ObservableObject {
         }
     }
 
+    private static func isAllowedPage(_ url: URL) -> Bool {
+        url.scheme?.lowercased() == "https" && url.host?.lowercased() == "github.com"
+    }
+
+    static func isAllowedDownload(_ url: URL) -> Bool {
+        guard url.scheme?.lowercased() == "https", let host = url.host?.lowercased() else { return false }
+        return host == "github.com" || host.hasSuffix(".githubusercontent.com")
+    }
+
     private func download(_ url: URL) {
+        switch install {
+        case .idle, .failed: break
+        case .downloading, .installing: return
+        }
+        guard Self.isAllowedDownload(url) else { return fail("Download URL isn't allowed.") }
         install = .downloading
         URLSession.shared.downloadTask(with: url) { [weak self] file, response, error in
             guard let self else { return }
+            if let finalURL = response?.url, !Self.isAllowedDownload(finalURL) {
+                self.fail("Download redirected to an unexpected host.")
+                return
+            }
             guard let file, (response as? HTTPURLResponse)?.statusCode == 200 else {
                 self.fail("Download failed" + (error.map { ": \($0.localizedDescription)" } ?? "."))
                 return
@@ -141,30 +162,34 @@ final class UpdateChecker: ObservableObject {
     private func installZip(at zip: URL) throws {
         DispatchQueue.main.async { self.install = .installing }
         let fm = FileManager.default
-        let work = fm.temporaryDirectory.appendingPathComponent("AmpluraUpdate-\(UUID().uuidString)")
+        let current = Bundle.main.bundleURL
+        guard fm.isWritableFile(atPath: current.deletingLastPathComponent().path) else {
+            throw UpdateError("Can't write to \(current.deletingLastPathComponent().path). Move Amplura to Applications and try again.")
+        }
+        let work = try fm.url(for: .itemReplacementDirectory, in: .userDomainMask, appropriateFor: current, create: true)
         let backup = work.appendingPathComponent("old.app")
-        try fm.createDirectory(at: work, withIntermediateDirectories: true)
         // Gone unless it holds the old app: the relaunch removes it then, once this process has exited,
         // and if putting the old app back failed it's all that's left of it.
         defer { if !fm.fileExists(atPath: backup.path) { try? fm.removeItem(at: work) } }
         try run("/usr/bin/ditto", ["-x", "-k", zip.path, work.path])
 
-        // Find the app inside and make sure it's really Amplura, and actually newer.
-        let found = try fm.contentsOfDirectory(at: work, includingPropertiesForKeys: nil)
-            .first { $0.pathExtension == "app" }
+        // Find the app inside and make sure it's really Amplura, a real directory bundle, and newer.
+        let found = try fm.contentsOfDirectory(at: work, includingPropertiesForKeys: [.isDirectoryKey, .isSymbolicLinkKey])
+            .first { url in
+                guard url.pathExtension == "app",
+                      let values = try? url.resourceValues(forKeys: [.isDirectoryKey, .isSymbolicLinkKey]) else { return false }
+                return values.isDirectory == true && values.isSymbolicLink != true
+            }
         guard let newApp = found, let bundle = Bundle(url: newApp),
               bundle.bundleIdentifier == Self.bundleID,
               let version = bundle.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String,
               Self.isNewer(version, than: Self.currentVersion) else {
             throw UpdateError("The download isn't a newer Amplura.")
         }
+        try run("/usr/bin/codesign", ["--verify", "--deep", "--strict", newApp.path])
         // Quarantine from the download would make Gatekeeper block the relaunch.
         _ = try? run("/usr/bin/xattr", ["-dr", "com.apple.quarantine", newApp.path])
 
-        let current = Bundle.main.bundleURL
-        guard fm.isWritableFile(atPath: current.deletingLastPathComponent().path) else {
-            throw UpdateError("Can't write to \(current.deletingLastPathComponent().path). Move Amplura to Applications and try again.")
-        }
         // Swap: move the old app aside, move the new one in, and put the old one back on failure.
         try fm.moveItem(at: current, to: backup)
         do {
@@ -177,17 +202,20 @@ final class UpdateChecker: ObservableObject {
     }
 
     /// Opens the new copy once this process has exited, removes the old one with the rest of the
-    /// download, then quits. The helper shell is started in its own session (setsid via nohup + &) so
-    /// it outlives the app.
+    /// download, then quits. The helper shell runs in the background so it outlives the app.
     private func relaunch(_ app: URL, removing work: URL) {
         let pid = ProcessInfo.processInfo.processIdentifier
         let wait = "while kill -0 \(pid) 2>/dev/null; do sleep 0.2; done; /usr/bin/open \"$1\"; /bin/rm -rf \"$2\""
         let p = Process()
         p.executableURL = URL(fileURLWithPath: "/bin/sh")
         p.arguments = ["-c", "/usr/bin/nohup /bin/sh -c '\(wait)' sh \"$0\" \"$1\" >/dev/null 2>&1 &", app.path, work.path]
-        try? p.run()
-        p.waitUntilExit()
-        DispatchQueue.main.async { NSApp.terminate(nil) }
+        do {
+            try p.run()
+            p.waitUntilExit()
+            DispatchQueue.main.async { NSApp.terminate(nil) }
+        } catch {
+            fail("Couldn't relaunch Amplura: \(error.localizedDescription)")
+        }
     }
 
     private func fail(_ message: String) {

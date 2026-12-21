@@ -515,8 +515,8 @@ private struct SpatialSection: View {
     private func options(_ spatial: SourceSettings.Spatial, on: Bool) -> some View {
         HStack(alignment: .center, spacing: 20) {
             VStack(alignment: .leading, spacing: 10) {
-                ChoicePill(SourceSettings.Spatial.modes, picked: spatial.mode, width: 240) { i in change { $0.mode = i; $0.on = true } }
-                ChoicePill(SourceSettings.Spatial.rooms, picked: spatial.room, width: 240) { i in change { $0.room = i; $0.on = true } }
+                ChoicePill(SourceSettings.Spatial.modes, picked: spatial.mode, width: 240) { i in change { $0.mode = i; if $0.amount <= 0.005 { $0.amount = 1 }; $0.on = true } }
+                ChoicePill(SourceSettings.Spatial.rooms, picked: spatial.room, width: 240) { i in change { $0.room = i; if $0.amount <= 0.005 { $0.amount = 1 }; $0.on = true } }
                 HStack(spacing: 10) {
                     Text("Bass").font(.panelBody).foregroundStyle(.secondary)
                     Slider(value: Binding(get: { spatial.bass }, set: { value in change { $0.bass = value.rounded() } }), in: -6...6)

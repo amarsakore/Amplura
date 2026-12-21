@@ -72,11 +72,13 @@ final class Mixer: ObservableObject {
     private var lastPlayed: [String: Date] = [:]
     private var began: [String: Date] = [:]
     private var fading: Set<String> = []
+    private var fadeTimers: [String: DispatchWorkItem] = [:]
     private var rowTimer: DispatchWorkItem?
     private var saveTimer: DispatchWorkItem?
     private var muteTimers: [String: DispatchWorkItem] = [:]
     private var mutedOutput: String?
     private var quietTimer: DispatchWorkItem?
+    private var pendingQuiet: Set<String>?
     private let defaults: UserDefaults
     private var started = false
     /// A new plan is on its way.
@@ -204,6 +206,7 @@ final class Mixer: ObservableObject {
         let wasChanged = isChanged(id)
         apps[id] = new == SourceSettings() ? nil : new
         fading.remove(id)
+        fadeTimers.removeValue(forKey: id)?.cancel()
         refreshQuiet()
         changed()
         if wasChanged != isChanged(id) { refreshRows() }
@@ -331,10 +334,16 @@ final class Mixer: ObservableObject {
     /// Their volume takes its time for a moment. They stay with Amplura until that's over.
     private func fade(_ ids: Set<String>) {
         fading.formUnion(ids)
-        DispatchQueue.main.asyncAfter(deadline: .now() + 4) { [weak self] in
-            guard let self, !self.fading.isDisjoint(with: ids) else { return }
-            self.fading.subtract(ids)
-            self.replan()
+        for id in ids {
+            fadeTimers[id]?.cancel()
+            let work = DispatchWorkItem { [weak self] in
+                guard let self else { return }
+                self.fadeTimers[id] = nil
+                guard self.fading.remove(id) != nil else { return }
+                self.replan()
+            }
+            fadeTimers[id] = work
+            DispatchQueue.main.asyncAfter(deadline: .now() + 4, execute: work)
         }
     }
 
@@ -362,12 +371,20 @@ final class Mixer: ObservableObject {
 
     /// A short sound isn't worth it, and neither is a short pause, so it waits a moment.
     private func refreshQuiet() {
-        quietTimer?.cancel()
-        quietTimer = nil
         let wanted = wantedQuiet
-        guard wanted != quieted else { return }
+        guard wanted != quieted else {
+            quietTimer?.cancel()
+            quietTimer = nil
+            pendingQuiet = nil
+            return
+        }
+        if quietTimer != nil, pendingQuiet == wanted { return }
+        quietTimer?.cancel()
+        pendingQuiet = wanted
         let work = DispatchWorkItem { [weak self] in
             guard let self else { return }
+            self.quietTimer = nil
+            self.pendingQuiet = nil
             let new = self.wantedQuiet, old = self.quieted
             guard new != old else { return }
             self.quieted = new
@@ -692,6 +709,8 @@ final class Mixer: ObservableObject {
             UnitHost.load(unit) { [weak self] host in
                 guard let self else { return }
                 self.loading.remove(unit.id)
+                let stillWanted = (Array(self.apps.values) + Array(self.outputs.values)).flatMap(\.units).contains { $0.id == unit.id }
+                guard stillWanted else { return }
                 if let host { self.hosts[unit.id] = host } else { self.brokenUnits.insert(unit.id) }
                 self.objectWillChange.send()
                 self.replan()

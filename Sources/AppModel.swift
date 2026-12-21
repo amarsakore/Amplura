@@ -109,7 +109,7 @@ final class AppModel: ObservableObject {
         case .transparency: buds.setMode(.transparency)
         case .off: buds.setMode(.off)
         }
-        if showHUD, let mode = buds.mode { HUD.shared.show(mode: mode, level: buds.level, deviceName: buds.title) }
+        if action != .switchDevice, showHUD, let mode = buds.mode { HUD.shared.show(mode: mode, level: buds.level, deviceName: buds.title) }
     }
 
     /// While a recorder is listening, its keys must reach it instead of firing the old shortcut.

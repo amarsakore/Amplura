@@ -43,7 +43,7 @@ struct Shortcut: Codable, Equatable {
               let ptr = TISGetInputSourceProperty(source, kTISPropertyUnicodeKeyLayoutData) else { return "?" }
         let data = Unmanaged<CFData>.fromOpaque(ptr).takeUnretainedValue() as Data
         return data.withUnsafeBytes { raw -> String in
-            let layout = raw.bindMemory(to: UCKeyboardLayout.self).baseAddress!
+            guard let layout = raw.bindMemory(to: UCKeyboardLayout.self).baseAddress else { return "?" }
             var dead: UInt32 = 0
             var chars = [UniChar](repeating: 0, count: 4)
             var len = 0
@@ -158,8 +158,7 @@ struct ShortcutRecorder: View {
                 } label: {
                     Image(systemName: "xmark")
                 }
-                .buttonStyle(.glass)
-                .buttonBorderShape(.circle)
+                .buttonStyle(.glass(.circle))
                 .help("Clear shortcut")
             }
         }

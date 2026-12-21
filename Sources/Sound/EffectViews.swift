@@ -508,11 +508,17 @@ private struct HeadphoneSearch: View {
 enum UnitEditor {
     private static var windows: [UUID: NSWindow] = [:]
     private static var watchers: [UUID: NSObjectProtocol] = [:]
+    private static var opening: Set<UUID> = []
 
     static func open(_ host: UnitHost, unit: UnitSettings) {
         if let window = windows[unit.id] { return show(window) }
+        guard !opening.contains(unit.id) else { return }
+        opening.insert(unit.id)
         host.audioUnit.requestViewController { controller in
             DispatchQueue.main.async {
+                opening.remove(unit.id)
+                if let window = windows[unit.id] { return show(window) }
+                guard Mixer.shared.host(unit.id) === host else { return }
                 let content: NSViewController
                 // Some of Apple's come with a view of one pixel.
                 if let controller, max(controller.view.frame.width, controller.preferredContentSize.width) > 50 { content = controller } else {

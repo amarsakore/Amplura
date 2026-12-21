@@ -233,7 +233,7 @@ private struct SettingIcon: View {
     let action: () -> Void
     var body: some View {
         Button(action: action) { Image(systemName: symbol).frame(width: 12, height: 14) }
-            .buttonStyle(.glass).buttonBorderShape(.circle).help(help).accessibilityLabel(help)
+            .buttonStyle(.glass(.circle)).help(help).accessibilityLabel(help)
     }
 }
 

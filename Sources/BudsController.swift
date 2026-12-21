@@ -439,7 +439,7 @@ final class BudsController: NSObject, ObservableObject, BudsLink, IOBluetoothRFC
     /// Mac" (or connecting from System Settings) brings them back.
     func releaseToOtherDevice(reason: String = "asked") {
         // Only buds connected to this Mac can be let go; otherwise this would just stop reconnects.
-        guard !released, findBuds() != nil else { return }
+        guard !released, let target = findBuds() else { return }
         log?(.info, "releasing buds from this Mac (\(reason))")
         released = true
         releasedAt = Date()
@@ -447,10 +447,11 @@ final class BudsController: NSObject, ObservableObject, BudsLink, IOBluetoothRFC
         takeBackArmed = false
         playingSince = nil
         retryTimer?.invalidate()
-        let target = device ?? pairedBuds()
+        endTakeBack()
+        restoreMutedOutput()
         closeChannel()
         driver?.forgetBatteries()
-        if let target, target.isConnected() { target.closeConnection() }
+        if target.isConnected() { target.closeConnection() }
     }
 
     /// Take the buds back: connect, open the control channel, and make them the Mac's output.
@@ -899,6 +900,8 @@ final class BudsController: NSObject, ObservableObject, BudsLink, IOBluetoothRFC
 
     private func openNextChannel() {
         guard let device, !pendingChannels.isEmpty else {
+            connectingWatchdog?.cancel()
+            connectingWatchdog = nil
             if !needsChannel, device?.isConnected() == true {
                 log?(.info, "connected without a control channel")
                 linkUp()
@@ -933,10 +936,8 @@ final class BudsController: NSObject, ObservableObject, BudsLink, IOBluetoothRFC
                     return
                 }
                 self.log?(.info, "channel \(id) timed out")
-                self.closeChannel()
-                // Stay in .connecting while trying the next channel: openNextChannel treats any other
-                // state as "already handled" and would drop the open it just started.
-                self.link = .connecting
+                // Keep .connecting and the 8 s connectingWatchdog running across candidate channels.
+                self.closeChannel(keepConnecting: true)
                 self.openNextChannel()
             }
         } else {
@@ -950,12 +951,16 @@ final class BudsController: NSObject, ObservableObject, BudsLink, IOBluetoothRFC
         let opening = LowEnergyLink(service, name: deviceName)
         lowEnergy = opening
         opening.onOpen = { [weak self] in
-            self?.log?(.info, "connected over Bluetooth LE")
-            self?.linkUp()
+            guard let self, self.lowEnergy === opening else { return }
+            self.log?(.info, "connected over Bluetooth LE")
+            self.linkUp()
         }
-        opening.onData = { [weak self] in self?.received($0) }
+        opening.onData = { [weak self] in
+            guard let self, self.lowEnergy === opening else { return }
+            self.received($0)
+        }
         opening.onClose = { [weak self] reason in
-            guard let self else { return }
+            guard let self, self.lowEnergy === opening else { return }
             self.log?(.info, "Bluetooth LE: \(reason)")
             if self.link == .connected, !self.closedEarly {
                 self.closeChannel()
@@ -969,11 +974,13 @@ final class BudsController: NSObject, ObservableObject, BudsLink, IOBluetoothRFC
 
     private var needsChannel: Bool { driver.map { type(of: $0).needsChannel } ?? true }
 
-    private func closeChannel() {
+    private func closeChannel(keepConnecting: Bool = false) {
         watchdog?.cancel()
         watchdog = nil
-        connectingWatchdog?.cancel()
-        connectingWatchdog = nil
+        if !keepConnecting {
+            connectingWatchdog?.cancel()
+            connectingWatchdog = nil
+        }
         channel?.setDelegate(nil)
         channel?.close()
         channel = nil
@@ -981,7 +988,7 @@ final class BudsController: NSObject, ObservableObject, BudsLink, IOBluetoothRFC
         lowEnergy?.close()
         lowEnergy = nil
         driver?.linkClosed()
-        if link != .searching { link = .searching }
+        if !keepConnecting, link != .searching { link = .searching }
     }
 
     /// Last line of defence: no connection attempt may sit in "Connecting…" for more than 8 s.
@@ -1005,7 +1012,7 @@ final class BudsController: NSObject, ObservableObject, BudsLink, IOBluetoothRFC
         // A link that opens and closes again can still work a moment later, so that gets more tries
         // than one that never opens.
         if let device, let type = driver.map({ type(of: $0) }), type.basicsIfSilent(device),
-           failedOpens - earlyCloses >= (type.lowEnergy == nil ? 2 : 1) || earlyCloses >= 4, device.isConnected() {
+           failedOpens - earlyCloses >= 2 || earlyCloses >= 4, device.isConnected() {
             useBasics()
             return
         }
@@ -1115,6 +1122,7 @@ final class BudsController: NSObject, ObservableObject, BudsLink, IOBluetoothRFC
         }
         // The completion can arrive before openRFCOMMChannelAsync has handed us the channel
         // (e.g. when it was already open); dropping it left the app stuck on "Connecting…".
+        guard let rfcommChannel else { return }
         if channel == nil, link == .connecting, rfcommChannel.getID() == openingChannelID {
             channel = rfcommChannel
         }
@@ -1184,7 +1192,7 @@ final class BudsController: NSObject, ObservableObject, BudsLink, IOBluetoothRFC
 
     @objc private func channelDidOpen(_ note: IOBluetoothUserNotification, channel opened: IOBluetoothRFCOMMChannel) {
         DispatchQueue.main.async { [self] in
-            guard link != .connected, Date() >= nextOpen, opened.isOpen(),
+            guard !released, !sentAway, link != .connected, Date() >= nextOpen, opened.isOpen(),
                   controlChannelIDs.contains(opened.getID()),
                   let device, opened.getDevice()?.addressString == device.addressString else { return }
             log?(.info, "channel \(opened.getID()) was opened for us, using it")
@@ -1223,6 +1231,7 @@ final class BudsController: NSObject, ObservableObject, BudsLink, IOBluetoothRFC
     }
 
     func rfcommChannelData(_ rfcommChannel: IOBluetoothRFCOMMChannel!, data dataPointer: UnsafeMutableRawPointer!, length dataLength: Int) {
+        guard let dataPointer, dataLength > 0 else { return }
         let bytes = Array(UnsafeBufferPointer(start: dataPointer.assumingMemoryBound(to: UInt8.self), count: dataLength))
         guard Thread.isMainThread else {
             DispatchQueue.main.async { self.received(bytes) }

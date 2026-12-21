@@ -5,31 +5,35 @@ import SwiftUI
 /// Fallback button styles for .glass and .glassProminent on macOS versions earlier than macOS 26.
 /// Every text button is a pill (capsule), the same shape as the mode and preset selectors.
 struct AdaptiveGlassButtonStyle: PrimitiveButtonStyle {
+    var shape: ButtonBorderShape = .capsule
     func makeBody(configuration: Configuration) -> some View {
         if #available(macOS 26.0, *) {
-            Button(configuration).buttonStyle(SwiftUI.GlassButtonStyle()).buttonBorderShape(.capsule)
+            Button(configuration).buttonStyle(SwiftUI.GlassButtonStyle()).buttonBorderShape(shape)
         } else {
-            Button(configuration).buttonStyle(.bordered).buttonBorderShape(.capsule)
+            Button(configuration).buttonStyle(.bordered).buttonBorderShape(shape)
         }
     }
 }
 
 struct AdaptiveGlassProminentButtonStyle: PrimitiveButtonStyle {
+    var shape: ButtonBorderShape = .capsule
     func makeBody(configuration: Configuration) -> some View {
         if #available(macOS 26.0, *) {
-            Button(configuration).buttonStyle(SwiftUI.GlassProminentButtonStyle()).buttonBorderShape(.capsule)
+            Button(configuration).buttonStyle(SwiftUI.GlassProminentButtonStyle()).buttonBorderShape(shape)
         } else {
-            Button(configuration).buttonStyle(.borderedProminent).buttonBorderShape(.capsule)
+            Button(configuration).buttonStyle(.borderedProminent).buttonBorderShape(shape)
         }
     }
 }
 
 extension PrimitiveButtonStyle where Self == AdaptiveGlassButtonStyle {
     static var glass: AdaptiveGlassButtonStyle { AdaptiveGlassButtonStyle() }
+    static func glass(_ shape: ButtonBorderShape) -> AdaptiveGlassButtonStyle { AdaptiveGlassButtonStyle(shape: shape) }
 }
 
 extension PrimitiveButtonStyle where Self == AdaptiveGlassProminentButtonStyle {
     static var glassProminent: AdaptiveGlassProminentButtonStyle { AdaptiveGlassProminentButtonStyle() }
+    static func glassProminent(_ shape: ButtonBorderShape) -> AdaptiveGlassProminentButtonStyle { AdaptiveGlassProminentButtonStyle(shape: shape) }
 }
 
 // MARK: - View Modifiers for Glass Effects

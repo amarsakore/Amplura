@@ -9,7 +9,7 @@ import Foundation
 enum SoundPermission {
     enum Status { case allowed, denied, undecided }
 
-    private typealias Preflight = @convention(c) (CFString, CFDictionary?) -> Int
+    private typealias Preflight = @convention(c) (CFString, CFDictionary?) -> CInt
     private typealias Request = @convention(c) (CFString, CFDictionary?, @escaping (Bool) -> Void) -> Void
 
     private static let service = "kTCCServiceAudioCapture" as CFString

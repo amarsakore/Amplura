@@ -20,26 +20,39 @@ final class Recorder: ObservableObject {
 
     private let queue = DispatchQueue(label: "amplura.record", qos: .userInitiated)
     private var session: Session?
+    private var generation = 0
 
     var isRecording: Bool { source != nil }
 
     func start(_ source: String, name: String, scope: TapInput.Scope) {
         guard self.source == nil else { return }
+        generation += 1
+        let gen = generation
         self.source = source
         self.name = name
         began = Date()
         last = nil
         problem = nil
-        let began = began
         queue.async { [self] in
             do {
                 // A tap whose format changes would keep writing at the old rate: the file ends there.
                 let new = try Session(scope: scope, to: Self.newFile(name), queue: queue, onFormat: {
-                    DispatchQueue.main.async { if self.began == began { self.stop() } }  // this recording, not a newer one
+                    DispatchQueue.main.async { if self.generation == gen { self.stop() } }
+                }, onError: { [weak self] message in
+                    DispatchQueue.main.async {
+                        guard let self, self.generation == gen else { return }
+                        self.stop()
+                        self.problem = message
+                    }
                 })
+                guard self.generation == gen else { _ = new.finish(); return }
                 session = new
             } catch {
-                DispatchQueue.main.async { self.source = nil; self.problem = "Couldn't start recording" }
+                DispatchQueue.main.async {
+                    guard self.generation == gen else { return }
+                    self.source = nil
+                    self.problem = "Couldn't start recording"
+                }
             }
         }
     }
@@ -49,11 +62,17 @@ final class Recorder: ObservableObject {
 
     func stop(wait: Bool = false) {
         guard source != nil else { return }
+        generation += 1
+        let gen = generation
         source = nil
         let finish = { [self] in
             let url = session?.finish()
             session = nil
-            DispatchQueue.main.async { self.last = url; if url == nil { self.problem = "Nothing was played, so there's no recording" } }
+            DispatchQueue.main.async {
+                guard self.generation == gen else { return }
+                self.last = url
+                if url == nil { self.problem = "Nothing was played, so there's no recording" }
+            }
         }
         if wait { queue.sync(execute: finish) } else { queue.async(execute: finish) }
     }
@@ -80,9 +99,11 @@ final class Recorder: ObservableObject {
         private let buffer = StereoBuffer()
         private let list = AudioBufferList.allocate(maximumBuffers: 2)
         private var written = 0
+        private let onError: (String) -> Void
 
-        init(scope: TapInput.Scope, to url: URL, queue: DispatchQueue, onFormat: @escaping () -> Void) throws {
+        init(scope: TapInput.Scope, to url: URL, queue: DispatchQueue, onFormat: @escaping () -> Void, onError: @escaping (String) -> Void) throws {
             self.url = url
+            self.onError = onError
             input = try TapInput(scope, mutes: false, values: .untouched, units: [], control: queue, onFirst: {}, onFormat: onFormat)
             let rate = input.ring.rate
             reader = RingReader(input.ring, outputRate: rate, queue: 0, sameClock: true)
@@ -92,14 +113,22 @@ final class Recorder: ObservableObject {
                                                     mFormatFlags: kAudioFormatFlagsNativeFloatPacked | kAudioFormatFlagIsNonInterleaved,
                                                     mBytesPerPacket: 4, mFramesPerPacket: 1, mBytesPerFrame: 4, mChannelsPerFrame: 2, mBitsPerChannel: 32, mReserved: 0)
             func check(_ status: OSStatus) throws { if status != noErr { throw SoundError(status: status, what: "Recording") } }
-            try check(ExtAudioFileCreateWithURL(url as CFURL, kAudioFileM4AType, &aac, nil, AudioFileFlags.eraseFile.rawValue, &file))
-            guard let file else { throw SoundError(status: kAudioFileUnspecifiedError, what: "Recording") }
-            try check(ExtAudioFileSetProperty(file, kExtAudioFileProperty_ClientDataFormat, UInt32(MemoryLayout<AudioStreamBasicDescription>.size), &plain))
-            var converter: AudioConverterRef?, size = UInt32(MemoryLayout<AudioConverterRef>.size), bits: UInt32 = 256_000
-            if ExtAudioFileGetProperty(file, kExtAudioFileProperty_AudioConverter, &size, &converter) == noErr, let converter,
-               AudioConverterSetProperty(converter, kAudioConverterEncodeBitRate, 4, &bits) == noErr {
-                var none: UnsafeRawPointer?  // the file has to hear that its converter changed
-                ExtAudioFileSetProperty(file, kExtAudioFileProperty_ConverterConfig, UInt32(MemoryLayout<UnsafeRawPointer?>.size), &none)
+            var created = false
+            do {
+                try check(ExtAudioFileCreateWithURL(url as CFURL, kAudioFileM4AType, &aac, nil, AudioFileFlags.eraseFile.rawValue, &file))
+                created = true
+                guard let file else { throw SoundError(status: kAudioFileUnspecifiedError, what: "Recording") }
+                try check(ExtAudioFileSetProperty(file, kExtAudioFileProperty_ClientDataFormat, UInt32(MemoryLayout<AudioStreamBasicDescription>.size), &plain))
+                var converter: AudioConverterRef?, size = UInt32(MemoryLayout<AudioConverterRef>.size), bits: UInt32 = 256_000
+                if ExtAudioFileGetProperty(file, kExtAudioFileProperty_AudioConverter, &size, &converter) == noErr, let converter,
+                   AudioConverterSetProperty(converter, kAudioConverterEncodeBitRate, 4, &bits) == noErr {
+                    var none: UnsafeRawPointer?  // the file has to hear that its converter changed
+                    ExtAudioFileSetProperty(file, kExtAudioFileProperty_ConverterConfig, UInt32(MemoryLayout<UnsafeRawPointer?>.size), &none)
+                }
+            } catch {
+                if let file { ExtAudioFileDispose(file); self.file = nil }
+                if created { try? FileManager.default.removeItem(at: url) }
+                throw error
             }
             let timer = DispatchSource.makeTimerSource(queue: queue)
             timer.schedule(deadline: .now() + 0.1, repeating: 0.1, leeway: .milliseconds(30))
@@ -124,7 +153,13 @@ final class Recorder: ObservableObject {
                 reader.take(into: s, frames: frames)
                 list[0] = AudioBuffer(mNumberChannels: 1, mDataByteSize: UInt32(frames * 4), mData: UnsafeMutableRawPointer(s.l))
                 list[1] = AudioBuffer(mNumberChannels: 1, mDataByteSize: UInt32(frames * 4), mData: UnsafeMutableRawPointer(s.r))
-                guard ExtAudioFileWrite(file, UInt32(frames), list.unsafePointer) == noErr else { return }
+                let status = ExtAudioFileWrite(file, UInt32(frames), list.unsafePointer)
+                guard status == noErr else {
+                    timer?.cancel()
+                    timer = nil
+                    onError("Couldn't keep recording")
+                    return
+                }
                 written += frames
             }
         }
