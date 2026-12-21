@@ -232,9 +232,9 @@ final class Chain {
         }
         var made: Spatializer?, swaps = false
         if new.spatial != spatialKind {  // starting an engine takes a while, so it's done here
-            spatialKind = new.spatial
             swaps = true
             made = new.spatial == 0 ? nil : Spatializer(rate: rate, kind: new.spatial)
+            spatialKind = (new.spatial == 0 || made != nil) ? new.spatial : 0
         }
         return Prepared(values: new, coefficients: coefficients, used: used, spatializer: made, swapsSpatial: swaps)
     }
@@ -367,7 +367,7 @@ final class Chain {
     }
 
     @inline(__always) private static func flush(_ v: SIMD2<Float>) -> SIMD2<Float> {
-        SIMD2(abs(v.x) < 1e-15 ? 0 : v.x, abs(v.y) < 1e-15 ? 0 : v.y)
+        SIMD2(!v.x.isFinite || abs(v.x) < 1e-15 ? 0 : v.x, !v.y.isFinite || abs(v.y) < 1e-15 ? 0 : v.y)
     }
 
     private func equalize(_ s: Stereo, _ n: Int) {
@@ -402,7 +402,7 @@ final class Chain {
     }
 
     @inline(__always) private static func flush(_ v: SIMD2<Double>) -> SIMD2<Double> {
-        SIMD2(abs(v.x) < 1e-20 ? 0 : v.x, abs(v.y) < 1e-20 ? 0 : v.y)
+        SIMD2(!v.x.isFinite || abs(v.x) < 1e-20 ? 0 : v.x, !v.y.isFinite || abs(v.y) < 1e-20 ? 0 : v.y)
     }
 
     /// Volume and balance, gliding over ~14 ms, and the limiter, which looks ahead so the level is
@@ -444,6 +444,7 @@ final class Chain {
 
     /// Last resort, for the few samples the limiter doesn't catch in time.
     @inline(__always) private static func softClip(_ x: Float) -> Float {
+        guard x.isFinite else { return 0 }
         let a = abs(x)
         if a <= 1 { return x }
         return x < 0 ? -1 : 1

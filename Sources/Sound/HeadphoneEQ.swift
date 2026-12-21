@@ -19,9 +19,15 @@ struct HeadphoneProfile: Codable, Equatable {
                 guard let i = words.firstIndex(of: word), i + 1 < words.count else { return nil }
                 return Double(words[i + 1])
             }
-            if words.first == "Preamp:" { preamp = words.count > 1 ? Double(words[1]) ?? 0 : 0; continue }
+            if words.first == "Preamp:" {
+                if words.count > 1, let value = Double(words[1]), value.isFinite { preamp = value } else { preamp = 0 }
+                continue
+            }
             guard words.first == "Filter", let on = words.firstIndex(of: "ON"), on + 1 < words.count,
-                  let hz = number(after: "Fc"), let gain = number(after: "Gain") else { continue }
+                  let hz = number(after: "Fc"), hz.isFinite, hz > 0,
+                  let gain = number(after: "Gain"), gain.isFinite else { continue }
+            let q = number(after: "Q") ?? 0.7
+            guard q.isFinite, q > 0 else { continue }
             let kind: EQFilter.Kind
             switch words[on + 1] {
             case "PK", "PEQ": kind = .peak
@@ -29,11 +35,11 @@ struct HeadphoneProfile: Codable, Equatable {
             case "HSC", "HS", "HSQ": kind = .highShelf
             default: continue
             }
-            filters.append(EQFilter(kind: kind, hz: hz, gain: max(-30, min(30, gain)), q: number(after: "Q") ?? 0.7))
+            filters.append(EQFilter(kind: kind, hz: hz, gain: max(-30, min(30, gain)), q: q))
         }
         guard !filters.isEmpty else { return nil }
         filters = Array(filters.prefix(14))  // what the chain has room for beside the equalizer
-        preamp = max(-30, min(12, preamp))
+        preamp = preamp.isFinite ? max(-30, min(12, preamp)) : 0
     }
 }
 

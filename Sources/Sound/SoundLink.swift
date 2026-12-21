@@ -15,9 +15,15 @@ enum SoundLink {
         case "output": sound.devices.first { same($0.name, parts.first) || same(AppModel.shared.buds.name(of: $0), parts.first) }.map(mixer.select)
         case "volume" where parts.count == 1: level(parts[0]).map(sound.setVolume)
         case "volume" where parts.count == 2:
-            if let id = app(parts[0]), let level = level(parts[1]) { mixer.edit(app: id) { $0.volume = level; $0.muted = false } }
+            if let id = app(parts[0]), let level = level(parts[1]) {
+                if mixer.timedMutes[id] != nil { mixer.endMute(id) }
+                mixer.edit(app: id) { $0.volume = level; $0.muted = false }
+            }
         case "mute" where parts.isEmpty: sound.toggleMute()
-        case "mute": app(parts[0]).map { id in mixer.edit(app: id) { $0.muted.toggle() } }
+        case "mute":
+            app(parts[0]).map { id in
+                if mixer.timedMutes[id] != nil { mixer.endMute(id) } else { mixer.edit(app: id) { $0.muted.toggle() } }
+            }
         default: break
         }
     }

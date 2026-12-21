@@ -921,6 +921,7 @@ final class OppoDriver: BudsDriver {
                 (hz: Int(p[i + n * 3]) | Int(p[i + n * 3 + 1]) << 8, gain: Int(Int8(bitPattern: p[i + n * 3 + 2])))
             }
             i += count * 3
+            guard minGain < maxGain else { continue }
             result.append(CustomEQ(id: id, name: name.isEmpty ? "Custom" : name, minGain: minGain, maxGain: maxGain,
                                    bands: bands))
         }

@@ -81,11 +81,11 @@ final class AppModel: ObservableObject {
     }
 
     private func observeBattery() {
-        buds.$state.map { [$0.left, $0.right, $0.single] }.removeDuplicates().receive(on: DispatchQueue.main)
+        buds.$state.map(\.batteriesInUse).removeDuplicates().receive(on: DispatchQueue.main)
             .sink { [weak self] batteries in
                 guard let self else { return }
-                let level = batteries.compactMap { $0?.level }.min()
-                let charging = batteries.contains { $0?.charging == true }
+                let level = batteries.map(\.level).min()
+                let charging = batteries.contains(where: \.charging)
                 self.lowBattery.update(level: level, charging: charging, deviceName: self.buds.title)
             }
             .store(in: &observers)

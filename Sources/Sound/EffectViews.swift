@@ -419,7 +419,7 @@ private struct GainSlider: View {
 
     var body: some View {
         GeometryReader { geo in
-            let knob: CGFloat = 12, h = geo.size.height - knob, y = { (v: Double) in knob / 2 + h * CGFloat(12 - v) / 24 }
+            let knob: CGFloat = 12, h = geo.size.height - knob, safeH = max(h, 1), y = { (v: Double) in knob / 2 + safeH * CGFloat(12 - v) / 24 }
             ZStack(alignment: .top) {
                 Capsule().fill(Color.primary.opacity(0.1)).frame(width: 4)
                 Capsule().fill(Color.accentColor).frame(width: 4, height: abs(y(value) - y(0))).offset(y: min(y(value), y(0)))
@@ -429,6 +429,7 @@ private struct GainSlider: View {
             .frame(maxWidth: .infinity)
             .contentShape(Rectangle())
             .gesture(DragGesture(minimumDistance: 0).onChanged { drag in
+                guard h > 0 else { return }
                 let fraction = min(max((drag.location.y - knob / 2) / h, 0), 1), new = (Double(12 - fraction * 24) * 2).rounded() / 2
                 if new != value { set(new) }
             })

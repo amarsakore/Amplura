@@ -255,6 +255,7 @@ struct AmpluraMenu: View {
             Divider()
             if let update = updates.available {
                 Button("Update to \(update.version)") { updates.promptAndInstall() }
+                    .disabled(updates.install == .downloading || updates.install == .installing)
             } else {
                 Button(updates.checking ? "Checking for Updates…" : "Check for Updates") { updates.check() }.disabled(updates.checking)
             }

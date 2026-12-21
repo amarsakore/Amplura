@@ -172,7 +172,7 @@ struct GestureSettings: View {
 
     var body: some View {
         let sides = EarSide.allCases.filter { buds.gestures[$0] != nil }
-        let side = sides.first { $0.rawValue == UInt8(gestureSide) } ?? sides.first ?? .left
+        let side = UInt8(exactly: gestureSide).flatMap { value in sides.first { $0.rawValue == value } } ?? sides.first ?? .left
         Section {
             if buds.canStopGestures {
                 Toggle(isOn: Binding(get: { buds.gesturesPaused },
