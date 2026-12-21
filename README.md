@@ -89,8 +89,8 @@ has. Click ↔ for the full panel, with every app, the effects and all earbud co
 
 | Effect | What it does |
 |---|---|
-| **Booster** | Makes an output or an app louder with one click. You choose how much: 125, 150, 175 or 200% |
-| **Extra loud** | Plays an app that's too quiet at 2, 3 or 4 times its normal level |
+| **Booster** | Makes the Mac output louder with one click. You choose how much: 125, 150, 175 or 200% |
+| **Extra loud** | Plays an app that's too quiet at 2, 3 or 4 times its normal level, from its row button or Effects |
 | **Equalizer** | 10 bands and 23 presets. You can save your own presets too |
 | **Headphone EQ** | Corrects the sound of your headphones, with a profile for your model from the [AutoEq](https://github.com/jaakkopasanen/AutoEq) collection or from a file |
 | **Even volume** | Makes loud parts quieter and quiet parts louder. Useful for films at night, or podcasts where one person is quieter |
@@ -150,7 +150,7 @@ has. Click ↔ for the full panel, with every app, the effects and all earbud co
 There are excellent sound apps for the Mac. As far as we know, no other one has both a volume for each app and controls
 for earbuds from many brands.
 
-| | **Amplura 3.2** | SoundSource 6.3 | eqMac 1.9 | Boom 3D 3.0 | FineTune 1.9 | AirBuddy 3 |
+| | **Amplura 3.3** | SoundSource 6.3 | eqMac 1.9 | Boom 3D 3.0 | FineTune 1.9 | AirBuddy 3 |
 |---|:---:|:---:|:---:|:---:|:---:|:---:|
 | **Price** | **Free, MIT** | Paid, free trial | Free; Pro from $3 a month or $40 once | Paid, 15-day trial | Free, GPL-3.0 | $20 |
 | Each app's volume | ✅ | ✅ | Pro | ✅ | ✅ | – |
@@ -329,6 +329,7 @@ Version 3.2.0 was tested with simulated Bluetooth devices, with real sound, and 
 | Version 3.2.1 fixes: standalone and simulated checks for framing, NaN handling, Audio Units, settings decoding, groups, timed mutes, watchdog and updater | 65 checks passed |
 | Version 3.2.2 fixes: standalone checks for frame parsing, OPPO driver state, updater URLs, IOBluetooth guards, BLE cleanup, hotkeys, permissions and links | 25 checks passed |
 | Version 3.2.3 fixes: standalone checks for quick configs, routing cancellation, AutoEq parsing, write guards, and brand drivers | 17 checks passed |
+| Version 3.3.0: standalone checks for per-app Boost migration into Extra loud and quick config apply | 7 checks passed |
 
 | Read more | |
 |---|---|
