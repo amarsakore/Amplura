@@ -49,6 +49,8 @@ final class Spatializer {
     private let right: Int
     /// Each speaker's level now, gliding to 1 or 0 as it's switched on or off.
     private let speakerGain: UnsafeMutablePointer<Float>  // plain memory: an array here could copy itself on the audio thread
+    /// Silence for `drain`, left and right, `most` frames each.
+    private let quiet: UnsafeMutablePointer<Float>
 
     init?(rate: Double, kind: Int, latency: Int? = nil) {
         let room = Room(rawValue: (kind - 1) % 3) ?? .room, mode = Mode(rawValue: (kind - 1) / 3) ?? .natural
@@ -65,6 +67,8 @@ final class Spatializer {
         bass.initialize(repeating: 0, count: 2 * Self.bassLength)
         speakerGain = .allocate(capacity: Self.speakers.count)
         speakerGain.initialize(repeating: 1, count: Self.speakers.count)
+        quiet = .allocate(capacity: 2 * Self.most)
+        quiet.initialize(repeating: 0, count: 2 * Self.most)
         // Late enough for the sides and back to be heard apart from the front, short of an echo.
         late = [0.005, 0.006, 0.010, 0.011].map { min(Self.apartLength - 1, Int($0 * rate)) }
         treble = 1 - expf(-2 * .pi * 7000 / Float(rate))
@@ -118,6 +122,20 @@ final class Spatializer {
         apart.deallocate()
         bass.deallocate()
         speakerGain.deallocate()
+        quiet.deallocate()
+    }
+
+    /// Plays silence through without it being heard, so the room's echo and the delays are empty before
+    /// the sound comes back: otherwise it would start with the end of what played before. Allocates nothing.
+    func drain(frames: Int, speakers: UInt8) {
+        let silence = Stereo(l: quiet, r: quiet + Self.most)
+        var done = 0
+        while done < frames {
+            let n = min(Self.most, frames - done)
+            memset(quiet, 0, 2 * Self.most * MemoryLayout<Float>.size)  // what came out last time
+            process(silence, frames: n, mix: 1, bassGain: 1, speakers: speakers)
+            done += n
+        }
     }
 
     /// Replaces the sound in `s` with the 3D version, `mix` of the way (0 leaves it as it was), with

@@ -293,7 +293,12 @@ final class BudsController: NSObject, ObservableObject, BudsLink, IOBluetoothRFC
     }
 
     func setGoldenSound(_ on: Bool) { driver?.setGoldenSound(on) }
-    func setSwitch(_ setting: BudsSwitch, _ on: Bool) { driver?.setSwitch(setting, on) }
+    /// Called when a switch is changed by hand: from the panel, Settings or the command line.
+    var onSwitch: ((BudsSwitch, Bool) -> Void)?
+    func setSwitch(_ setting: BudsSwitch, _ on: Bool) {
+        driver?.setSwitch(setting, on)
+        onSwitch?(setting, on)
+    }
     func setPromptVolume(_ level: Int) { driver?.setPromptVolume(level) }
     var holdModeChoices: [HoldMode] { driver?.holdModeChoices ?? [] }
     var holdModeMinimum: Int { driver?.holdModeMinimum ?? 1 }

@@ -61,6 +61,7 @@ final class AmpluraDelegate: NSObject, NSApplicationDelegate {
         SoundController.shared.start()
         InputController.shared.start()
         AlertController.shared.start()
+        connect3D(Mixer.shared, AppModel.shared.buds)
         Mixer.shared.start()
         AppModel.shared.start()
         let model = AppModel.shared, sound = SoundController.shared
@@ -70,6 +71,23 @@ final class AmpluraDelegate: NSObject, NSApplicationDelegate {
         }
         Mixer.shared.onTogglePanel = { Self.panel?.toggle() }
     }
+
+    /// Only one 3D at a time: Amplura's or the earbuds' own. Switching one on by hand switches the other off.
+    private func connect3D(_ mixer: Mixer, _ buds: BudsController) {
+        mixer.earbuds = { device in
+            let here = buds.isOutput(device)
+            return (here, here && buds.state.switches[.spatialAudio] == true)
+        }
+        mixer.stopEarbuds3D = { buds.setSwitch(.spatialAudio, false) }
+        buds.onSwitch = { setting, on in
+            guard setting == .spatialAudio, on, let device = SoundController.shared.current, buds.isOutput(device) else { return }
+            mixer.earbuds3DSwitchedOn(device)
+        }
+        buds.$state.map { $0.switches[.spatialAudio] }.removeDuplicates().dropFirst()
+            .sink { _ in DispatchQueue.main.async { mixer.replan() } }.store(in: &observers)
+    }
+
+    private var observers: Set<AnyCancellable> = []
 
     func application(_ application: NSApplication, open urls: [URL]) { urls.forEach(SoundLink.open) }
 

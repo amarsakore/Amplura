@@ -131,7 +131,9 @@ struct SourceSettings: Codable, Equatable {
 
     /// `turnedDown` is how far the output's own volume is below its loudest, in decibels, and `quieter`
     /// what's left of the level while the app steps back.
-    func values(boostGain: Double, silent: Bool = false, fade: Bool = false, turnedDown: Double = 0, quieter: Double = 1) -> ChainValues {
+    /// `spatial` is whether 3D can be used where it plays: on headphones, and not on earbuds making their own.
+    func values(boostGain: Double, silent: Bool = false, fade: Bool = false, turnedDown: Double = 0, quieter: Double = 1,
+                spatial spatialAllowed: Bool = true) -> ChainValues {
         var v = ChainValues()
         let level = level
         // Below 100% the slider follows the ear; above it, 200% is twice the sound.
@@ -164,13 +166,16 @@ struct SourceSettings: Codable, Equatable {
         if let crossfeed, crossfeed.on { v.cross = crossfeed.amount }
         // Switched off it stays ready at none of the way, so switching it back is at once and doesn't
         // make the sound start again; taking it out of the effects lets go of it.
-        if let spatial {
+        if spatialAllowed, let spatial {
             let on = spatial.on && spatial.amount > 0.005
             v.spatial = Spatializer.kind(Spatializer.Room(rawValue: spatial.room) ?? .room, Spatializer.Mode(rawValue: spatial.mode) ?? .natural)
             v.spatialAmount = on ? Float(min(1, spatial.amount)) : 0
             v.spatialBass = Float(pow(10, spatial.bass / 20))
             v.spatialSpeakers = spatial.speakerMask
-            if on { v.cross = 0 }  // they'd do the same work twice
+            if on {
+                v.cross = 0  // they'd do the same work twice
+                v.loud = true  // it adds bass, treble and a room, so the limiter keeps the same room to spare as for a boost
+            }
         }
         if let balance, balance.on, abs(balance.value) > 0.005 {
             let b = Float(balance.value)

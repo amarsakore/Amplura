@@ -19,7 +19,9 @@ struct BigPanel: View {
                 VStack(spacing: 0) {
                     SystemSection(sound: sound, buds: buds, mixer: mixer, view: view)
                     AppsSection(mixer: mixer, view: view)
-                    if sound.current != nil { SpatialSection(sound: sound, mixer: mixer, view: view).transition(.opacity) }
+                    if let current = sound.current, mixer.isHeadphones(current) {  // it's made for headphones
+                        SpatialSection(sound: sound, mixer: mixer, view: view).transition(.opacity)
+                    }
                     if budsHere { BudsSection(buds: buds, sound: sound).transition(.opacity) }
                 }
             }
@@ -202,7 +204,12 @@ private struct SourceRow<Icon: View, Device: View>: View {
                             .buttonStyle(.plain)
                             .help(muted ? "Unmute" : "Mute")
                             .accessibilityLabel(muted ? "Unmute \(name)" : "Mute \(name)")
-                        } else { Color.clear }
+                        } else {  // the same icon, so every slider has one before it
+                            Image(systemName: muted ? symbol.muted : symbol.on, variableValue: level.wrappedValue)
+                                .font(.system(size: 11, weight: .semibold))
+                                .foregroundStyle(.secondary)
+                                .accessibilityHidden(true)
+                        }
                     }
                     .frame(width: Grid.button, height: Grid.button)
                     Slider(value: level, in: 0...1, onEditingChanged: drag)
@@ -481,15 +488,18 @@ private struct SpatialSection: View {
 
     var body: some View {
         Following(mixer.state(output: sound.current?.uid ?? "")) { state in
-            let spatial = state.settings.spatial, on = spatial?.on == true
+            // While the earbuds make their own, Amplura's isn't used: only one at a time.
+            let spatial = state.settings.spatial, byEarbuds = mixer.earbuds3D, on = spatial?.on == true && !byEarbuds
             VStack(spacing: PanelStyle.rowGap) {
-                SourceRow(id: Self.id, name: "3D Sound", detail: Text(on ? spatial!.summary : "Off"), dimmed: !on, hasMeter: false,
+                SourceRow(id: Self.id, name: "3D Sound", detail: Text(byEarbuds ? "Earbuds' 3D is on" : on ? spatial!.summary : "Off"),
+                          dimmed: !on, hasMeter: false,
                           level: Binding(get: { spatial?.amount ?? 1 }, set: { value in change { $0.amount = value; $0.on = value > 0.005 } }),
                           percent: Int(((spatial?.amount ?? 1) * 100).rounded()), hasVolume: true, muted: !on,
-                          canMute: false, mute: {},
+                          symbol: ("person.wave.2.fill", "person.wave.2"), canMute: false, mute: {},
                           toggle: RoundToggle(symbol: "cube.transparent", on: on, label: "3D Sound",
-                                              help: on ? "3D Sound on: speakers around you" : "3D Sound off. Puts speakers around you when on.") {
-                              change { $0.on = !on }
+                                              help: byEarbuds ? "The earbuds' own 3D audio is on. Switching this on switches theirs off."
+                                                  : on ? "3D Sound on: speakers around you" : "3D Sound off. Puts speakers around you when on.") {
+                              if on { change { $0.on = false } } else if let uid = sound.current?.uid { mixer.switchOn3D(output: uid) }
                           },
                           effects: (active: on, bypassed: false), view: view) {
                     RowSymbol("cube.transparent")

@@ -40,6 +40,13 @@ struct SoundDevice: Identifiable, Equatable {
         }
     }
 
+    /// Worn on the head, told by the same signs as the icon: what 3D Sound is made for. A Bluetooth device
+    /// that says it's a speaker isn't, whatever its name.
+    var isHeadphones: Bool {
+        guard ["headphones", "earbuds", "airpods", "airpodspro", "airpodsmax"].contains(symbol) else { return false }
+        return !isBluetooth || !BudsAudio.isSpeaker(uid: uid)
+    }
+
     var inputSymbol: String {
         switch transport {
         case kAudioDeviceTransportTypeBuiltIn: return "laptopcomputer"

@@ -147,6 +147,12 @@ final class Chain {
     private var spatializer: Spatializer?
     private var spatialKind = 0
     private var spatialMix: Float = 0
+    /// Frames of silence still to play through the 3D engine once it's all the way off.
+    private var draining = 0
+    /// How long 3D takes to fade in or out, in seconds.
+    static let spatialFade = 0.05
+    /// Longer than the hall's echo.
+    private static let drainTime = 4.0
 
     // Where each number is now and where it's going.
     private let mix: UnsafeMutablePointer<Float>       // gain·preamp by side: ll rr lr rl, then their targets
@@ -235,6 +241,28 @@ final class Chain {
 
     func set(_ new: ChainValues) { _ = apply(prepare(new)) }
 
+    /// When going to `new` changes or removes a 3D engine that can be heard: the values to go through
+    /// first, the same with the 3D at none, so it fades out instead of stopping at once, which clicks.
+    /// Call from the thread that calls `prepare`.
+    func quietFirst(_ new: ChainValues) -> ChainValues? {
+        guard spatialKind != 0, new.spatial != spatialKind, values.spatialAmount > 0 else { return nil }
+        var quiet = values
+        quiet.spatialAmount = 0
+        return quiet
+    }
+
+    /// Goes to `new`, from the thread that calls `prepare`; `audio` runs its work where `process` runs.
+    /// A 3D engine that's heard fades out before it changes, which waits about 70 ms.
+    func change(to new: ChainValues, audio: (() -> Leftovers) -> Leftovers) -> Leftovers {
+        if let quiet = quietFirst(new) {
+            let prepared = prepare(quiet)
+            _ = audio { self.apply(prepared) }
+            Thread.sleep(forTimeInterval: Self.spatialFade + 0.02)
+        }
+        let prepared = prepare(new)
+        return audio { self.apply(prepared) }
+    }
+
     func apply(_ new: Prepared) -> Leftovers {
         if let c = new.coefficients {
             for i in 0..<5 * Self.maxFilters { filters[5 * Self.maxFilters + i] = c[i] }
@@ -244,7 +272,8 @@ final class Chain {
         var oldSpatial: Spatializer?
         if new.swapsSpatial {
             oldSpatial = spatializer
-            if spatializer == nil { spatialMix = 0 }  // a new room or mode goes on as loud; only the first fades in
+            spatialMix = 0  // a new engine always fades in; `change` lets the old one fade out first
+            draining = 0
             spatializer = new.spatializer
         }
         let old = values
@@ -263,10 +292,16 @@ final class Chain {
         // First, so the equalizers can still shape what it makes. It glides to how much is wanted,
         // switching on and off as well, and costs nothing once it's all the way off.
         let wanted = values.spatialAmount
-        if let spatializer, spatialMix > 0 || wanted > 0 {
-            let step = Float(frames) / Float(0.05 * rate)
-            spatialMix = spatialMix < wanted ? min(wanted, spatialMix + step) : max(wanted, spatialMix - step)
-            spatializer.process(s, frames: frames, mix: spatialMix, bassGain: values.spatialBass, speakers: values.spatialSpeakers)
+        if let spatializer {
+            if spatialMix > 0 || wanted > 0 {
+                let step = Float(frames) / Float(Self.spatialFade * rate)
+                spatialMix = spatialMix < wanted ? min(wanted, spatialMix + step) : max(wanted, spatialMix - step)
+                spatializer.process(s, frames: frames, mix: spatialMix, bassGain: values.spatialBass, speakers: values.spatialSpeakers)
+                draining = spatialMix > 0 ? 0 : Int(Self.drainTime * rate)
+            } else if draining > 0 {
+                spatializer.drain(frames: frames, speakers: values.spatialSpeakers)
+                draining -= frames
+            }
         }
         var done = 0
         while done < frames {

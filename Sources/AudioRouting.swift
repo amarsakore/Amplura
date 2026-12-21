@@ -1,6 +1,7 @@
 import Combine
 import CoreAudio
 import Foundation
+import IOBluetooth
 
 /// CoreAudio helpers for the buds' output device: is the Mac playing to them, and make them the
 /// default output again after they're brought back to this Mac.
@@ -45,6 +46,20 @@ enum BudsAudio {
                                                           on: .global(qos: .utility)) {
         cacheLock.withLock { cache = [:]; cacheGeneration += 1 }
     }
+
+    /// Whether a Bluetooth output says it's a speaker, by its device class. Its UID starts with its address.
+    /// Kept, as that doesn't change; it's read from what the Mac knows about the device, without a connection.
+    static func isSpeaker(uid: String) -> Bool {
+        let address = String(uid.prefix(17))
+        guard address.count == 17, address.filter({ $0 == "-" || $0 == ":" }).count == 5 else { return false }
+        if let known = speakerLock.withLock({ speakers[address] }) { return known }
+        let speaker = IOBluetoothDevice(addressString: address)?.isSpeaker ?? false
+        speakerLock.withLock { speakers[address] = speaker }
+        return speaker
+    }
+
+    private static let speakerLock = NSLock()
+    private static var speakers: [String: Bool] = [:]
 
     /// Whether anything on this Mac is currently streaming to the device.
     static func isRunning(_ id: AudioDeviceID) -> Bool {
