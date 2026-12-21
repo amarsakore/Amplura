@@ -91,12 +91,13 @@ private struct FittingScroll<Content: View>: View {
     private final class Measured: ObservableObject { @Published var height: CGFloat = 0 }
 
     var body: some View {
+        let safeRoom = max(0, room)
         let inner = content().onGeometryChange(for: CGFloat.self) { $0.size.height } action: { measured.height = $0 }
-        if measured.height > room {
-            ScrollView { inner }.scrollIndicators(.automatic).frame(height: room)
-        } else {
-            inner
-        }
+        let needsScroll = measured.height > safeRoom
+        ScrollView { inner }
+            .scrollIndicators(.automatic)
+            .scrollDisabled(!needsScroll)
+            .frame(height: measured.height == 0 ? nil : min(measured.height, safeRoom))
     }
 }
 
@@ -310,6 +311,7 @@ struct MenuPill<Items: View>: View {
 
 struct MenuContents: Equatable {
     var devices: [SoundDevice] = []
+    var hiddenDevices: [SoundDevice] = []
     var hidden: Set<String> = []
     var groups: [OutputGroup] = []
     var choice: String?
@@ -434,7 +436,7 @@ private struct SystemSection: View {
     }
 
     private func contents(_ choice: String?) -> MenuContents {
-        .init(devices: sound.devices, hidden: mixer.hiddenOutputs, groups: mixer.groups, choice: choice, buds: buds.title)
+        .init(devices: sound.devices, hiddenDevices: sound.hidden, hidden: mixer.hiddenOutputs, groups: mixer.groups, choice: choice, buds: buds.title)
     }
 
     private var microphone: some View { Following(input.level, content: microphone) }
@@ -635,7 +637,14 @@ private struct GroupEditor: View {
                         Text("Leads the volume").font(.panelBody).foregroundStyle(.secondary)
                     }
                     MiniSwitch("Play on \(device.name)", on: on) { on in
-                        if on { view.group?.members.append(device.uid) } else { view.group?.members.removeAll { $0 == device.uid } }
+                        if on {
+                            if var current = view.group, !current.members.contains(device.uid) {
+                                current.members.append(device.uid)
+                                view.group = current
+                            }
+                        } else {
+                            view.group?.members.removeAll { $0 == device.uid }
+                        }
                     }
                 }
             }
@@ -687,7 +696,10 @@ final class DeviceRates: ObservableObject {
 
     func set(_ rate: Double, _ device: AudioDeviceID) {
         SampleRate.set(device, rate)
-        DispatchQueue.main.asyncAfter(deadline: .now() + 0.4) { self.read(device) }
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.4) { [weak self] in
+            guard let self, self.watched == device else { return }
+            self.read(device)
+        }
     }
 }
 
@@ -903,9 +915,9 @@ private struct ConfigMenu: View {
             if !mixer.configs.isEmpty { Divider() }
             Button("Save This Setup…", action: saveAs)
             if !mixer.configs.isEmpty {
-                Menu("Replace With This Setup") { ForEach(mixer.configs) { config in Button(config.name) { mixer.saveConfig(name: config.name) } } }
+                Menu("Replace With This Setup") { ForEach(mixer.configs) { config in Button(config.name) { mixer.saveConfig(id: config.id) } } }
                 Menu("Delete") { ForEach(mixer.configs) { config in Button(config.name) { mixer.deleteConfig(config.id) } } }
-                Button("Names and Shortcuts…") { AmpluraDelegate.openSettings() }
+                Button("Names and Shortcuts…") { AmpluraDelegate.openSettings(.configs) }
             }
         }
         .help("Save devices, volumes, apps and effects together, and go back to them with a click")
@@ -1035,7 +1047,12 @@ private struct LevelMeter: NSViewRepresentable {
 }
 
 final class MeterView: NSView {
-    var source: String? { didSet { isHidden = source == nil; MeterHub.shared.add(self) } }
+    var source: String? {
+        didSet {
+            isHidden = source == nil
+            if source == nil { MeterHub.shared.remove(self) } else { MeterHub.shared.add(self) }
+        }
+    }
     private let track = CALayer(), fill = CALayer()
     private var shown: CGFloat = 0
 

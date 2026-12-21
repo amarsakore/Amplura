@@ -256,6 +256,8 @@ final class SoundController: ObservableObject {
         }
     }
 
+    func refreshVolume() { readVolume() }
+
     private func readVolume(switched: Bool = false) {
         guard !dragging else { return }
         let own = current.flatMap { OutputVolume.get($0.id) }.map(Double.init)

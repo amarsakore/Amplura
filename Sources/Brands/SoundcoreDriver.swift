@@ -216,8 +216,10 @@ final class SoundcoreDriver: BrandDriver {
             guard code == nil, let text = body.slice(10, 4)?.text else { return }
             code = text
             if let firmware = body.slice(0, 5)?.text { state.firmware = firmware }
-            if let body = unread, let model { readState(body, model) }
-            unread = nil
+            if let model {
+                if let body = unread { readState(body, model) }
+                unread = nil
+            }
             link.driverChanged()
         case Command.battery:
             guard let model, body.count >= 2, state.left != nil || state.right != nil else { return }

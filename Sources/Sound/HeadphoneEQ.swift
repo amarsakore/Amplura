@@ -63,9 +63,10 @@ final class HeadphoneCatalog: ObservableObject {
 
     private var entries: [(entry: Entry, key: String)] = []
     private static let base = "https://raw.githubusercontent.com/jaakkopasanen/AutoEq/master/results/"
+    private static let maxBytes = 5_000_000
     private let session: URLSession = {
         let config = URLSessionConfiguration.default
-        config.requestCachePolicy = .returnCacheDataElseLoad
+        config.requestCachePolicy = .useProtocolCachePolicy
         config.timeoutIntervalForRequest = 20
         return URLSession(configuration: config)
     }()
@@ -104,7 +105,8 @@ final class HeadphoneCatalog: ObservableObject {
             let end = rest.range(of: ") by ", options: .backwards)?.lowerBound ?? rest.lastIndex(of: ")")
             guard let end, !name.isEmpty else { return nil }
             let path = String(rest[..<end])
-            guard !path.contains("..") else { return nil }
+            let lower = path.lowercased()
+            guard !path.contains(".."), !lower.contains("%2e%2e"), !path.contains("?"), !path.contains("#") else { return nil }
             let source = rest.range(of: ") by ", options: .backwards).map { String(rest[$0.upperBound...]) }
                 ?? path.split(separator: "/").first.map(String.init) ?? ""
             return Entry(name: name, source: source, path: path)
@@ -135,7 +137,7 @@ final class HeadphoneCatalog: ObservableObject {
         guard let url = URL(string: Self.base + path) else { return done(nil) }
         session.dataTask(with: url) { data, response, _ in
             let ok = (response as? HTTPURLResponse)?.statusCode == 200
-            done(ok ? data.flatMap { String(data: $0, encoding: .utf8) } : nil)
+            done(ok ? data.flatMap { $0.count <= Self.maxBytes ? String(data: $0, encoding: .utf8) : nil } : nil)
         }.resume()
     }
 

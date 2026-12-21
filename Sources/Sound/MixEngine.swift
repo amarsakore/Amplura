@@ -243,7 +243,7 @@ final class MixEngine {
                     let ready = source.outputs.allSatisfy { (buses[$0]?.rounds ?? 0) > 2 }
                     if !input.mutes {
                         guard ready || Date().timeIntervalSince(strip.since) > 1 else { look(after: 0.02); break }
-                        guard input.change(scope: scope(of: source), mutes: true) else {
+                        guard let nextScope = scope(of: source), input.change(scope: nextScope, mutes: true) else {
                             fail(strip, source.id, "Couldn't mute the original sound")
                             break
                         }
@@ -267,17 +267,17 @@ final class MixEngine {
         }
     }
 
-    private func scope(of source: Source) -> TapInput.Scope {
+    private func scope(of source: Source) -> TapInput.Scope? {
         guard source.id == Self.everything else { return .apps(source.processes) }
+        guard let uid = source.outputs.first.flatMap(CA.uid), !uid.isEmpty else { return nil }
         // Apps that were taken over are played by Amplura already, and itself it must not hear.
         let taken = strips.values.filter { $0.source.id != Self.everything && $0.input?.mutes == true }.flatMap(\.source.processes)
         let own = CA.ownProcess().map { [$0] } ?? []
-        return .output(uid: source.outputs.first.flatMap(CA.uid) ?? "", except: Array(Set(own + plan.exempt + taken)).sorted())
+        return .output(uid: uid, except: Array(Set(own + plan.exempt + taken)).sorted())
     }
 
     private func keepScope(_ strip: Strip, input: TapInput) {
-        let scope = scope(of: strip.source)
-        guard scope != input.scope else { return }
+        guard let scope = scope(of: strip.source), scope != input.scope else { return }
         if !input.change(scope: scope, mutes: input.mutes) {  // another output
             detach(strip, strip.source.id)
             strip.input = nil
@@ -287,7 +287,10 @@ final class MixEngine {
     }
 
     private func makeInput(_ source: Source, mutes: Bool) throws -> TapInput {
-        try TapInput(scope(of: source), mutes: mutes, values: source.shapes ? source.values : .untouched,
+        guard let initialScope = scope(of: source) else {
+            throw SoundError(status: kAudioHardwareBadDeviceError, what: "Finding the output")
+        }
+        return try TapInput(initialScope, mutes: mutes, values: source.shapes ? source.values : .untouched,
                      units: source.shapes ? source.units : [], control: queue,
                      onFirst: { [weak self] in
                          self?.queue.async {

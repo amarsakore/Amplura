@@ -40,6 +40,7 @@ final class AppleDriver: BudsDriver {
     }
 
     override func linkClosed() {
+        generation += 1
         timer?.invalidate()
         timer = nil
         settled = .distantPast
@@ -76,6 +77,8 @@ final class AppleDriver: BudsDriver {
 
     /// The state shows the change straight away. A moment later it's read back, so if the buds have
     /// turned it down, the app shows what they really do.
+    private var generation = 0
+
     private func set(_ key: String, _ value: Int, _ change: (inout BudsState) -> Void) {
         link.note("macOS: \(key) = \(value)")
         link.setMacValue(value, for: key)
@@ -83,7 +86,11 @@ final class AppleDriver: BudsDriver {
         change(&new)
         state = new
         settled = Date() + 1.5
-        DispatchQueue.main.asyncAfter(deadline: .now() + 1.6) { [weak self] in self?.read() }
+        let gen = generation
+        DispatchQueue.main.asyncAfter(deadline: .now() + 1.6) { [weak self] in
+            guard let self, self.generation == gen else { return }
+            self.read()
+        }
     }
 
     // MARK: The model
@@ -129,12 +136,13 @@ final class AppleDriver: BudsDriver {
 
     override func setNoise(_ mode: NoiseMode, level: ANCLevel?) -> Bool {
         guard noiseModes.contains(mode) else { return false }
+        let applied: ANCLevel = (level == .adaptive && hasAdaptive) ? .adaptive : .max
         let value = switch mode {
         case .off: 1
         case .transparency: 3
-        case .anc: level == .adaptive ? 4 : 2
+        case .anc: applied == .adaptive ? 4 : 2
         }
-        set(Key.mode, value) { $0.mode = mode; if mode == .anc { $0.level = level ?? .max } }
+        set(Key.mode, value) { $0.mode = mode; if mode == .anc { $0.level = applied } }
         return true
     }
 
@@ -148,7 +156,7 @@ final class AppleDriver: BudsDriver {
     override var holdModeMinimum: Int { 2 }
 
     override func setHoldModes(_ modes: Set<HoldMode>) {
-        guard modes.count >= holdModeMinimum else { return }
+        guard modes.count >= holdModeMinimum, modes.isSubset(of: Set(holdModeChoices)) else { return }
         set(Key.holdModes, Self.holdBits.reduce(0) { modes.contains($1.mode) ? $0 | $1.bit : $0 }) { $0.holdModes = modes }
     }
 
@@ -165,7 +173,7 @@ final class AppleDriver: BudsDriver {
     override func gestureActions(for gesture: Gesture, current: GestureAction?) -> [GestureAction] { [.noiseControl, .assistant] }
 
     override func setGesture(_ action: GestureAction, for gesture: Gesture, side: EarSide) {
-        guard gesture == .hold, state.gestures[side] != nil else { return }
+        guard gesture == .hold, state.gestures[side] != nil, [.noiseControl, .assistant].contains(action) else { return }
         set(Key.hold(side), action == .assistant ? 5 : 1) { $0.gestures[side] = [.hold: action] }
     }
 

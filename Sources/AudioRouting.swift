@@ -77,11 +77,13 @@ enum BudsAudio {
     }
 
     /// The audio device appears a moment after the buds connect, so try for up to ~12 s.
-    static func makeDefaultOutput(address: String?, attempt: Int = 0, done: @escaping (Bool) -> Void) {
+    static func makeDefaultOutput(address: String?, attempt: Int = 0, cancel: (() -> Bool)? = nil, done: @escaping (Bool) -> Void) {
+        guard cancel?() != true else { done(false); return }
         if let id = outputDevice(forAddress: address), setDefaultOutput(id) { done(true); return }
         guard attempt < 8 else { done(false); return }
         DispatchQueue.main.asyncAfter(deadline: .now() + 1.5) {
-            makeDefaultOutput(address: address, attempt: attempt + 1, done: done)
+            guard cancel?() != true else { done(false); return }
+            makeDefaultOutput(address: address, attempt: attempt + 1, cancel: cancel, done: done)
         }
     }
 
@@ -131,7 +133,7 @@ enum BudsAudio {
         guard AudioObjectGetPropertyDataSize(system, &address, 0, nil, &size) == noErr else { return [] }
         var ids = [AudioDeviceID](repeating: 0, count: Int(size) / MemoryLayout<AudioDeviceID>.size)
         guard AudioObjectGetPropertyData(system, &address, 0, nil, &size, &ids) == noErr else { return [] }
-        return ids
+        return Array(ids.prefix(Int(size) / MemoryLayout<AudioDeviceID>.size))
     }
 
     private static func hasOutput(_ id: AudioDeviceID) -> Bool {

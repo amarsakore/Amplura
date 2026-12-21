@@ -142,14 +142,17 @@ extension View {
 
 /// A flat pill that brightens under the pointer, the height of the cards' round buttons.
 struct FlatPillButtonStyle: ButtonStyle {
-    func makeBody(configuration: Configuration) -> some View { Pill(configuration: configuration) }
+    var tint: Color? = nil
+    func makeBody(configuration: Configuration) -> some View { Pill(configuration: configuration, tint: tint) }
 
     private struct Pill: View {
         let configuration: ButtonStyle.Configuration
+        let tint: Color?
         @StateObject private var hover = Hovering()
 
         var body: some View {
             configuration.label
+                .foregroundStyle(tint ?? .primary)
                 .padding(.horizontal, 10)
                 .frame(height: PanelStyle.button)
                 .controlSurface(Capsule(), glow: configuration.isPressed ? 0.18 : hover.inside ? 0.1 : 0)

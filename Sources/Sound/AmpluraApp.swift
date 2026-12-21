@@ -80,8 +80,10 @@ final class AmpluraDelegate: NSObject, NSApplicationDelegate {
         }
         mixer.stopEarbuds3D = { buds.setSwitch(.spatialAudio, false) }
         buds.onSwitch = { setting, on in
-            guard setting == .spatialAudio, on, let device = SoundController.shared.current, buds.isOutput(device) else { return }
-            mixer.earbuds3DSwitchedOn(device)
+            guard setting == .spatialAudio, on else { return }
+            let target = SoundController.shared.current.flatMap { buds.isOutput($0) ? $0 : nil }
+                ?? SoundController.shared.devices.first { buds.isOutput($0) }
+            if let target { mixer.earbuds3DSwitchedOn(target) }
         }
         buds.$state.map { $0.switches[.spatialAudio] }.removeDuplicates().dropFirst()
             .sink { _ in DispatchQueue.main.async { mixer.replan() } }.store(in: &observers)

@@ -41,6 +41,8 @@ final class SonyDriver: BrandDriver {
 
     override func closed() {
         buffer = []
+        overflowed = false
+        noise = []
         queue.clear()
     }
 
@@ -79,7 +81,9 @@ final class SonyDriver: BrandDriver {
             wasEscape = false
         }
         guard body.count >= 7, let sum = body.popLast(), body.reduce(0, &+) == sum else { return }
+        let declared = (Int(body[2]) << 24) | (Int(body[3]) << 16) | (Int(body[4]) << 8) | Int(body[5])
         let payload = Array(body.dropFirst(6))
+        guard declared == payload.count else { return }
         if body[0] == Self.ack {
             // The sequence number in an ACK is the one for the next command.
             sequence = body[1]

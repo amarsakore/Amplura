@@ -750,27 +750,49 @@ final class Mixer: ObservableObject {
         save()
     }
 
+    func saveConfig(id: String) {
+        guard let i = configs.firstIndex(where: { $0.id == id }) else { return }
+        configs[i].setup = currentSetup()
+        save()
+    }
+
     func apply(_ config: QuickConfig) {
         let setup = config.setup, input = InputController.shared, alerts = AlertController.shared
         apps = setup.apps
         outputs.merge(setup.outputs) { $1 }
         outputs = outputs.filter { $0.value != SourceSettings() }
         favorites = setup.favorites
+        let restored = Set(favorites.map(\.id))
+        leaving.subtract(restored)
+        left.subtract(restored)
+        fadeTimers.values.forEach { $0.cancel() }
+        fadeTimers = [:]
+        fading = []
         if let id = setup.output {
-            if groups.contains(where: { $0.id == id }) { select(group: id) }
-            else if let device = sound.devices.first(where: { $0.uid == id }) {
+            if let group = groups.first(where: { $0.id == id }) {
+                select(group: id)
+                if let volume = setup.outputVolume,
+                   let active = sound.current.flatMap({ group.members.contains($0.uid) ? $0 : nil }) ?? connected(group).first {
+                    if OutputVolume.get(active.id) != nil { OutputVolume.set(active.id, Float(volume)) }
+                    else if !active.isDriver { outputs[active.uid, default: SourceSettings()].volume = volume }
+                    volumeChanged(volume)
+                }
+            } else if let device = sound.devices.first(where: { $0.uid == id }) {
                 select(device)
                 if let volume = setup.outputVolume {
-                    if OutputVolume.get(device.id) != nil { OutputVolume.set(device.id, Float(volume)) } else { outputs[id, default: SourceSettings()].volume = volume }
+                    if OutputVolume.get(device.id) != nil { OutputVolume.set(device.id, Float(volume)) }
+                    else { outputs[id, default: SourceSettings()].volume = volume }
                 }
             }
         }
+        sound.refreshVolume()
         if let device = input.devices.first(where: { $0.uid == setup.input }) {
             if device != input.current { input.select(device) }
             if let volume = setup.inputVolume { OutputVolume.set(device.id, Float(volume), kAudioObjectPropertyScopeInput) }
         }
         if let device = sound.devices.first(where: { $0.uid == setup.alerts }) { alerts.select(device) }
         if let volume = setup.alertVolume { alerts.setVolume(volume) }
+        refreshQuiet()
         changed()
         refreshRows()
     }
@@ -780,7 +802,8 @@ final class Mixer: ObservableObject {
     func startConfig(_ kind: QuickConfig.Start.Kind, _ id: String) {
         guard let config = configs.first(where: { $0.start?.kind == kind && $0.start?.id == id }) else { return }
         DispatchQueue.main.asyncAfter(deadline: .now() + 1.5) { [weak self] in
-            guard let self, let config = self.configs.first(where: { $0.id == config.id }) else { return }
+            guard let self, let config = self.configs.first(where: { $0.id == config.id }),
+                  config.start?.kind == kind, config.start?.id == id else { return }
             if kind == .output, !self.sound.devices.contains(where: { $0.uid == id }) { return }
             self.log?("quick config \(config.name): \(kind.rawValue) \(id)")
             self.apply(config)
@@ -797,8 +820,10 @@ final class Mixer: ObservableObject {
     }
 
     func renameConfig(_ id: String, _ name: String) {
-        guard let i = configs.firstIndex(where: { $0.id == id }), !name.trimmingCharacters(in: .whitespaces).isEmpty else { return }
-        configs[i].name = name
+        let trimmed = name.trimmingCharacters(in: .whitespaces)
+        guard let i = configs.firstIndex(where: { $0.id == id }), !trimmed.isEmpty,
+              !configs.contains(where: { $0.id != id && $0.name.caseInsensitiveCompare(trimmed) == .orderedSame }) else { return }
+        configs[i].name = trimmed
         save()
     }
 

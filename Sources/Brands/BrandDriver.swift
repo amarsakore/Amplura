@@ -40,6 +40,7 @@ class BrandDriver: BudsDriver {
 
     /// Counts links, so work planned on an earlier one doesn't run on this one.
     private var linkNumber = 0
+    private var findTimer: Timer?
 
     final override func linkOpened() {
         linkNumber += 1
@@ -48,7 +49,19 @@ class BrandDriver: BudsDriver {
 
     final override func linkClosed() {
         linkNumber += 1
+        findTimer?.invalidate()
+        findTimer = nil
+        state.findingBuds = false
         closed()
+    }
+
+    /// Stops the loud locator sound by itself after 30 s, matching OppoDriver and SamsungDriver.
+    final func scheduleFindStop(_ start: Bool) {
+        findTimer?.invalidate()
+        findTimer = nil
+        if start {
+            findTimer = Timer.common(30, repeats: false) { [weak self] in self?.findBuds(false) }
+        }
     }
 
     /// For subclasses, in place of linkOpened and linkClosed.
