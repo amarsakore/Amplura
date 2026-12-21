@@ -577,7 +577,7 @@ final class Mixer: ObservableObject {
             let natural = app.outputs.isEmpty ? [plan.output].compactMap { $0 } : app.outputs
             let route = route(settings).map(\.id), target = route.isEmpty ? natural : route
             var source = MixEngine.Source(id: app.id, processes: app.processes, playing: app.isPlaying, shapes: false)
-            source.values = settings.values(boostGain: boost, silent: timedMutes[app.id] != nil, fade: fading.contains(app.id),
+            source.values = settings.values(boostGain: 1, silent: timedMutes[app.id] != nil, fade: fading.contains(app.id),
                                             quieter: quieted.contains(app.id) ? quieter.rawValue : 1, spatial: spatialAllowed(target))
             source.units = units(settings)
             source.outputs = target
@@ -758,7 +758,7 @@ final class Mixer: ObservableObject {
 
     func apply(_ config: QuickConfig) {
         let setup = config.setup, input = InputController.shared, alerts = AlertController.shared
-        apps = setup.apps
+        apps = Self.mergeAppBoost(setup.apps)
         outputs.merge(setup.outputs) { $1 }
         outputs = outputs.filter { $0.value != SourceSettings() }
         favorites = setup.favorites
@@ -906,9 +906,20 @@ final class Mixer: ObservableObject {
     }
     private static let key = "mixer"
 
+    /// Old saved settings and quick configs may still have per-app `boost: true`; fold it into Extra loud.
+    private static func mergeAppBoost(_ map: [String: SourceSettings]) -> [String: SourceSettings] {
+        map.mapValues { settings in
+            guard settings.boost else { return settings }
+            var copy = settings
+            if !copy.overdrive.on { copy.overdrive.on = true }
+            copy.boost = false
+            return copy
+        }
+    }
+
     private func restore() {
         let saved = defaults.data(forKey: Self.key).flatMap { try? JSONDecoder().decode(Saved.self, from: $0) }
-        apps = saved?.apps ?? [:]
+        apps = Self.mergeAppBoost(saved?.apps ?? [:])
         outputs = saved?.outputs ?? [:]
         groups = saved?.groups ?? []
         group = saved?.group

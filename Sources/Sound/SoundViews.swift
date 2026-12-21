@@ -214,7 +214,20 @@ struct RoundToggle: View {
 struct BoostButton: View {
     let on: Bool
     let strength: BoostStrength
+    var times: Int? = nil
     let action: () -> Void
+
+    private var label: String { times == nil ? "Booster" : "Extra loud" }
+    private var helpText: String {
+        if let times {
+            return on ? "Extra loud on at \(times)×. Change it in Effects." : "Extra loud off. Plays at \(times)× when on."
+        }
+        return on ? "Booster on at \(strength.title). Its strength is in Settings." : "Booster off. Plays louder than 100% when on."
+    }
+    private var valueText: String {
+        if let times { return on ? "On, \(times)×" : "Off" }
+        return on ? "On, \(strength.title)" : "Off"
+    }
 
     var body: some View {
         Button(action: action) {
@@ -228,9 +241,9 @@ struct BoostButton: View {
         }
         .buttonStyle(GlowButtonStyle())
         .animation(.snappy(duration: 0.2), value: on)
-        .help(on ? "Booster on at \(strength.title). Its strength is in Settings." : "Booster off. Plays louder than 100% when on.")
-        .accessibilityLabel("Booster")
-        .accessibilityValue(on ? "On, \(strength.title)" : "Off")
+        .help(helpText)
+        .accessibilityLabel(label)
+        .accessibilityValue(valueText)
     }
 
     private struct Chevrons: Shape {

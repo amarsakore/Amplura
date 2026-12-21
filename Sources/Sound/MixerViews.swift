@@ -160,7 +160,7 @@ private struct SourceRow<Icon: View, Device: View>: View {
     var canMute = true
     let mute: () -> Void
     var drag: (Bool) -> Void = { _ in }
-    var boost: (on: Bool, strength: BoostStrength, toggle: () -> Void)? = nil
+    var boost: (on: Bool, strength: BoostStrength, times: Int?, toggle: () -> Void)? = nil
     /// In the booster's place, for rows that are switched on and off rather than boosted.
     var toggle: RoundToggle? = nil
     var effects: (active: Bool, bypassed: Bool)? = nil
@@ -224,7 +224,7 @@ private struct SourceRow<Icon: View, Device: View>: View {
                     .foregroundStyle(percent > 100 ? AnyShapeStyle(Color.orange) : AnyShapeStyle(.secondary))
                     .frame(width: Grid.percent, alignment: .trailing)
                 Group {
-                    if let boost { BoostButton(on: boost.on, strength: boost.strength, action: boost.toggle) }
+                    if let boost { BoostButton(on: boost.on, strength: boost.strength, times: boost.times, action: boost.toggle) }
                     else if let toggle { toggle } else { Color.clear }
                 }
                 .frame(width: Grid.button, height: Grid.button)
@@ -412,7 +412,7 @@ private struct SystemSection: View {
                          level: Binding(get: { level.heard }, set: sound.setVolume),
                          percent: level.percent, hasVolume: sound.hasVolume, muted: level.muted,
                          mute: sound.toggleMute, drag: sound.volumeDrag,
-                         boost: (sound.isBoostOn, sound.strength, sound.toggleBoost),
+                         boost: (sound.isBoostOn, sound.strength, nil, sound.toggleBoost),
                          effects: (settings.hasEffects, settings.bypass), view: view) {
             RowSymbol(sound.current.map { buds.symbol(for: $0) } ?? "speaker.slash")
         } device: {
@@ -780,7 +780,9 @@ private struct AppRow: View {
                   canMute: !settings.leaveAlone, mute: {
                       if mixer.timedMutes[row.id] != nil { mixer.endMute(row.id) } else { mixer.edit(app: row.id) { $0.muted.toggle() } }
                   },
-                  boost: settings.leaveAlone ? nil : (settings.boost, SoundController.shared.strength, { mixer.edit(app: row.id) { $0.boost.toggle() } }),
+                  boost: settings.leaveAlone ? nil : (settings.overdrive.on, SoundController.shared.strength, settings.overdrive.times, {
+                      mixer.edit(app: row.id) { $0.overdrive.on.toggle(); $0.boost = false }
+                  }),
                   effects: (settings.hasEffects, settings.bypass),
                   corner: row.isFavorite ? ("xmark", "Remove from the list", { mixer.remove(row.id) }) : ("pin", "Keep in the list", { mixer.toggleFavorite(row) }),
                   view: view) {
