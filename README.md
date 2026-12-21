@@ -279,7 +279,7 @@ On a MacBook Pro with M1 Pro, 20 and 21 December 2026:
 
 | | Processor (one core) |
 |---|---:|
-| Idle, with earbuds connected and the panel closed | 0.04% |
+| Idle, with earbuds connected and the panel closed | 0.1% |
 | Changing the volume of one app | 1.4% |
 | Effects on all the sound of the Mac | 1.1 to 1.2% |
 | Playing one app on two outputs | 1.5% |
