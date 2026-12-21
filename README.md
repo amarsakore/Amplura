@@ -47,7 +47,7 @@ you both in one place, from an icon in the menu bar:
 | 🪶 **Stay light** | A 5 MB download that uses 13 MB of memory after it starts, and almost no processor time when idle. [How](#light-on-your-mac) |
 
 > [!NOTE]
-> **Why “Amplura”?** *Ampl*ify + *pura*, Latin for *pure*. It began as a sound booster with one rule: louder must still
+> **Why “Amplura”?** *Amplify* + *pura*, Latin for *pure*. It began as a sound booster with one rule: louder must still
 > sound clean. The rule still holds. A limiter keeps everything you turn up from distorting, and apps you don't change
 > aren't processed at all. The icon shows the same idea: sound bars that form the letter **A**.
 
