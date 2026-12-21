@@ -3,6 +3,15 @@
 The full notes for each version are on the [releases page](https://github.com/amarsakore/Amplura/releases). Up to 2.0.1
 the app was called Buds Control.
 
+## 3.2.3 (2026-12-21)
+
+**Fixed**
+- Quick configs: updating a config now matches it by ID instead of name; applying a config refreshes soft-volume sliders, applies saved group volume, restores previously removed favorites, clears fade timers, and updates call ducking; delayed triggers re-check that the trigger still matches; renaming trims whitespace, rejects blank or duplicate names, and allows clearing the field while typing.
+- Audio routing and links: `makeDefaultOutput` retries stop when a pair is released or switched; `allDevices` slices to the returned device count; `amplura://` links also find running or saved apps, output groups, and hidden devices.
+- 3D Sound: switching on the earbuds' own 3D switches off Amplura's 3D on the earbuds even when another output is default.
+- UI and system: the Find earbuds Stop button is now red; `FittingScroll` keeps child views and focus intact when switching between scrolling and non-scrolling; `MenuContents` refreshes when hidden virtual devices change; `GroupEditor` prevents duplicate members; `ConfigMenu` opens Settings to Quick Configs; `DeviceRates` checks the watched device weakly; `MeterView` unregisters when its source clears; `HotKeyCenter` checks return codes and signature; only one `ShortcutRecorder` listens at a time; AutoEq uses standard cache headers, caps downloads at 5 MB, and rejects encoded path traversal, `?`, and `#`; `InputController` clears a disconnected or overridden picked microphone; alert volume clamps to 0–100%; `SampleRate.choices` slices to the returned size; raw hex sends reject odd lengths; RFCOMM writes guard the `UInt16` length limit; `MixEngine` fails cleanly if an output UID is empty; `--cli` waits only for state the action needs; `UnitHost` copies substituted left and right buffers independently; `Spatializer` guards buffer count and frame size in its source block.
+- Brand drivers: added a 30 s auto-stop timer for Find earbuds across EarFun, SoundPeats, JBL, boAt, Nothing, and Xiaomi (cleared on disconnect); tightened Huawei TLV bounds so values never read into the CRC; checked Sony declared payload length and reset `overflowed`/`noise` on close; cleared Sennheiser battery levels on close and added an overflow flag to Momentum 3; kept boAt EQ visible on a rejected change; kept Soundcore's unread state until a known model is found; gated AirPods delayed reads on a generation counter and rejected unsupported Adaptive or gesture values.
+
 ## 3.2.2 (2026-12-21)
 
 **Fixed**

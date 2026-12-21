@@ -328,6 +328,7 @@ Version 3.2.0 was tested with simulated Bluetooth devices, with real sound, and 
 | Layout: the earbud controls in every combination, searched for gaps and cut-off text | 18,480 pictures, 0 problems |
 | Version 3.2.1 fixes: standalone and simulated checks for framing, NaN handling, Audio Units, settings decoding, groups, timed mutes, watchdog and updater | 65 checks passed |
 | Version 3.2.2 fixes: standalone checks for frame parsing, OPPO driver state, updater URLs, IOBluetooth guards, BLE cleanup, hotkeys, permissions and links | 25 checks passed |
+| Version 3.2.3 fixes: standalone checks for quick configs, routing cancellation, AutoEq parsing, write guards, and brand drivers | 17 checks passed |
 
 | Read more | |
 |---|---|
