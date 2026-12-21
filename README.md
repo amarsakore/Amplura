@@ -41,7 +41,7 @@ you both in one place, from an icon in the menu bar:
 |---|---|
 | 🎚 **Mix** | Set the volume, output and effects of each app separately |
 | 🚀 **Boost** | Play a quiet app at up to 4 times its normal level. A limiter keeps loud moments from distorting |
-| 🎛 **Shape** | A 10-band equalizer, corrections for thousands of headphones, and more effects |
+| 🎛 **Shape** | A 10-band equalizer, 3D sound for headphones, corrections for thousands of headphones, and more effects |
 | 🎧 **Control** | Noise control, battery, gestures and more for AirPods and 24 other brands. What you see depends on your model |
 | ⚡️ **Automate** | Save your setups, use keyboard shortcuts, and move your earbuds between Mac and phone |
 | 🪶 **Stay light** | A 5 MB download that uses 13 MB of memory after it starts, and almost no processor time when idle. [How](#light-on-your-mac) |
@@ -96,6 +96,7 @@ has. Click ↔ for the full panel, with every app, the effects and all earbud co
 | **Even volume** | Makes loud parts quieter and quiet parts louder. Useful for films at night, or podcasts where one person is quieter |
 | **Fuller sound at low volume** | Adds bass and treble when you listen quietly, because ears hear less of them then |
 | **Crossfeed** | Mixes a little of the left and right sound together, so headphones sound more like speakers and are less tiring |
+| **3D Sound** | For headphones and earbuds. The sound seems to come from seven speakers around you instead of from inside your head. Choose Natural or Light, no room, a room or a hall, and how much bass. If your earbuds have their own 3D audio, only one of the two is on at a time |
 | **Stereo width** | Makes the sound narrower, down to mono, or wider |
 | **Balance and pan** | Moves the sound to the left or right |
 | **Audio Units** | Uses any Audio Unit (AU) effect installed on your Mac, with its own window |
@@ -149,7 +150,7 @@ has. Click ↔ for the full panel, with every app, the effects and all earbud co
 There are excellent sound apps for the Mac. As far as we know, no other one has both a volume for each app and controls
 for earbuds from many brands.
 
-| | **Amplura 3.1** | SoundSource 6.3 | eqMac 1.9 | Boom 3D 3.0 | FineTune 1.9 | AirBuddy 3 |
+| | **Amplura 3.2** | SoundSource 6.3 | eqMac 1.9 | Boom 3D 3.0 | FineTune 1.9 | AirBuddy 3 |
 |---|:---:|:---:|:---:|:---:|:---:|:---:|
 | **Price** | **Free, MIT** | Paid, free trial | Free; Pro from $3 a month or $40 once | Paid, 15-day trial | Free, GPL-3.0 | $20 |
 | Each app's volume | ✅ | ✅ | Pro | ✅ | ✅ | – |
@@ -228,8 +229,8 @@ uses no Xcode project, no packages and no background helper, and there's **no au
 flowchart LR
     A1["Spotify"] --> T1["Process tap"]
     A2["Safari"] --> T2["Process tap"]
-    T1 --> C1["Filters · level · even volume<br>crossfeed · width · Audio Units"]
-    T2 --> C2["Filters · level · even volume<br>crossfeed · width · Audio Units"]
+    T1 --> C1["3D · filters · level · even volume<br>crossfeed · width · Audio Units"]
+    T2 --> C2["3D · filters · level · even volume<br>crossfeed · width · Audio Units"]
     C1 --> R1["Lock-free ring<br>+ resampler"]
     C2 --> R2["Lock-free ring<br>+ resampler"]
     R1 --> B["Output bus<br>mix · output effects · limiter −1 dBFS"]
@@ -247,6 +248,9 @@ flowchart LR
 - **Outputs stay in sync.** Every device plays at a slightly different speed, so Amplura keeps adjusting the sound to
   match. In a group, outputs with a shorter delay wait for the one with the longest.
 - **A limiter prevents distortion.** It looks a moment ahead and keeps everything you turn up below −1 dBFS.
+- **3D Sound uses Apple's own audio engine.** The stereo sound is spread over seven speakers placed like a 7.1 system,
+  and each is heard from its direction through Apple's model of the head and ears (HRTF). The bass stays out of it, as a
+  subwoofer's would. It's shown only for headphones and earbuds, because speakers can't give each ear its own sound.
 
 ### The earbuds' path
 
@@ -271,14 +275,15 @@ flowchart LR
 
 ### Measured
 
-On a MacBook Pro with M1 Pro, 20 December 2026:
+On a MacBook Pro with M1 Pro, 20 and 21 December 2026:
 
 | | Processor (one core) |
 |---|---:|
-| Idle, with earbuds connected and the panel closed | 0.04% |
+| Idle, with earbuds connected and the panel closed | 0.1% |
 | Changing the volume of one app | 1.4% |
 | Effects on all the sound of the Mac | 1.1 to 1.2% |
 | Playing one app on two outputs | 1.5% |
+| 3D Sound, in addition (measured on its own) | 0.2 to 0.9% |
 
 | | Size |
 |---|---:|
@@ -311,13 +316,15 @@ and the sound engine needs no more processor time than before.
 
 ### Tested
 
-Version 3.1.0 was tested with simulated Bluetooth devices and with real sound:
+Version 3.2.0 was tested with simulated Bluetooth devices, with real sound, and with real OnePlus Buds 4:
 
 | What was tested | Result |
 |---|---|
 | Earbuds: connecting, switching to the phone, two pairs, AirPods, ten other models, one bud in the case, and earbuds that don't answer | 506 checks passed |
 | Sound engine: measuring the sound that comes out of the Mac | 41 checks passed |
-| Mixer, settings, virtual devices and how the panel behaves | 114 checks passed |
+| Mixer: volumes, outputs, groups, virtual devices, effects, calls, links and quick configs | 77 checks passed |
+| 3D Sound: which outputs count as headphones, and only one 3D at a time | 20 checks passed |
+| 3D Sound on real OnePlus Buds 4: switching between Amplura's 3D and the earbuds' own | 13 checks passed |
 | Layout: the earbud controls in every combination, searched for gaps and cut-off text | 18,480 pictures, 0 problems |
 
 | Read more | |
@@ -422,8 +429,10 @@ Amplura is better because of the people who sent code, tested it on their own ea
 - **Artsem Kniazeu** ([@artsemkniazeu](https://github.com/artsemkniazeu)): single tap, slide and call gestures
   ([#27](https://github.com/amarsakore/Amplura/pull/27)), the case's last battery level
   ([#25](https://github.com/amarsakore/Amplura/pull/25)), buttons that react wherever you click them
-  ([#24](https://github.com/amarsakore/Amplura/pull/24)), and connecting to two devices and choosing the noise modes for
-  touch & hold ([#37](https://github.com/amarsakore/Amplura/pull/37))
+  ([#24](https://github.com/amarsakore/Amplura/pull/24)), connecting to two devices and choosing the noise modes for
+  touch & hold ([#37](https://github.com/amarsakore/Amplura/pull/37)), fixes for sound glitches, reconnect loops and
+  extra wakeups ([#45](https://github.com/amarsakore/Amplura/pull/45)), and 3D Sound for headphones
+  ([#46](https://github.com/amarsakore/Amplura/pull/46))
 
 The sources this app was built from, and their licences, are in [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md).
 

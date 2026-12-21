@@ -111,7 +111,7 @@ locks.
 flowchart LR
     P["Mixer<br>decides how each app should sound"] -- plan --> E["MixEngine<br>changes the sound to match"]
     E --> T["TapInput<br>process tap per app"]
-    T --> D["MixDSP<br>filters, gain, even volume,<br>crossfeed, limiter"]
+    T --> D["MixDSP<br>3D, filters, gain, even volume,<br>crossfeed, limiter"]
     D --> R["Ring + resampler"] --> O["OutputBus<br>one per output"]
 ```
 
@@ -121,6 +121,7 @@ flowchart LR
 | `MixEngine.swift` | Carries out the plan: which apps it taps, when, and on which output they play. Restarts when Core Audio stops responding. |
 | `MixParts.swift` | `TapInput` listens to apps with a Core Audio process tap; `OutputBus` mixes and plays on one output. |
 | `MixDSP.swift` | Filters, gain, even volume, crossfeed, a look-ahead limiter at −1 dBFS, the lock-free ring between the two and the resampler that keeps two clocks together. |
+| `Spatial.swift` | 3D Sound: spreads the stereo over seven speakers and renders them for headphones with Apple's `AVAudioEnvironmentNode`, by hand on the audio thread. |
 | `MixSettings.swift` | The settings of an app or output, the equalizer presets, and the filters and levels calculated from them. |
 | `EffectUnits.swift`, `HeadphoneEQ.swift` | Audio Units (in their own process), and AutoEq's headphone profiles. |
 | `SoundApps.swift` | Which apps play, and where. Helpers count as the app they belong to. |
@@ -141,6 +142,7 @@ Things that aren't obvious:
 - Outputs without a volume of their own get one from Amplura. So do those whose volume can be read but not set.
 - Even volume measures loudness without the lowest bass, aims for −18 dB, turns loud parts down in about a tenth of a second and quiet parts up over two seconds. Below −50 dB it holds still, so silence isn't turned up to hiss.
 - Crossfeed gives each ear some of the other side's lower sounds, 0.3 ms late. It only touches what differs between the sides, so voices in the middle stay as they are.
+- 3D Sound comes first in the chain, so the equalizers still shape what it makes. The bass below 120 Hz goes around it and is added back in time. Changing the room or the mode fades the old 3D out before the new one fades in, and once 3D is off, silence is played through it for 4 seconds so it doesn't start with an old echo when switched back on. 3D for everything replaces an app's own 3D on the same output, and the earbuds' own 3D audio replaces Amplura's: only one is used at a time.
 - An app that plays and uses the microphone counts as in a call. Other apps get quieter one second after the call begins and return to normal two seconds after it ends. Their saved volume isn't changed.
 - An app you remove from the list disappears when it stops playing, even if it has settings. It appears again the next time it plays.
 - A quick config can start by itself, when an output connects or an app opens. Each output or app starts one config.
