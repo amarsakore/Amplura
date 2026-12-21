@@ -3,6 +3,22 @@
 The full notes for each version are on the [releases page](https://github.com/amarsakore/Amplura/releases). Up to 2.0.1
 the app was called Buds Control.
 
+## 3.2.1 (2026-12-21)
+
+**Fixed**
+- Selecting an output group now uses the active member's own volume instead of the previous output's volume, and missing volume readings no longer push 100% to a group.
+- A timed mute of the whole Mac now remembers which output was muted and unmutes only that output when the timer ends.
+- Volume and mute shortcuts and `amplura://` links now end an app's timed mute instead of leaving the app silent. Unmuting the whole Mac through the slider or media keys ends its timer too.
+- When an output stalls five times in a row, Amplura now reports a problem instead of stopping quietly.
+- Invalid values (NaN or infinity) from a plug-in no longer stick in filters or pin output to full level, and invalid values in AutoEq files are ignored instead of turning into maximum boost.
+- If the 3D Sound engine fails to start, Amplura now retries it instead of staying off until you pick another room or mode.
+- The "Update to…" menu item is disabled while downloading or installing, so it cannot start a second download.
+- Low-battery alerts now check only the earbuds in use, so a bud charging in the case does not hide a low bud in your ear.
+- One invalid field in saved mixer settings no longer clears all other mixer settings.
+- The Audio Unit input block no longer builds an array on the audio thread and clamps frame counts to its buffer size.
+- OPPO, OnePlus and Realme: outbound messages longer than 120 bytes now encode their length in LEB128 so long custom equalizer names match the protocol.
+- Added guards for reversed or empty equalizer gain ranges, zero-height sliders, equalizer presets without 10 bands, and out-of-range saved gesture sides.
+
 ## 3.2.0 (2026-12-21)
 
 **Added**

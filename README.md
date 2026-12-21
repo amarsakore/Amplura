@@ -289,7 +289,7 @@ On a MacBook Pro with M1 Pro, 20 and 21 December 2026:
 |---|---:|
 | Download | 5 MB |
 | Installed, for Apple silicon and Intel | 14 MB |
-| Memory after starting | 13 MB |
+| Memory after starting | 12 MB |
 | Memory after using the small panel and closing it | 21 MB |
 
 ### Light on your Mac
@@ -326,6 +326,7 @@ Version 3.2.0 was tested with simulated Bluetooth devices, with real sound, and 
 | 3D Sound: which outputs count as headphones, and only one 3D at a time | 20 checks passed |
 | 3D Sound on real OnePlus Buds 4: switching between Amplura's 3D and the earbuds' own | 13 checks passed |
 | Layout: the earbud controls in every combination, searched for gaps and cut-off text | 18,480 pictures, 0 problems |
+| Version 3.2.1 fixes: standalone and simulated checks for framing, NaN handling, Audio Units, settings decoding, groups, timed mutes, watchdog and updater | 65 checks passed |
 
 | Read more | |
 |---|---|
