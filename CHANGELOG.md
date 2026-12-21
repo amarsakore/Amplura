@@ -3,6 +3,21 @@
 The full notes for each version are on the [releases page](https://github.com/amarsakore/Amplura/releases). Up to 2.0.1
 the app was called Buds Control.
 
+## 3.2.2 (2026-12-21)
+
+**Fixed**
+- Picking a 3D Sound mode or room while the 3D slider is at 0% now restores the amount to 100% so 3D Sound actually turns on.
+- The switch-device shortcut no longer shows the noise-mode popup.
+- Circular glass buttons stay round instead of turning into capsules.
+- `TCCAccessPreflight` now uses the correct 32-bit return type (`CInt`).
+- OPPO, OnePlus and Realme earbuds: disconnecting cancels fit-test and find-earbuds timers, clears their flags, and stops delayed requests from running on a later connection. Rejected find-earbuds commands cancel their timer, skipped sends no longer record old sequence numbers, and out-of-range noise bits are ignored.
+- OPPO, OnePlus and Realme frame parser now rejects lengths shorter than a header or larger than the frame instead of skipping ahead or truncating.
+- Reconnecting over Bluetooth: guards nil IOBluetooth callbacks, ignores reopened channels while released or sent away, cleans up take-back and muted speakers when releasing, keeps the 8 s connecting limit across candidate channels, validates BLE link identity and allows two BLE attempts before falling back, and clears BLE callbacks on close.
+- Updater: requires HTTPS on GitHub hosts (including redirects), prevents concurrent downloads, swaps on the same volume, rejects symlinked `.app` entries, checks code signature validity before swapping, and reports an error instead of quitting if relaunch fails.
+- Mixer and audio: fails with backoff if muting the original sound fails during `.joining`, uses cancellable fade timers, prevents unrelated activity from delaying call ducking, ignores late-loaded plug-ins that were removed, and prevents duplicate plug-in editor windows.
+- Recording: ignores late callbacks from earlier recordings, removes empty files created before a setup failure, and stops with an error if writing fails.
+- Other fixes: updates notification authorization on the main thread, removes a force-unwrap in hotkey naming, skips empty equalizer commits, adds an upper screen bound for menu bar icon clicks on stacked displays, matches URL schemes case-insensitively (including custom schemes) and rejects extra path segments on `mute`, and reports non-UTF-8 headphone profile files.
+
 ## 3.2.1 (2026-12-21)
 
 **Fixed**
