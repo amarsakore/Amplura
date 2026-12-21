@@ -105,6 +105,7 @@ final class JBLDriver: BrandDriver {
         state.findingBuds = start
         send(Command.find, [start ? 0x11 : 0x01])
         send(Command.find, [start ? 0x10 : 0x00])
+        scheduleFindStop(start)
     }
 }
 
@@ -175,7 +176,7 @@ final class BoatDriver: BrandDriver {
         case Command.info, Command.report: readInfo(data)
         case Command.eq:
             // These buds don't say which EQ is on, only whether they took the new one.
-            if request != nil, let code = data.first, code != 0 { state.eqID = nil }
+            if request != nil, let code = data.first, code != 0 { state.eqID = Self.unknownEQ }
         default: break
         }
     }
@@ -245,5 +246,6 @@ final class BoatDriver: BrandDriver {
     override func findBuds(_ start: Bool) {
         state.findingBuds = start
         queue.add((Command.find, [start ? 1 : 0]))
+        scheduleFindStop(start)
     }
 }

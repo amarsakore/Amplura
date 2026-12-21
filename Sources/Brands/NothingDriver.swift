@@ -275,6 +275,7 @@ final class NothingDriver: BrandDriver {
             send(Command.find, [2, on])
             send(Command.find, [3, on])
         }
+        scheduleFindStop(start)
     }
 
     // MARK: Gestures

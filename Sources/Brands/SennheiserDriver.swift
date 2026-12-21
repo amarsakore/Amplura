@@ -34,6 +34,7 @@ final class SennheiserDriver: GaiaDriver {
 
     override func closed() {
         super.closed()
+        levels = []
         isCancelling = nil
         isTransparent = nil
         gains = [:]
@@ -164,6 +165,7 @@ final class Momentum3Driver: BrandDriver {
     override class var names: [String] { ["momentum 3"] }
 
     private var buffer: [UInt8] = []
+    private var overflowed = false
     private var isFirst = true
     private lazy var queue = RequestQueue<(group: UInt8, command: UInt8)>(timeout: 2) { [weak self] request in
         guard let self else { return }
@@ -194,6 +196,7 @@ final class Momentum3Driver: BrandDriver {
 
     override func closed() {
         buffer = []
+        overflowed = false
         queue.clear()
     }
 
@@ -202,9 +205,10 @@ final class Momentum3Driver: BrandDriver {
     override func received(_ bytes: [UInt8]) {
         for byte in bytes {
             guard byte == 0x2A else {
-                if buffer.count < 1024 { buffer.append(byte) }
+                if buffer.count < 1024 { buffer.append(byte) } else { overflowed = true }
                 continue
             }
+            if overflowed { buffer = []; overflowed = false; continue }
             var frame: [UInt8] = []
             var escaped = false
             for byte in buffer {

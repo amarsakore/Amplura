@@ -473,13 +473,12 @@ private struct ConfigsPage: View {
             ForEach(mixer.configs) { config in
                 Section {
                     LabeledContent("Name") {
-                        TextField("Name", text: Binding(get: { config.name }, set: { mixer.renameConfig(config.id, $0) }))
-                            .labelsHidden().multilineTextAlignment(.trailing).frame(width: 240)
+                        ConfigNameField(config: config, mixer: mixer)
                     }
                     SettingRow("Use it by itself") { startMenu(config) }
                     ShortcutRow(title: "Shortcut", taken: mixer.takenShortcuts.contains(config.id),
                                 shortcut: Binding(get: { config.shortcut }, set: { mixer.setShortcut($0, config: config.id) }), onRecordingChange: model.setRecording)
-                    SettingRow("Change it to how it sounds now") { SettingButton("Update") { mixer.saveConfig(name: config.name) } }
+                    SettingRow("Change it to how it sounds now") { SettingButton("Update") { mixer.saveConfig(id: config.id) } }
                 } header: {
                     HStack(spacing: 6) {
                         Text(config.name)
@@ -495,6 +494,39 @@ private struct ConfigsPage: View {
 
     private var freeName: String {
         (1...).lazy.map { "Setup \($0)" }.first { name in !mixer.configs.contains { $0.name == name } } ?? "Setup"
+    }
+
+    private struct ConfigNameField: View {
+        let config: QuickConfig
+        let mixer: Mixer
+        @StateObject private var draft = Draft()
+        @FocusState private var focused: Bool
+
+        private final class Draft: ObservableObject {
+            @Published var text = ""
+            var initialized = false
+        }
+
+        var body: some View {
+            TextField("Name", text: $draft.text)
+                .labelsHidden().multilineTextAlignment(.trailing).frame(width: 240)
+                .focused($focused)
+                .onAppear {
+                    if !draft.initialized { draft.text = config.name; draft.initialized = true }
+                }
+                .onChange(of: config.name) { _, new in
+                    if !focused { draft.text = new }
+                }
+                .onSubmit { commit() }
+                .onChange(of: focused) { _, isFocused in
+                    if !isFocused { commit() }
+                }
+        }
+
+        private func commit() {
+            mixer.renameConfig(config.id, draft.text)
+            if let updated = mixer.configs.first(where: { $0.id == config.id }) { draft.text = updated.name }
+        }
     }
 
     private func startMenu(_ config: QuickConfig) -> some View {

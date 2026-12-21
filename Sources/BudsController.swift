@@ -447,6 +447,7 @@ final class BudsController: NSObject, ObservableObject, BudsLink, IOBluetoothRFC
         takeBackArmed = false
         playingSince = nil
         retryTimer?.invalidate()
+        defaultOutputToken += 1
         endTakeBack()
         restoreMutedOutput()
         closeChannel()
@@ -501,15 +502,19 @@ final class BudsController: NSObject, ObservableObject, BudsLink, IOBluetoothRFC
 
     /// Set when the buds are brought back on purpose, so the output follows once they're up.
     private var wantDefaultOutput = false
+    private var defaultOutputToken = 0
     /// True from a take-back until the link after it comes up, for the "back on this Mac" message.
     private(set) var cameBackFromRelease = false
 
     private func applyDefaultOutputIfWanted() {
         guard wantDefaultOutput else { restoreMutedOutput(); return }
         wantDefaultOutput = false
-        BudsAudio.makeDefaultOutput(address: address) { [weak self] ok in
-            self?.log?(.info, ok ? "buds are now the Mac's audio output" : "couldn't select the buds as audio output")
-            self?.restoreMutedOutput()
+        defaultOutputToken += 1
+        let token = defaultOutputToken
+        BudsAudio.makeDefaultOutput(address: address, cancel: { [weak self] in self?.defaultOutputToken != token }) { [weak self] ok in
+            guard let self, self.defaultOutputToken == token else { return }
+            self.log?(.info, ok ? "buds are now the Mac's audio output" : "couldn't select the buds as audio output")
+            self.restoreMutedOutput()
         }
     }
 
@@ -1266,6 +1271,10 @@ final class BudsController: NSObject, ObservableObject, BudsLink, IOBluetoothRFC
             return
         }
         guard let channel else { return }
+        guard bytes.count <= UInt16.max else {
+            log?(.info, "write skipped: frame too large (\(bytes.count) bytes)")
+            return
+        }
         var data = bytes
         log?(.sent, hex(data))
         let result = channel.writeSync(&data, length: UInt16(data.count))

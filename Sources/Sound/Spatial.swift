@@ -98,7 +98,7 @@ final class Spatializer {
                 let feed = feeds + i * Self.most
                 let node = AVAudioSourceNode(format: mono) { _, _, frames, list in
                     let buffers = UnsafeMutableAudioBufferListPointer(list)
-                    if let to = buffers[0].mData { memcpy(to, feed, Int(frames) * 4) }
+                    if buffers.count > 0, let to = buffers[0].mData { memcpy(to, feed, min(Int(frames), Self.most) * 4) }
                     return noErr
                 }
                 engine.attach(node)

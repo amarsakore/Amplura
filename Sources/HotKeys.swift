@@ -118,15 +118,16 @@ final class HotKeyCenter {
 
     private func installHandler() {
         guard !handlerInstalled else { return }
-        handlerInstalled = true
         var spec = EventTypeSpec(eventClass: OSType(kEventClassKeyboard), eventKind: UInt32(kEventHotKeyPressed))
-        InstallEventHandler(GetApplicationEventTarget(), { _, event, _ in
+        let status = InstallEventHandler(GetApplicationEventTarget(), { _, event, _ in
             var hotKeyID = EventHotKeyID()
-            GetEventParameter(event, EventParamName(kEventParamDirectObject), EventParamType(typeEventHotKeyID),
-                              nil, MemoryLayout<EventHotKeyID>.size, nil, &hotKeyID)
+            let err = GetEventParameter(event, EventParamName(kEventParamDirectObject), EventParamType(typeEventHotKeyID),
+                                        nil, MemoryLayout<EventHotKeyID>.size, nil, &hotKeyID)
+            guard err == noErr, hotKeyID.signature == OSType(0x4255_4453) else { return noErr }
             DispatchQueue.main.async { HotKeyCenter.shared.handlers[hotKeyID.id]?() }
             return noErr
         }, 1, &spec, nil, nil)
+        handlerInstalled = status == noErr
     }
 }
 
@@ -166,7 +167,11 @@ struct ShortcutRecorder: View {
     }
 
     private func start() {
+        if let active = RecorderState.active, active !== state { active.stop?() }
+        if let monitor = state.monitor { NSEvent.removeMonitor(monitor); state.monitor = nil }
         state.recording = true
+        state.stop = { stop() }
+        RecorderState.active = state
         onRecordingChange(true)
         state.monitor = NSEvent.addLocalMonitorForEvents(matching: .keyDown) { event in
             let mods = event.modifierFlags.intersection([.command, .option, .control, .shift])
@@ -191,12 +196,16 @@ struct ShortcutRecorder: View {
     private func stop() {
         if let monitor = state.monitor { NSEvent.removeMonitor(monitor) }
         state.monitor = nil
+        state.stop = nil
+        if RecorderState.active === state { RecorderState.active = nil }
         if recording { onRecordingChange(false) }
         state.recording = false
     }
 }
 
 private final class RecorderState: ObservableObject {
+    static weak var active: RecorderState?
     @Published var recording = false
     var monitor: Any?
+    var stop: (() -> Void)?
 }

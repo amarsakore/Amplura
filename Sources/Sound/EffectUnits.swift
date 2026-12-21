@@ -147,9 +147,9 @@ final class UnitHost {
             if status != noErr {  // then the sound stays as it came
                 memcpy(part.l, input.stereo.l, bytes)
                 memcpy(part.r, input.stereo.r, bytes)
-            } else if let l = output[0].mData, let r = output[1].mData, l != UnsafeMutableRawPointer(part.l) {
-                memcpy(part.l, l, bytes)  // it answered in memory of its own
-                memcpy(part.r, r, bytes)
+            } else {
+                if let l = output[0].mData, l != UnsafeMutableRawPointer(part.l) { memcpy(part.l, l, bytes) }
+                if let r = output[1].mData, r != UnsafeMutableRawPointer(part.r) { memcpy(part.r, r, bytes) }
             }
             clock.mSampleTime += Double(n)
             done += n

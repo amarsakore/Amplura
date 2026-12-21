@@ -15,7 +15,11 @@ final class InputController: ObservableObject {
     @Published private(set) var canMute = false
     /// Earbuds switch to a call mode that sounds worse while their microphone is in use.
     @Published var keepsMacMicrophone: Bool {
-        didSet { UserDefaults.standard.set(keepsMacMicrophone, forKey: Self.keepKey); refresh() }
+        didSet {
+            UserDefaults.standard.set(keepsMacMicrophone, forKey: Self.keepKey)
+            if keepsMacMicrophone { picked = nil }
+            refresh()
+        }
     }
 
     private static let keepKey = "keepMacMicrophone"
@@ -39,6 +43,7 @@ final class InputController: ObservableObject {
         let now = CA.uint32(CA.system, kAudioHardwarePropertyDefaultInputDevice)
         let list = SoundDevice.all(current: now, scope: kAudioObjectPropertyScopeInput).shown
         if list != devices { devices = list }
+        if let picked, !list.contains(where: { $0.id == picked }) { self.picked = nil }
         let new = list.first { $0.id == now }
         if let new, new.isBluetooth, keepsMacMicrophone, picked != new.id,
            let own = list.first(where: { $0.transport == kAudioDeviceTransportTypeBuiltIn }) {
@@ -140,7 +145,8 @@ final class AlertController: ObservableObject {
         guard let value = waiting else { busy = false; return }
         waiting = nil
         queue.async { [weak self] in
-            _ = Self.ask("set volume alert volume \(Int((value * 100).rounded()))")
+            let clamped = min(1, max(0, value))
+            _ = Self.ask("set volume alert volume \(Int((clamped * 100).rounded()))")
             DispatchQueue.main.async { self?.sendNext() }
         }
     }
@@ -166,8 +172,9 @@ enum SampleRate {
         guard AudioObjectGetPropertyDataSize(device, &address, 0, nil, &size) == noErr, size > 0 else { return [] }
         var ranges = [AudioValueRange](repeating: AudioValueRange(), count: Int(size) / MemoryLayout<AudioValueRange>.size)
         guard AudioObjectGetPropertyData(device, &address, 0, nil, &size, &ranges) == noErr else { return [] }
+        let count = Int(size) / MemoryLayout<AudioValueRange>.size
         let common: [Double] = [16000, 24000, 32000, 44100, 48000, 88200, 96000, 176400, 192000]
-        return Set(ranges.flatMap { range in
+        return Set(ranges.prefix(count).flatMap { range in
             range.mMinimum == range.mMaximum ? [range.mMinimum] : common.filter { $0 >= range.mMinimum && $0 <= range.mMaximum }
         }).sorted()
     }

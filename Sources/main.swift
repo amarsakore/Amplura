@@ -104,8 +104,10 @@ if args.contains("--sdp") {
     if parts.count == 2 {
         var done = false
         Timer.scheduledTimer(withTimeInterval: 0.25, repeats: true) { _ in
-            guard !done, buds.link == .connected, buds.eqID != nil, !buds.gestures.isEmpty else { return }
+            guard !done, buds.link == .connected else { return }
             // Settings that change a value need it read first.
+            if ["eq", "custom"].contains(parts[0]), buds.eqID == nil { return }
+            if ["gesture", "slide", "callgesture", "holdmodes"].contains(parts[0]), buds.gestures.isEmpty { return }
             if parts[0] == "bass", buds.bassLevel == nil { return }
             if parts[0] == "prompt", buds.promptVolume == nil { return }
             if parts[0] == "switch", buds.switches.isEmpty { return }

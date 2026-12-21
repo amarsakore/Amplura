@@ -85,7 +85,8 @@ final class HuaweiDriver: BrandDriver {
             let command = UInt16(high: frame[4], low: frame[5])
             var fields: [UInt8: [UInt8]] = [:]
             var index = 6
-            while let length = frame.at(index + 1), let value = frame.slice(index + 2, Int(length)), index + 2 < frame.count - 1 {
+            while let length = frame.at(index + 1), index + 2 + Int(length) <= frame.count - 2,
+                  let value = frame.slice(index + 2, Int(length)) {
                 fields[frame[index]] = value
                 index += 2 + Int(length)
             }

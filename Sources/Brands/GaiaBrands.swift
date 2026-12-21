@@ -97,6 +97,7 @@ final class EarFunDriver: GaiaDriver {
     override func findBuds(_ start: Bool) {
         state.findingBuds = start
         send(Command.find, [start ? 3 : 0])
+        scheduleFindStop(start)
     }
 }
 
@@ -161,6 +162,7 @@ final class SoundpeatsDriver: GaiaDriver {
         state.findingBuds = start
         send(Command.ringLeft, [start ? 1 : 0])
         send(Command.ringRight, [start ? 1 : 0])
+        scheduleFindStop(start)
     }
 }
 

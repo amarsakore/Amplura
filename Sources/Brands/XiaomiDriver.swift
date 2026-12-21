@@ -247,6 +247,7 @@ final class XiaomiDriver: BrandDriver {
         state.findingBuds = start
         setConfig(Config.find, [0, 3])
         if start { setConfig(Config.find, [1, 3]) }
+        scheduleFindStop(start)
     }
 
     // MARK: Gestures

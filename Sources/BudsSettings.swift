@@ -388,7 +388,8 @@ struct DeveloperSettings: View {
     private func sendRaw() {
         guard let cmd = UInt16(raw.commandHex.filter(\.isHexDigit), radix: 16) else { return }
         let digits = Array(raw.payloadHex.filter(\.isHexDigit))
-        let payload = stride(from: 0, to: digits.count - 1, by: 2).compactMap { UInt8(String(digits[$0...$0 + 1]), radix: 16) }
+        guard digits.count % 2 == 0 else { return }
+        let payload = stride(from: 0, to: digits.count, by: 2).compactMap { UInt8(String(digits[$0...$0 + 1]), radix: 16) }
         buds.oppo?.sendRaw(command: cmd, payload: payload)
     }
 }

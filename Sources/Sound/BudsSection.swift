@@ -244,7 +244,7 @@ struct BudsSection: View {
 
     private func button(_ title: String, _ detail: String, _ symbol: String, _ name: String, red: Bool = false, action: @escaping () -> Void) -> some View {
         BoxRow(title: title, subtitle: detail, symbol: symbol) {
-            Button(action: action) { Text(name).font(.panelBody).frame(minWidth: 42) }.panelPillButton().tint(red ? .red : nil)
+            Button(action: action) { Text(name).font(.panelBody).frame(minWidth: 42) }.buttonStyle(FlatPillButtonStyle(tint: red ? .red : nil))
         }
     }
 }
