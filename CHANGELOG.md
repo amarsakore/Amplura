@@ -3,6 +3,11 @@
 The full notes for each version are on the [releases page](https://github.com/amarsakore/Amplura/releases). Up to 2.0.1
 the app was called Buds Control.
 
+## 3.3.0 (2026-12-21)
+
+**Changed**
+- Merged per-app Boost and Extra loud into one control. Each app's row button now toggles Extra loud and shows its active multiplier (`2×`, `3×`, or `4×`) in the tooltip and accessibility label. Saved settings and quick configs with per-app Boost turned on migrate automatically to Extra loud (keeping the saved multiplier, default `2×`) without stacking both gains. The Mac output Booster is unchanged.
+
 ## 3.2.3 (2026-12-21)
 
 **Fixed**
