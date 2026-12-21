@@ -3,8 +3,14 @@ import Foundation
 /// `amplura://` links, so Shortcuts, Raycast and scripts can do the everyday things:
 /// `config/Name`, `output/Name`, `volume/50`, `volume/Spotify/50`, `mute`, `mute/Spotify` and `panel`.
 enum SoundLink {
+    private static let scheme: String = {
+        let types = Bundle.main.object(forInfoDictionaryKey: "CFBundleURLTypes") as? [[String: Any]]
+        let schemes = types?.first?["CFBundleURLSchemes"] as? [String]
+        return (schemes?.first ?? "amplura").lowercased()
+    }()
+
     static func open(_ url: URL) {
-        guard url.scheme == "amplura", let action = url.host?.lowercased() else { return }
+        guard url.scheme?.lowercased() == scheme, let action = url.host?.lowercased() else { return }
         let parts = url.pathComponents.filter { $0 != "/" }, mixer = Mixer.shared, sound = SoundController.shared
         func same(_ a: String, _ b: String?) -> Bool { b.map { a.caseInsensitiveCompare($0) == .orderedSame } ?? false }
         func app(_ name: String) -> String? { mixer.rows.first { same($0.name, name) || same($0.id, name) }?.id }
@@ -20,7 +26,7 @@ enum SoundLink {
                 mixer.edit(app: id) { $0.volume = level; $0.muted = false }
             }
         case "mute" where parts.isEmpty: sound.toggleMute()
-        case "mute":
+        case "mute" where parts.count == 1:
             app(parts[0]).map { id in
                 if mixer.timedMutes[id] != nil { mixer.endMute(id) } else { mixer.edit(app: id) { $0.muted.toggle() } }
             }

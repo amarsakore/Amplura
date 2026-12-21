@@ -108,7 +108,7 @@ private struct EQBands: View {
                         if draft.gains.count != eq.bands.count { draft.gains = eq.bands.map(\.gain) }
                         draft.gains[i] = value
                     } onEnd: {
-                        onCommit(draft.gains)
+                        if draft.gains.count == eq.bands.count { onCommit(draft.gains) }
                     }
                     .frame(height: 64)
                     .accessibilityElement()

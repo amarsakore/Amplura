@@ -41,6 +41,8 @@ final class LowEnergyLink: NSObject, CBCentralManagerDelegate, CBPeripheralDeleg
     }
 
     func close() {
+        onOpen = {}
+        onData = { _ in }
         onClose = { _ in }
         stop()
     }
@@ -59,9 +61,11 @@ final class LowEnergyLink: NSObject, CBCentralManagerDelegate, CBPeripheralDeleg
             central.stopScan()
             if let peripheral { central.cancelPeripheralConnection(peripheral) }
         }
+        peripheral?.delegate = nil
         central?.delegate = nil
         central = nil
         peripheral = nil
+        output = nil
     }
 
     private func fail(_ reason: String) {
@@ -93,7 +97,7 @@ final class LowEnergyLink: NSObject, CBCentralManagerDelegate, CBPeripheralDeleg
             if [.poweredOff, .unauthorized, .unsupported].contains(central.state) { fail("Bluetooth LE isn't available") }
             return
         }
-        if let here = central.retrieveConnectedPeripherals(withServices: [ids.service])
+        if !name.isEmpty, let here = central.retrieveConnectedPeripherals(withServices: [ids.service])
             .first(where: { Self.plain($0.name ?? "") == name }) {
             connect(here)
         } else {
@@ -155,6 +159,7 @@ final class LowEnergyLink: NSObject, CBCentralManagerDelegate, CBPeripheralDeleg
     }
 
     func peripheral(_ peripheral: CBPeripheral, didUpdateValueFor characteristic: CBCharacteristic, error: Error?) {
-        if let value = characteristic.value { onData([UInt8](value)) }
+        guard error == nil, characteristic.uuid == ids.notify, let value = characteristic.value else { return }
+        onData([UInt8](value))
     }
 }

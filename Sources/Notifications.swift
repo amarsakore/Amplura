@@ -25,8 +25,10 @@ final class Notifier {
         }
         if authorized == true { send(); return }
         center.requestAuthorization(options: [.alert, .sound]) { [weak self] granted, _ in
-            self?.authorized = granted
-            if granted { send() }
+            DispatchQueue.main.async {
+                self?.authorized = granted
+                if granted { send() }
+            }
         }
     }
 }

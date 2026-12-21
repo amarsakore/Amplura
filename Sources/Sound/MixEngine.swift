@@ -243,7 +243,10 @@ final class MixEngine {
                     let ready = source.outputs.allSatisfy { (buses[$0]?.rounds ?? 0) > 2 }
                     if !input.mutes {
                         guard ready || Date().timeIntervalSince(strip.since) > 1 else { look(after: 0.02); break }
-                        input.change(scope: scope(of: source), mutes: true)
+                        guard input.change(scope: scope(of: source), mutes: true) else {
+                            fail(strip, source.id, "Couldn't mute the original sound")
+                            break
+                        }
                         strip.since = Date()
                         look(after: Self.changeover)
                     } else if Date().timeIntervalSince(strip.since) >= Self.changeover * 0.9 {

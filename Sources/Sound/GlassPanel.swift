@@ -210,7 +210,7 @@ final class StatusPanel: NSObject {
     private func isOnIcon(_ point: NSPoint) -> Bool {
         guard let icon = iconFrame, let screen = item.button?.window?.screen else { return false }
         let halfBar = screen.frame.maxY - icon.midY
-        return point.x >= icon.minX && point.x <= icon.maxX && point.y >= icon.midY - halfBar - 1
+        return point.x >= icon.minX && point.x <= icon.maxX && point.y >= icon.midY - halfBar - 1 && point.y <= screen.frame.maxY
     }
 
     /// A click outside this app, which includes the menu bar: macOS passes those on the icon to

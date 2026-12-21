@@ -134,19 +134,17 @@ struct FrameParser {
                 if shift > 21 { i += 1; continue }
                 break
             }
-            guard totalLen <= Self.maxFrame else { i += 1; continue }
+            guard totalLen >= 7, totalLen <= Self.maxFrame else { i += 1; continue }
             let frameEnd = pos + totalLen
             guard frameEnd <= buffer.count else { break }
 
             let headerOffset = pos + 2
-            if headerOffset + 5 <= frameEnd {
-                let cmd = UInt16(buffer[headerOffset]) | (UInt16(buffer[headerOffset + 1]) << 8)
-                let seq = buffer[headerOffset + 2]
-                let payloadLen = Int(buffer[headerOffset + 3]) | (Int(buffer[headerOffset + 4]) << 8)
-                let payloadStart = headerOffset + 5
-                let payloadEnd = min(payloadStart + payloadLen, frameEnd)
-                frames.append(Frame(command: cmd, seq: seq, payload: Array(buffer[payloadStart..<payloadEnd])))
-            }
+            let cmd = UInt16(buffer[headerOffset]) | (UInt16(buffer[headerOffset + 1]) << 8)
+            let seq = buffer[headerOffset + 2]
+            let payloadLen = Int(buffer[headerOffset + 3]) | (Int(buffer[headerOffset + 4]) << 8)
+            let payloadStart = headerOffset + 5
+            guard payloadStart + payloadLen <= frameEnd else { i += 1; continue }
+            frames.append(Frame(command: cmd, seq: seq, payload: Array(buffer[payloadStart..<(payloadStart + payloadLen)])))
             i = frameEnd
         }
         buffer.removeFirst(min(i, buffer.count))

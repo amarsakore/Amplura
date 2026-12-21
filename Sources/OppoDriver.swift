@@ -202,6 +202,8 @@ final class OppoDriver: BudsDriver {
     }
 
     override func linkClosed() {
+        linkNumber += 1
+        eqGeneration += 1
         parser = FrameParser()
         outstandingNoiseQueries = []
         staleNoiseQueries = []
@@ -209,6 +211,12 @@ final class OppoDriver: BudsDriver {
         pendingEQID = nil
         eqWatchdog?.cancel()
         eqWatchdog = nil
+        fitTimer?.invalidate()
+        fitTimer = nil
+        findTimer?.invalidate()
+        findTimer = nil
+        state.fitTestRunning = false
+        state.findingBuds = false
     }
 
     override func received(_ bytes: [UInt8]) {
@@ -299,6 +307,7 @@ final class OppoDriver: BudsDriver {
 
     /// Sets a bit of the noise-mode mask. The developer view calls it for bits the UI doesn't name.
     func setNoiseBit(_ bit: Int) {
+        guard (0..<16).contains(bit) else { return }
         // Payload: 01 01 <little-endian bitmask with the mode's bit set>
         let mask = 1 << bit
         var payload: [UInt8] = [0x01, 0x01]
@@ -325,10 +334,10 @@ final class OppoDriver: BudsDriver {
         for mode in modes.subtracting(old) {
             if let bit = holdBit(for: mode) { mask |= 1 << bit }
         }
+        guard let sent = send(Command.setNoise, [0x02, 0x01, UInt8(mask & 0xFF), UInt8((mask >> 8) & 0xFF)]) else { return }
         holdMask = mask
         state.holdModes = modes
-        send(Command.setNoise, [0x02, 0x01, UInt8(mask & 0xFF), UInt8((mask >> 8) & 0xFF)])
-        holdWrite = seq
+        holdWrite = sent
         link.expectReply()
     }
 
@@ -360,8 +369,9 @@ final class OppoDriver: BudsDriver {
         send(Command.setSwitch, [Feature.goldenSound, on ? 1 : 0])
         link.expectReply()
         // No push confirms this switch, so read it back once the buds have applied it.
+        let thisLink = linkNumber
         DispatchQueue.main.asyncAfter(deadline: .now() + 1) { [weak self] in
-            guard let self, self.link.isConnected else { return }
+            guard let self, self.linkNumber == thisLink, self.link.isConnected else { return }
             self.send(Command.switchQuery, [0x01, Feature.goldenSound])
         }
     }
@@ -372,8 +382,9 @@ final class OppoDriver: BudsDriver {
         state.switches[setting] = on
         send(Command.setSwitch, [setting.rawValue, on ? 1 : 0])
         link.expectReply()
+        let thisLink = linkNumber
         DispatchQueue.main.asyncAfter(deadline: .now() + 1.2) { [weak self] in
-            guard let self, self.link.isConnected else { return }
+            guard let self, self.linkNumber == thisLink, self.link.isConnected else { return }
             self.send(Command.switchQuery, [0x01, setting.rawValue])
         }
     }
@@ -604,19 +615,23 @@ final class OppoDriver: BudsDriver {
 
     /// Fires every 0x01xx query and lets the packet log show what answers.
     func scanQueries() {
+        let thisLink = linkNumber
         for (i, cmd) in (UInt16(0x0101)...UInt16(0x0120)).enumerated() {
             DispatchQueue.main.asyncAfter(deadline: .now() + Double(i) * 0.08) { [weak self] in
-                self?.send(cmd)
+                guard let self, self.linkNumber == thisLink, self.link.isConnected else { return }
+                self.send(cmd)
             }
         }
     }
 
     // MARK: - Frames
 
-    private func send(_ command: UInt16, _ payload: [UInt8] = []) {
-        guard link.isConnected, allowed(command) else { return }
+    @discardableResult
+    private func send(_ command: UInt16, _ payload: [UInt8] = []) -> UInt8? {
+        guard link.isConnected, allowed(command) else { return nil }
         seq &+= 1
         write(Frame(command: command, seq: seq, payload: payload))
+        return seq
     }
 
     /// Answers a request from the buds: the same command with the reply bit, and their seq.
@@ -628,9 +643,9 @@ final class OppoDriver: BudsDriver {
     private func write(_ frame: Frame) { link.write([UInt8](frame.encoded())) }
 
     private func queryNoise() {
-        guard allowed(Command.noiseQuery) else { return }
-        send(Command.noiseQuery, [0x01, 0x01])
-        outstandingNoiseQueries.insert(seq)
+        if let sent = send(Command.noiseQuery, [0x01, 0x01]) {
+            outstandingNoiseQueries.insert(sent)
+        }
     }
 
     // MARK: - Replies and pushes
@@ -733,6 +748,8 @@ final class OppoDriver: BudsDriver {
             // Status 0 accepts a start; the buds answer a stop with 1, so only a start can fail.
             if state.findingBuds, p.first != 0 {
                 link.note("find earbuds rejected: \(hex(p))")
+                findTimer?.invalidate()
+                findTimer = nil
                 state.findingBuds = false
             }
         case Command.multipointQuery | 0x8000:
