@@ -86,10 +86,17 @@ final class UnitHost {
         clock.mFlags = .sampleTimeValid
         let source = input
         pull = { _, _, frames, _, list in
-            let buffers = UnsafeMutableAudioBufferListPointer(list), bytes = Int(frames) * 4
-            for (i, from) in [source.stereo.l, source.stereo.r].enumerated() where i < buffers.count {
-                if let to = buffers[i].mData { memcpy(to, from, bytes) } else { buffers[i].mData = UnsafeMutableRawPointer(from) }
-                buffers[i].mDataByteSize = UInt32(bytes)
+            let buffers = UnsafeMutableAudioBufferListPointer(list)
+            let bytes = min(Int(frames), Self.most) * 4
+            if buffers.count > 0 {
+                if let to = buffers[0].mData { memcpy(to, source.stereo.l, bytes) }
+                else { buffers[0].mData = UnsafeMutableRawPointer(source.stereo.l) }
+                buffers[0].mDataByteSize = UInt32(bytes)
+            }
+            if buffers.count > 1 {
+                if let to = buffers[1].mData { memcpy(to, source.stereo.r, bytes) }
+                else { buffers[1].mData = UnsafeMutableRawPointer(source.stereo.r) }
+                buffers[1].mDataByteSize = UInt32(bytes)
             }
             return noErr
         }

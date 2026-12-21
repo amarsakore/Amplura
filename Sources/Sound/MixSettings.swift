@@ -211,6 +211,7 @@ struct Equalizer: Codable, Equatable {
     var filters: [EQFilter] { zip(Self.bands, gains).map { EQFilter(hz: $0.0, gain: $0.1, q: 1.41) } }
 
     mutating func use(_ preset: EQChoice) {
+        guard preset.gains.count == Self.bands.count else { return }
         gains = preset.gains
         preamp = preset.preamp
         self.preset = preset.name

@@ -178,7 +178,9 @@ final class BoseDriver: BrandDriver {
     /// For each band: lowest, highest and current level, band.
     private func readEQ(_ p: [UInt8]) {
         guard p.count == 12, (0..<3).allSatisfy({ p[$0 * 4 + 3] == $0 }) else { return }
-        let range = Int(Int8(bitPattern: p[0]))...max(Int(Int8(bitPattern: p[1])), Int(Int8(bitPattern: p[0])))
+        let low = Int(Int8(bitPattern: p[0])), high = Int(Int8(bitPattern: p[1]))
+        guard low < high else { return }
+        let range = low...high
         guard range.contains(0) else { return }
         // Bose calls them bass, mid and treble; these are about where they sit.
         if customSlot == nil { customSlot = (1, [100, 1000, 8000], range) }

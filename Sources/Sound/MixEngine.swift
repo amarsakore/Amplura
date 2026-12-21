@@ -515,7 +515,10 @@ final class MixEngine {
             busProgress[device] = (now, stalled)
             if stalled >= 2 {
                 log?("an output stopped taking sound, starting over")
-                for strip in strips.values where strip.outputs.contains(device) { strip.failures += 1 }
+                for strip in strips.values where strip.outputs.contains(device) {
+                    strip.failures += 1
+                    if strip.failures >= 5 { strip.problem = "An output stopped taking sound" }
+                }
                 drop(device)
                 restart = true
             }

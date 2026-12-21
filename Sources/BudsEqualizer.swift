@@ -180,7 +180,8 @@ private struct BandSlider: View {
         GeometryReader { geo in
             // The knob stays inside, so at either end it doesn't cover the number or the label.
             let knob: CGFloat = 12, h = geo.size.height - knob, span = CGFloat(range.upperBound - range.lowerBound)
-            let y = { (v: Int) in knob / 2 + h * CGFloat(range.upperBound - v) / span }
+            let safeH = max(h, 1), safeSpan = max(span, 1)
+            let y = { (v: Int) in knob / 2 + safeH * CGFloat(range.upperBound - v) / safeSpan }
             ZStack(alignment: .top) {
                 Capsule().fill(Color.primary.opacity(0.1)).frame(width: 4)
                 // Fill from 0 dB to the current gain.
@@ -199,6 +200,7 @@ private struct BandSlider: View {
             .gesture(
                 DragGesture(minimumDistance: 0)
                     .onChanged { drag in
+                        guard h > 0, span > 0 else { return }
                         let fraction = min(max((drag.location.y - knob / 2) / h, 0), 1)
                         let new = range.upperBound - Int((fraction * span).rounded())
                         if new != value { onChange(new) }

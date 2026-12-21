@@ -79,15 +79,23 @@ struct Frame {
     let payload: [UInt8]
 
     func encoded() -> Data {
-        var bytes: [UInt8] = [
-            0xAA,
-            UInt8((payload.count + 7) & 0xFF),
+        let payloadCount = min(payload.count, Int(UInt16.max))
+        let body = payloadCount == payload.count ? payload : Array(payload.prefix(payloadCount))
+        var bytes: [UInt8] = [0xAA]
+        var remaining = payloadCount + 7
+        repeat {
+            var byte = UInt8(remaining & 0x7F)
+            remaining >>= 7
+            if remaining > 0 { byte |= 0x80 }
+            bytes.append(byte)
+        } while remaining > 0
+        bytes += [
             0x00, 0x00,
             UInt8(command & 0xFF), UInt8(command >> 8),
             seq,
-            UInt8(payload.count & 0xFF), UInt8(payload.count >> 8),
+            UInt8(payloadCount & 0xFF), UInt8(payloadCount >> 8),
         ]
-        bytes += payload
+        bytes += body
         return Data(bytes)
     }
 }

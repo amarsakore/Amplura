@@ -198,13 +198,14 @@ final class SoundController: ObservableObject {
         if list != devices { devices = list }
         let new = list.first { $0.id == now }
         if list != before, !before.isEmpty, let better = mixer.preferred(of: list, before: before, now: new) { select(better) }
-        if new != current {
+        let switched = new != current
+        if switched {
             current = new
             dragging = false
             watchVolume()
         }
         if !before.isEmpty { for device in list where !before.contains(where: { $0.uid == device.uid }) { mixer.startConfig(.output, device.uid) } }
-        readVolume()
+        readVolume(switched: switched)
         mixer.outputChanged()
     }
 
@@ -215,10 +216,16 @@ final class SoundController: ObservableObject {
         volume = value
         if isSoftVolume {
             mixer.editOutput(current.uid) { $0.volume = value; $0.muted = $0.muted && value == 0 }
-            muted = mixer.settings(output: current.uid).muted
+            let isMuted = mixer.settings(output: current.uid).muted
+            muted = isMuted
+            mixer.mutedChanged(isMuted)
             return
         }
-        if muted, value > 0 { BudsAudio.setMuted(current.id, false) }
+        if muted, value > 0 {
+            BudsAudio.setMuted(current.id, false)
+            muted = false
+            mixer.mutedChanged(false)
+        }
         OutputVolume.set(current.id, Float(value))
         mixer.volumeChanged(value)
     }
@@ -249,15 +256,21 @@ final class SoundController: ObservableObject {
         }
     }
 
-    private func readVolume() {
+    private func readVolume(switched: Bool = false) {
         guard !dragging else { return }
         let own = current.flatMap { OutputVolume.get($0.id) }.map(Double.init)
         if let current { softVolume = (current.id, own == nil) }
         let soft = own == nil ? current.map { mixer.settings(output: $0.uid) } : nil
         let level = own ?? soft?.volume, isMuted = soft?.muted ?? current.flatMap { BudsAudio.isMuted($0.id) } ?? false
         if hasVolume != (level != nil) { hasVolume = level != nil }
-        if volume != level ?? 1 { volume = level ?? 1; mixer.volumeChanged(volume) }
-        if muted != isMuted { muted = isMuted }
+        if volume != level ?? 1 {
+            volume = level ?? 1
+            if level != nil { mixer.volumeChanged(volume) }
+        }
+        if muted != isMuted {
+            muted = isMuted
+            if !switched { mixer.mutedChanged(isMuted) }
+        }
     }
 
     // MARK: Booster

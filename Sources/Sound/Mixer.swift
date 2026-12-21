@@ -75,6 +75,7 @@ final class Mixer: ObservableObject {
     private var rowTimer: DispatchWorkItem?
     private var saveTimer: DispatchWorkItem?
     private var muteTimers: [String: DispatchWorkItem] = [:]
+    private var mutedOutput: String?
     private var quietTimer: DispatchWorkItem?
     private let defaults: UserDefaults
     private var started = false
@@ -293,11 +294,13 @@ final class Mixer: ObservableObject {
     func mute(_ id: String, for seconds: TimeInterval) {
         muteTimers[id]?.cancel()
         timedMutes[id] = Date() + seconds
-        if id == MixEngine.everything { sound.setMuted(true) }
+        if id == MixEngine.everything {
+            mutedOutput = sound.current?.uid
+            sound.setMuted(true)
+        }
         let work = DispatchWorkItem { [weak self] in self?.endMute(id) }
         muteTimers[id] = work
         DispatchQueue.main.asyncAfter(deadline: .now() + seconds, execute: work)
-        timedMutes[id] = Date() + seconds
         replan()
     }
 
@@ -306,7 +309,19 @@ final class Mixer: ObservableObject {
         muteTimers.removeValue(forKey: id)?.cancel()
         timedMutes[id] = nil
         if id == MixEngine.everything {
-            sound.setMuted(false)
+            let uid = mutedOutput
+            mutedOutput = nil
+            if let uid, let target = device(uid) {
+                if sound.current?.uid == uid {
+                    sound.setMuted(false)
+                } else if OutputVolume.get(target.id) == nil {
+                    editOutput(uid) { $0.muted = false }
+                } else {
+                    BudsAudio.setMuted(target.id, false)
+                }
+            } else if uid == nil {
+                sound.setMuted(false)
+            }
         } else {
             fade([id])
         }
@@ -325,9 +340,11 @@ final class Mixer: ObservableObject {
 
     /// Unmuting by hand ends the timer too.
     func mutedChanged(_ on: Bool) {
-        guard !on, timedMutes[MixEngine.everything] != nil else { return }
+        guard !on, timedMutes[MixEngine.everything] != nil,
+              mutedOutput == nil || sound.current?.uid == mutedOutput else { return }
         muteTimers.removeValue(forKey: MixEngine.everything)?.cancel()
         timedMutes[MixEngine.everything] = nil
+        mutedOutput = nil
     }
 
     // MARK: Stepping back
@@ -381,8 +398,13 @@ final class Mixer: ObservableObject {
     func select(group id: String) {
         guard let new = groups.first(where: { $0.id == id }), let lead = connected(new).first else { return }
         group = id
-        if !(sound.current.map { new.members.contains($0.uid) } ?? false) { sound.select(lead) }
-        volumeChanged(sound.volume)
+        let active = sound.current.flatMap { new.members.contains($0.uid) ? $0 : nil } ?? lead
+        if active.id != sound.current?.id { sound.select(active) }
+        if let volume = OutputVolume.get(active.id).map(Double.init) ?? (active.isDriver ? nil : settings(output: active.uid).volume) {
+            for device in connected(new) where device.id != active.id && !device.isDriver {
+                OutputVolume.set(device.id, Float(volume))
+            }
+        }
         replan()
         save()
     }
@@ -614,7 +636,7 @@ final class Mixer: ObservableObject {
             tell(input.muted ? "mic.slash.fill" : "mic.fill", input.muted ? "Microphone Off" : "Microphone On", input.current?.name ?? "", tinted: !input.muted)
         case .up: editAudible { $0.volume = min(1, $0.volume + 1.0 / 16); $0.muted = false }
         case .down: editAudible { $0.volume = max(0, $0.volume - 1.0 / 16) }
-        case .mute: editAudible { $0.muted.toggle() }
+        case .mute: editAudible(togglesMute: true) { $0.muted.toggle() }
         case .outputUp: changeOutput { $0.setVolume(min(1, $0.level.heard + 1.0 / 16)) }
         case .outputDown: changeOutput { $0.setVolume(max(0, $0.level.heard - 1.0 / 16)) }
         case .outputMute: changeOutput { $0.toggleMute() }
@@ -627,8 +649,16 @@ final class Mixer: ObservableObject {
         tell(sound.volumeSymbol, AppModel.shared.buds.name(of: output), sound.level.muted ? "Muted" : "\(sound.level.percent)%", tinted: !sound.level.muted)
     }
 
-    private func editAudible(_ change: (inout SourceSettings) -> Void) {
+    private func editAudible(togglesMute: Bool = false, _ change: (inout SourceSettings) -> Void) {
         guard let app = audible else { NSSound.beep(); return }
+        if timedMutes[app.id] != nil {
+            endMute(app.id)
+            if togglesMute {
+                let now = settings(app: app.id)
+                tell(now.muted ? "speaker.slash.fill" : "speaker.wave.2.fill", app.name, now.muted ? "Muted" : "\(Int((now.level * 100).rounded()))%", tinted: !now.muted)
+                return
+            }
+        }
         edit(app: app.id, change)
         let now = settings(app: app.id)
         tell(now.muted ? "speaker.slash.fill" : "speaker.wave.2.fill", app.name, now.muted ? "Muted" : "\(Int((now.level * 100).rounded()))%", tinted: !now.muted)
@@ -803,6 +833,32 @@ final class Mixer: ObservableObject {
         var preferred: [PreferredOutput]?
         var quietsForCalls: Bool?
         var quieter: Quieter?
+
+        init(apps: [String: SourceSettings]? = nil, outputs: [String: SourceSettings]? = nil, favorites: [FavoriteApp]? = nil,
+             groups: [OutputGroup]? = nil, group: String? = nil, presets: [EQChoice]? = nil, configs: [QuickConfig]? = nil,
+             hidden: [String]? = nil, panelShortcut: Shortcut? = nil, appShortcuts: [String: Shortcut]? = nil,
+             preferred: [PreferredOutput]? = nil, quietsForCalls: Bool? = nil, quieter: Quieter? = nil) {
+            self.apps = apps; self.outputs = outputs; self.favorites = favorites; self.groups = groups; self.group = group
+            self.presets = presets; self.configs = configs; self.hidden = hidden; self.panelShortcut = panelShortcut
+            self.appShortcuts = appShortcuts; self.preferred = preferred; self.quietsForCalls = quietsForCalls; self.quieter = quieter
+        }
+
+        init(from decoder: Decoder) throws {
+            let c = try decoder.container(keyedBy: CodingKeys.self)
+            apps = try? c.decodeIfPresent([String: SourceSettings].self, forKey: .apps)
+            outputs = try? c.decodeIfPresent([String: SourceSettings].self, forKey: .outputs)
+            favorites = try? c.decodeIfPresent([FavoriteApp].self, forKey: .favorites)
+            groups = try? c.decodeIfPresent([OutputGroup].self, forKey: .groups)
+            group = try? c.decodeIfPresent(String.self, forKey: .group)
+            presets = try? c.decodeIfPresent([EQChoice].self, forKey: .presets)
+            configs = try? c.decodeIfPresent([QuickConfig].self, forKey: .configs)
+            hidden = try? c.decodeIfPresent([String].self, forKey: .hidden)
+            panelShortcut = try? c.decodeIfPresent(Shortcut.self, forKey: .panelShortcut)
+            appShortcuts = try? c.decodeIfPresent([String: Shortcut].self, forKey: .appShortcuts)
+            preferred = try? c.decodeIfPresent([PreferredOutput].self, forKey: .preferred)
+            quietsForCalls = try? c.decodeIfPresent(Bool.self, forKey: .quietsForCalls)
+            quieter = try? c.decodeIfPresent(Quieter.self, forKey: .quieter)
+        }
     }
     private static let key = "mixer"
 

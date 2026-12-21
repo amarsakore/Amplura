@@ -235,7 +235,7 @@ struct Biquad {
 
     /// Numbers this small are slow to compute with and can't be heard.
     mutating func flush() {
-        if abs(z1) < 1e-15 { z1 = 0 }
-        if abs(z2) < 1e-15 { z2 = 0 }
+        if !z1.isFinite || abs(z1) < 1e-15 { z1 = 0 }
+        if !z2.isFinite || abs(z2) < 1e-15 { z2 = 0 }
     }
 }
