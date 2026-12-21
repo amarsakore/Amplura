@@ -3,6 +3,28 @@
 The full notes for each version are on the [releases page](https://github.com/amarsakore/Amplura/releases). Up to 2.0.1
 the app was called Buds Control.
 
+## 3.2.0 (2026-12-21)
+
+**Added**
+- 3D Sound for headphones and earbuds: the sound seems to come from seven speakers around you instead of from inside
+  your head. You can choose Natural or Light, no room, a room or a hall, and how much bass. It's for all the sound of an
+  output, or for one app. By Artsem Kniazeu.
+- Only one 3D is on at a time. Switching on Amplura's 3D switches off the earbuds' own 3D audio, and the other way
+  round.
+
+**Changed**
+- Alerts and 3D Sound have an icon before their slider, like the other rows.
+
+**Fixed** (most of these by Artsem Kniazeu)
+- Moving one equalizer band through 0 dB no longer makes the other bands glide.
+- With a 4× boost, peaks stay below −1 dBFS, and there is less distortion.
+- Output groups stay lined up at 96 and 192 kHz.
+- Catching up after a gap in the sound fades instead of clicking.
+- Earbuds that close the connection right away were tried 477 times in 10 minutes. Now they're tried 8 times.
+- OPPO, OnePlus and Realme earbuds: a damaged message no longer stops the reading of the next ones.
+- The panel no longer covers the update question or a plug-in's window.
+- Fewer wakeups and Core Audio calls, for example while you move a volume slider.
+
 ## 3.1.0 (2026-12-20)
 
 **Added**
