@@ -155,8 +155,7 @@ final class TapInput {
     func set(_ values: ChainValues) {
         guard values != current else { return }  // the engine sends them on every check
         current = values
-        let prepared = chain.prepare(values)
-        let old = queue.sync { chain.apply(prepared) }
+        let old = chain.change(to: values) { queue.sync(execute: $0) }
         _ = old  // freed here, not on the audio thread
     }
 
@@ -264,8 +263,7 @@ final class OutputBus {
     func set(_ values: ChainValues) {
         guard values != current else { return }  // the engine sends them on every check
         current = values
-        let prepared = chain.prepare(values)
-        let old = queue.sync { chain.apply(prepared) }
+        let old = chain.change(to: values) { queue.sync(execute: $0) }
         _ = old  // freed here, not on the audio thread
     }
 

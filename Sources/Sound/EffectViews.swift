@@ -135,6 +135,7 @@ struct EffectsArea: View {
                 overdrive
             }
             equalizer
+            if onHeadphones { spatialRow(settings.spatial) }  // there for headphones, like the equalizer: off until it's switched on
             if let headphones = settings.headphones { headphoneRow(headphones) }
             if view.searching { HeadphoneSearch { profile in edit { $0.headphones = profile }; view.searching = false } }
             if let even = settings.even { evenRow(even) }
@@ -219,6 +220,40 @@ struct EffectsArea: View {
         } controls: {
             ChoicePill(["Light", "Medium", "Strong"], picked: crossfeed.strength - 1) { i in edit { $0.crossfeed = .init(strength: i + 1) } }
             removeButton { edit { $0.crossfeed = nil } }
+        }
+    }
+
+    /// An app whose own 3D isn't used, as the one for everything, or the earbuds' own, already does it where it plays.
+    private var coveredByEverything: Bool {
+        guard case .app(let row) = source else { return false }
+        return mixer.coveredBy3D.contains(row.id)
+    }
+
+    /// Whether this plays on headphones, where 3D Sound belongs.
+    private var onHeadphones: Bool {
+        switch source {
+        case .output(let device): return mixer.isHeadphones(device)
+        case .app:
+            let route = mixer.route(settings), devices = route.isEmpty ? [SoundController.shared.current].compactMap { $0 } : route
+            return !devices.isEmpty && devices.allSatisfy(mixer.isHeadphones)
+        }
+    }
+
+    private func spatialRow(_ saved: SourceSettings.Spatial?) -> some View {
+        var off = SourceSettings.Spatial()
+        off.on = false
+        let spatial = saved ?? off
+        // The output's own is off while the earbuds make theirs; switching it on takes over from them.
+        let output: String? = if case .output(let device) = source { device.uid } else { nil }
+        let byEarbuds = output != nil && mixer.earbuds3D
+        let subtitle = byEarbuds || coveredByEverything && mixer.earbuds3D ? "Off while the earbuds' own 3D audio is on"
+            : coveredByEverything ? "Already on for everything in 3D Sound" : "Speakers around you, in your headphones"
+        return BoxRow(title: "3D Sound", subtitle: subtitle) {
+            MiniSwitch("3D Sound", on: spatial.on && !byEarbuds) { on in
+                if on, let output { mixer.switchOn3D(output: output) } else { edit { var s = $0.spatial ?? off; s.on = on; $0.spatial = s } }
+            }
+        } controls: {
+            ChoicePill(["No Room", "Room", "Hall"], picked: spatial.room) { i in edit { var s = $0.spatial ?? off; s.room = i; $0.spatial = s } }
         }
     }
 

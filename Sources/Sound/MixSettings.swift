@@ -14,6 +14,7 @@ struct SourceSettings: Codable, Equatable {
     var even: Even?
     var width: Width?
     var crossfeed: Crossfeed?
+    var spatial: Spatial?
     var headphones: HeadphoneProfile?
     var units: [UnitSettings] = []
     /// All effects off for now, each keeping its own switch.
@@ -40,6 +41,7 @@ struct SourceSettings: Codable, Equatable {
         even = value(.even, nil)
         width = value(.width, nil)
         crossfeed = value(.crossfeed, nil)
+        spatial = value(.spatial, nil)
         headphones = value(.headphones, nil)
         units = value(.units, [])
         bypass = value(.bypass, false)
@@ -82,17 +84,56 @@ struct SourceSettings: Codable, Equatable {
         var amount: Float { [0.18, 0.3, 0.42][min(3, max(1, strength)) - 1] }
     }
 
+    /// Speakers around you, heard through headphones. Takes the place of crossfeed while it's on.
+    struct Spatial: Codable, Equatable {
+        var on = true
+        /// 0 no room, 1 a room, 2 a hall.
+        var room = 1
+        /// 0 natural (Apple's HRTF), 1 light (time and level between the ears only).
+        var mode = 0
+        /// How much of it is heard, 0 to 1.
+        var amount = 1.0
+        /// The bass, which stays out of the 3D, in dB.
+        var bass = 0.0
+        /// Which of the seven speakers play: front left and right, middle, sides, back left and right.
+        var speakers = [Bool](repeating: true, count: 7)
+
+        init() {}
+
+        init(from decoder: Decoder) throws {  // settings saved before a field was there keep the rest
+            let c = try decoder.container(keyedBy: CodingKeys.self)
+            on = (try? c.decodeIfPresent(Bool.self, forKey: .on)) ?? true
+            room = (try? c.decodeIfPresent(Int.self, forKey: .room)) ?? 1
+            mode = (try? c.decodeIfPresent(Int.self, forKey: .mode)) ?? 0
+            amount = (try? c.decodeIfPresent(Double.self, forKey: .amount)) ?? 1
+            bass = (try? c.decodeIfPresent(Double.self, forKey: .bass)) ?? 0
+            speakers = (try? c.decodeIfPresent([Bool].self, forKey: .speakers)).flatMap { $0.count == 7 ? $0 : nil } ?? speakers
+        }
+
+        static let rooms = ["No Room", "Room", "Hall"]
+        static let modes = ["Natural", "Light"]
+        static let basses = [-6.0, 0, 3, 6]
+        static let speakerNames = ["Front left", "Front right", "Middle", "Side left", "Side right", "Back left", "Back right"]
+        /// One bit for each speaker that plays.
+        var speakerMask: UInt8 { speakers.enumerated().reduce(0) { $0 | ($1.element ? 1 << $1.offset : 0) } }
+        /// Heard at all.
+        var isOn: Bool { on && amount > 0.005 }
+        var summary: String { "\(Self.modes[min(1, max(0, mode))]) · \(Self.rooms[min(2, max(0, room))])" }
+    }
+
     /// How loud the slider says it is, 1 being as it came.
     var level: Double { volume * Double(overdrive.on && !bypass ? overdrive.times : 1) }
 
     var hasEffects: Bool {
         overdrive.on && overdrive.times > 1 || equalizer.on && !equalizer.isFlat || balance?.on == true || even?.on == true || width.map { $0.on && $0.value != 1 } == true
-            || crossfeed?.on == true || headphones?.on == true || fullSound || units.contains(where: \.on)
+            || crossfeed?.on == true || spatial?.on == true || headphones?.on == true || fullSound || units.contains(where: \.on)
     }
 
     /// `turnedDown` is how far the output's own volume is below its loudest, in decibels, and `quieter`
     /// what's left of the level while the app steps back.
-    func values(boostGain: Double, silent: Bool = false, fade: Bool = false, turnedDown: Double = 0, quieter: Double = 1) -> ChainValues {
+    /// `spatial` is whether 3D can be used where it plays: on headphones, and not on earbuds making their own.
+    func values(boostGain: Double, silent: Bool = false, fade: Bool = false, turnedDown: Double = 0, quieter: Double = 1,
+                spatial spatialAllowed: Bool = true) -> ChainValues {
         var v = ChainValues()
         let level = level
         // Below 100% the slider follows the ear; above it, 200% is twice the sound.
@@ -123,6 +164,19 @@ struct SourceSettings: Codable, Equatable {
         v.loud = v.loud || v.filters.contains { $0.gain > 0 }
         if let even, even.on { v.even = even.strong ? 0.85 : 0.5; v.loud = true }
         if let crossfeed, crossfeed.on { v.cross = crossfeed.amount }
+        // Switched off it stays ready at none of the way, so switching it back is at once and doesn't
+        // make the sound start again; taking it out of the effects lets go of it.
+        if spatialAllowed, let spatial {
+            let on = spatial.on && spatial.amount > 0.005
+            v.spatial = Spatializer.kind(Spatializer.Room(rawValue: spatial.room) ?? .room, Spatializer.Mode(rawValue: spatial.mode) ?? .natural)
+            v.spatialAmount = on ? Float(min(1, spatial.amount)) : 0
+            v.spatialBass = Float(pow(10, spatial.bass / 20))
+            v.spatialSpeakers = spatial.speakerMask
+            if on {
+                v.cross = 0  // they'd do the same work twice
+                v.loud = true  // it adds bass, treble and a room, so the limiter keeps the same room to spare as for a boost
+            }
+        }
         if let balance, balance.on, abs(balance.value) > 0.005 {
             let b = Float(balance.value)
             if b > 0 { v.ll = 1 - b; v.lr = balance.pans ? b : 0 } else { v.rr = 1 + b; v.rl = balance.pans ? -b : 0 }

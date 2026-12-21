@@ -184,6 +184,32 @@ final class RowHover: ObservableObject {
     @Published var inside = false
 }
 
+/// A round on-and-off button like the booster's, with a symbol of its own.
+struct RoundToggle: View {
+    let symbol: String
+    let on: Bool
+    let label: String
+    let help: String
+    let action: () -> Void
+
+    var body: some View {
+        Button(action: action) {
+            Image(systemName: symbol)
+                .font(.system(size: 11, weight: .semibold))
+                .foregroundStyle(on ? Color.white : Color.quiet)
+                .frame(width: PanelStyle.button, height: PanelStyle.button)
+                .background(Circle().fill(Color.accentColor.opacity(on ? 1 : 0)))
+                .controlSurface(Circle())
+                .contentShape(Circle())
+        }
+        .buttonStyle(GlowButtonStyle())
+        .animation(.snappy(duration: 0.2), value: on)
+        .help(help)
+        .accessibilityLabel(label)
+        .accessibilityValue(on ? "On" : "Off")
+    }
+}
+
 /// The booster switch: the size of the cards' round buttons, filled while it's on.
 struct BoostButton: View {
     let on: Bool
