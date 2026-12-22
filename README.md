@@ -316,7 +316,8 @@ and the sound engine needs no more processor time than before.
 
 ### Tested
 
-Version 3.2.0 was tested with simulated Bluetooth devices, with real sound, and with real OnePlus Buds 4:
+Version 3.3.1 was tested with simulated Bluetooth devices and with real sound. The test on real earbuds was done with
+version 3.2.0:
 
 | What was tested | Result |
 |---|---|
@@ -324,12 +325,13 @@ Version 3.2.0 was tested with simulated Bluetooth devices, with real sound, and 
 | Sound engine: measuring the sound that comes out of the Mac | 41 checks passed |
 | Mixer: volumes, outputs, groups, virtual devices, effects, calls, links and quick configs | 77 checks passed |
 | 3D Sound: which outputs count as headphones, and only one 3D at a time | 20 checks passed |
-| 3D Sound on real OnePlus Buds 4: switching between Amplura's 3D and the earbuds' own | 13 checks passed |
+| Version 3.2.0 on real OnePlus Buds 4: switching between Amplura's 3D and the earbuds' own | 13 checks passed |
 | Layout: the earbud controls in every combination, searched for gaps and cut-off text | 18,480 pictures, 0 problems |
 | Fixes in 3.2.1: messages to the earbuds, broken values from plug-ins, saved settings, groups, timed mutes and updating | 65 checks passed |
 | Fixes in 3.2.2: messages from the earbuds, updating, shortcuts, permissions and links | 25 checks passed |
 | Fixes in 3.2.3: quick configs, switching outputs, headphone profiles and earbuds of other brands | 17 checks passed |
 | Boost and Extra loud as one control in 3.3.0 | 7 checks passed |
+| Fixes in 3.3.1: loudness after the update, output groups, outputs that fail, recording, 3D Sound, timed mutes and quick configs | 110 checks passed |
 
 | Read more | |
 |---|---|

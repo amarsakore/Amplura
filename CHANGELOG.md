@@ -3,7 +3,7 @@
 The full notes for each version are on the [releases page](https://github.com/amarsakore/Amplura/releases). Up to 2.0.1
 the app was called Buds Control.
 
-## Not released yet
+## 3.3.1 (2026-12-23)
 
 **Fixed**
 - An app that had Boost on in 3.2.3 or earlier now plays as loud as it did then, up to 4 times its normal level. 3.3.0
