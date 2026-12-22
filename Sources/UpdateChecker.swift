@@ -25,6 +25,8 @@ final class UpdateChecker: ObservableObject {
     private static let endpoint = URL(string: "https://api.github.com/repos/amarsakore/Amplura/releases/latest")!
     private static let bundleID = "app.amplura.mac"
     private var timer: Timer?
+    /// Asked for from the menu, so the answer is shown as soon as it's there.
+    private var tells = false
 
     static var currentVersion: String {
         Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? "0"
@@ -42,6 +44,12 @@ final class UpdateChecker: ObservableObject {
         RunLoop.main.add(t, forMode: .common)
         timer = t
         if Self.isAutomatic { check() }
+    }
+
+    /// For the menu, which closes when it's clicked: asks about an update right away, or says there is none.
+    func checkAndTell() {
+        tells = true
+        check()
     }
 
     func check() {
@@ -75,12 +83,28 @@ final class UpdateChecker: ObservableObject {
                 message = "Couldn't check for updates" + (error.map { ": \($0.localizedDescription)" } ?? ".")
             }
             DispatchQueue.main.async {
+                guard let self else { return }
                 // A check that didn't get through leaves an update found before as it was.
-                if checked { self?.available = release }
-                self?.lastResult = message
-                self?.checking = false
+                if checked { self.available = release }
+                self.lastResult = message
+                self.checking = false
+                guard self.tells else { return }
+                self.tells = false
+                // Not from the main queue, or it would stand still for as long as the question is open.
+                RunLoop.main.perform { self.tell(checked: checked, error: error) }
             }
         }.resume()
+    }
+
+    private func tell(checked: Bool, error: Error?) {
+        if !checked {
+            HUD.shared.show(symbol: "exclamationmark.triangle", title: "Couldn't check for updates",
+                            detail: error?.localizedDescription ?? "Try again later", tinted: false)
+        } else if available != nil {
+            promptAndInstall()
+        } else {
+            HUD.shared.show(symbol: "checkmark", title: "You're up to date", detail: "\(appName) \(Self.currentVersion)")
+        }
     }
 
     /// The release notes up to the "Install" section, without Markdown markers.
