@@ -3,50 +3,112 @@
 The full notes for each version are on the [releases page](https://github.com/amarsakore/Amplura/releases). Up to 2.0.1
 the app was called Buds Control.
 
+## Not released yet
+
+**Fixed**
+- An app that had Boost on in 3.2.3 or earlier now plays as loud as it did then, up to 4 times its normal level. 3.3.0
+  made most of these apps louder. If you already use 3.3.0, set the volume of those apps again yourself, as Amplura no
+  longer knows how loud they were.
+- An app's Extra loud button is no longer lit while the app's effects are off for now. Clicking it switches Extra loud
+  on, and the app's other effects with it. In 3.3.0 it lit up and nothing got louder.
+- The bar at the bottom of the full panel moves along when you open or close an app's effects. In 3.3.0 it jumped.
+- If you mute the Mac for a while, switch to another output and mute that one too, both are unmuted when the time is up.
+  Before, the first one stayed muted.
+- An output that's unplugged when its timed mute ends is unmuted when you plug it in again.
+- "Muted until" is only shown for an output that is muted.
+- Earbuds that offer more than three ways to connect, of which only the last one works, connect again. In 3.2.2 to 3.3.0
+  they didn't.
+- Output groups: muting mutes all outputs of the group. Before, only the first one went silent.
+- Output groups: outputs without a volume of their own, such as many screens, follow the volume slider. Before, they
+  played at full volume, or the other outputs were turned down twice.
+- An app you send to such a screen plays at the volume you set for that screen, not at full volume.
+- Output groups: if you take out the output that leads while the group plays, the next one leads. You can also take out
+  outputs that aren't connected.
+- An app that played on two outputs and now plays on one no longer keeps the delay of the slower one.
+- If an output keeps failing, the app's own sound comes back. Before, the app stayed silent.
+- Outputs that have a volume but can't be muted: Mute works.
+- Fuller sound at low volume also works on outputs without a volume of their own.
+- Recording works on outputs that run at 88.2 kHz or more. The file then has 44.1 or 48 kHz.
+- Recording the whole Mac no longer records the sound twice while Amplura changes an app's sound.
+- If recording stops because of an error, you see that message, also when part of it was saved.
+- 3D Sound no longer goes silent for good after an app or a plug-in sends a broken value.
+- Quick configs also bring back the settings of plug-ins that are already running.
+- The shortcuts for the output's volume: while the output is muted, louder continues from the volume it had, and quieter
+  leaves it muted. Before, it started again from 0%.
+- "Quieter While Others Play" ignores apps that are muted or at 0%.
+- Resetting the sound also ends the timed mutes of apps.
+- Headphone profiles: more files can be read, such as files made on Windows and filters without a number.
+- A saved equalizer with the wrong number of bands can't crash the app.
+- Settings: "Use my own order" also adds outputs you connected while that page was closed, and the new name of a quick
+  config is kept when you close the page while typing.
+- The low battery notification comes for each pair of earbuds. Before, a warning for one pair could hold back the one
+  for the next.
+- The shortcut for noise control no longer shows a mode while the earbuds aren't connected.
+- Samsung and Soundcore earbuds that say nothing after they connect again are asked for their state once more.
+- Earbuds that connect over Bluetooth LE: when macOS restarts Bluetooth, Amplura notices that they're gone.
+- Less memory is used after the popup closes and when you leave the list of headphones while it's still loading.
+
 ## 3.3.0 (2026-12-21)
 
 **Changed**
-- Merged per-app Boost and Extra loud into one control. Each app's row button now toggles Extra loud and shows its active multiplier (`2×`, `3×`, or `4×`) in the tooltip and accessibility label. Saved settings and quick configs with per-app Boost turned on migrate automatically to Extra loud (keeping the saved multiplier, default `2×`) without stacking both gains. The Mac output Booster is unchanged.
+- An app has one control to play louder than normal: Extra loud. The button in the app's row switches it on and off, and
+  shows 2×, 3× or 4× when you point at it. Before, that button was a separate Boost, and both together could play an app
+  up to 12 times as loud.
+- Apps that had Boost on now have Extra loud on instead, also in quick configs. The Booster for the Mac's output is as it
+  was.
 
 ## 3.2.3 (2026-12-21)
 
 **Fixed**
-- Quick configs: updating a config now matches it by ID instead of name; applying a config refreshes soft-volume sliders, applies saved group volume, restores previously removed favorites, clears fade timers, and updates call ducking; delayed triggers re-check that the trigger still matches; renaming trims whitespace, rejects blank or duplicate names, and allows clearing the field while typing.
-- Audio routing and links: `makeDefaultOutput` retries stop when a pair is released or switched; `allDevices` slices to the returned device count; `amplura://` links also find running or saved apps, output groups, and hidden devices.
-- 3D Sound: switching on the earbuds' own 3D switches off Amplura's 3D on the earbuds even when another output is default.
-- UI and system: the Find earbuds Stop button is now red; `FittingScroll` keeps child views and focus intact when switching between scrolling and non-scrolling; `MenuContents` refreshes when hidden virtual devices change; `GroupEditor` prevents duplicate members; `ConfigMenu` opens Settings to Quick Configs; `DeviceRates` checks the watched device weakly; `MeterView` unregisters when its source clears; `HotKeyCenter` checks return codes and signature; only one `ShortcutRecorder` listens at a time; AutoEq uses standard cache headers, caps downloads at 5 MB, and rejects encoded path traversal, `?`, and `#`; `InputController` clears a disconnected or overridden picked microphone; alert volume clamps to 0–100%; `SampleRate.choices` slices to the returned size; raw hex sends reject odd lengths; RFCOMM writes guard the `UInt16` length limit; `MixEngine` fails cleanly if an output UID is empty; `--cli` waits only for state the action needs; `UnitHost` copies substituted left and right buffers independently; `Spatializer` guards buffer count and frame size in its source block.
-- Brand drivers: added a 30 s auto-stop timer for Find earbuds across EarFun, SoundPeats, JBL, boAt, Nothing, and Xiaomi (cleared on disconnect); tightened Huawei TLV bounds so values never read into the CRC; checked Sony declared payload length and reset `overflowed`/`noise` on close; cleared Sennheiser battery levels on close and added an overflow flag to Momentum 3; kept boAt EQ visible on a rejected change; kept Soundcore's unread state until a known model is found; gated AirPods delayed reads on a generation counter and rejected unsupported Adaptive or gesture values.
+- Quick configs: using one also sets the volume of an output group, shows the right volume for outputs that have none of
+  their own, and brings back apps you had removed from the list.
+- Quick configs: updating one no longer changes another with the same name, and a name can't be empty or used twice.
+- `amplura://` links also find apps that aren't playing, output groups and hidden outputs.
+- After you release your earbuds or switch to another pair, Amplura stops trying to play on the old ones.
+- Switching on the earbuds' own 3D audio switches off Amplura's 3D Sound for them, also while the Mac plays on another
+  output.
+- The Stop button for Find earbuds is red.
+- The same output can't be in a group twice.
+- "Names and Shortcuts…" in the Quick Configs menu opens the right page of Settings.
+- EarFun, SoundPeats, JBL, boAt, Nothing and Xiaomi earbuds: Find earbuds stops by itself after 30 seconds.
+- Huawei, Sony and Sennheiser: damaged messages from the earbuds are ignored instead of being read as if they were right.
+- Sennheiser: an old battery level is no longer shown after the earbuds disconnect.
+- boAt: the equalizer stays visible when the earbuds refuse a change.
+- AirPods: settings that a model doesn't have are no longer sent to it.
 
 ## 3.2.2 (2026-12-21)
 
 **Fixed**
-- Picking a 3D Sound mode or room while the 3D slider is at 0% now restores the amount to 100% so 3D Sound actually turns on.
-- The switch-device shortcut no longer shows the noise-mode popup.
-- Circular glass buttons stay round instead of turning into capsules.
-- `TCCAccessPreflight` now uses the correct 32-bit return type (`CInt`).
-- OPPO, OnePlus and Realme earbuds: disconnecting cancels fit-test and find-earbuds timers, clears their flags, and stops delayed requests from running on a later connection. Rejected find-earbuds commands cancel their timer, skipped sends no longer record old sequence numbers, and out-of-range noise bits are ignored.
-- OPPO, OnePlus and Realme frame parser now rejects lengths shorter than a header or larger than the frame instead of skipping ahead or truncating.
-- Reconnecting over Bluetooth: guards nil IOBluetooth callbacks, ignores reopened channels while released or sent away, cleans up take-back and muted speakers when releasing, keeps the 8 s connecting limit across candidate channels, validates BLE link identity and allows two BLE attempts before falling back, and clears BLE callbacks on close.
-- Updater: requires HTTPS on GitHub hosts (including redirects), prevents concurrent downloads, swaps on the same volume, rejects symlinked `.app` entries, checks code signature validity before swapping, and reports an error instead of quitting if relaunch fails.
-- Mixer and audio: fails with backoff if muting the original sound fails during `.joining`, uses cancellable fade timers, prevents unrelated activity from delaying call ducking, ignores late-loaded plug-ins that were removed, and prevents duplicate plug-in editor windows.
-- Recording: ignores late callbacks from earlier recordings, removes empty files created before a setup failure, and stops with an error if writing fails.
-- Other fixes: updates notification authorization on the main thread, removes a force-unwrap in hotkey naming, skips empty equalizer commits, adds an upper screen bound for menu bar icon clicks on stacked displays, matches URL schemes case-insensitively (including custom schemes) and rejects extra path segments on `mute`, and reports non-UTF-8 headphone profile files.
+- Choosing a mode or a room for 3D Sound while its slider is at 0% sets the slider to 100%, so you can hear it.
+- The shortcut that switches the output no longer shows the noise control popup.
+- Round glass buttons are round again.
+- OPPO, OnePlus and Realme earbuds: Find earbuds and the fit test end when the earbuds disconnect.
+- OPPO, OnePlus and Realme earbuds: messages with a wrong length are ignored.
+- Releasing your earbuds to your phone also ends an attempt to take them back, and unmutes the speakers.
+- Earbuds that connect over Bluetooth LE get a second try before Amplura falls back to showing only their battery.
+- Updating: Amplura only downloads from GitHub, checks that the download is complete and unchanged before it installs it,
+  and shows an error if it can't start the new version.
+- Other sounds starting or stopping no longer delay turning apps down for a call.
+- A plug-in's window opens only once when you double-click.
+- Recording: if the disk is full, recording stops with a message. A recording that couldn't start leaves no empty file.
+- With one display above another, a click near the menu bar icon is recognized correctly.
+- Choosing a headphone profile that can't be read shows a message.
 
 ## 3.2.1 (2026-12-21)
 
 **Fixed**
-- Selecting an output group now uses the active member's own volume instead of the previous output's volume, and missing volume readings no longer push 100% to a group.
-- A timed mute of the whole Mac now remembers which output was muted and unmutes only that output when the timer ends.
-- Volume and mute shortcuts and `amplura://` links now end an app's timed mute instead of leaving the app silent. Unmuting the whole Mac through the slider or media keys ends its timer too.
-- When an output stalls five times in a row, Amplura now reports a problem instead of stopping quietly.
-- Invalid values (NaN or infinity) from a plug-in no longer stick in filters or pin output to full level, and invalid values in AutoEq files are ignored instead of turning into maximum boost.
-- If the 3D Sound engine fails to start, Amplura now retries it instead of staying off until you pick another room or mode.
-- The "Update to…" menu item is disabled while downloading or installing, so it cannot start a second download.
-- Low-battery alerts now check only the earbuds in use, so a bud charging in the case does not hide a low bud in your ear.
-- One invalid field in saved mixer settings no longer clears all other mixer settings.
-- The Audio Unit input block no longer builds an array on the audio thread and clamps frame counts to its buffer size.
-- OPPO, OnePlus and Realme: outbound messages longer than 120 bytes now encode their length in LEB128 so long custom equalizer names match the protocol.
-- Added guards for reversed or empty equalizer gain ranges, zero-height sliders, equalizer presets without 10 bands, and out-of-range saved gesture sides.
+- Choosing an output group no longer sets its outputs to the volume of the output you used before.
+- When a timed mute of the Mac ends, the output that was muted is unmuted, also if you switched outputs meanwhile.
+- Changing an app's volume with a shortcut or a link ends its timed mute. Before, the app stayed silent.
+- If an output keeps failing, Amplura says so instead of stopping without a message.
+- A plug-in that sends a broken value no longer leaves the sound stuck at full level.
+- Broken numbers in a headphone profile are ignored instead of making the sound as loud as possible.
+- If 3D Sound can't start, Amplura tries again.
+- "Update to…" in the menu can't start a second download while one is running.
+- The low-battery alert looks only at the earbuds in your ears. Before, one charging in the case could hold it back.
+- One damaged setting no longer clears all the others in the mixer.
+- OPPO, OnePlus and Realme earbuds: long names for a custom equalizer are sent correctly.
+- Damaged equalizer presets and settings no longer crash the app.
 
 ## 3.2.0 (2026-12-21)
 

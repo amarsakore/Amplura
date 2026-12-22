@@ -433,7 +433,7 @@ private struct OutputsPage: View {
             }
         }
         .formStyle(.grouped)
-        .onChange(of: sound.devices) { addNew() }
+        .onChange(of: sound.devices, initial: true) { addNew() }
     }
 
     private func setUp() {
@@ -521,6 +521,7 @@ private struct ConfigsPage: View {
                 .onChange(of: focused) { _, isFocused in
                     if !isFocused { commit() }
                 }
+                .onDisappear { commit() }
         }
 
         private func commit() {

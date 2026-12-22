@@ -112,10 +112,15 @@ enum BudsAudio {
         return muted != 0
     }
 
+    /// Some outputs have a volume but no mute.
+    static func canMute(_ id: AudioDeviceID) -> Bool {
+        var settable: DarwinBoolean = false
+        return AudioObjectIsPropertySettable(id, &muteAddress, &settable) == noErr && settable.boolValue
+    }
+
     @discardableResult
     static func setMuted(_ id: AudioDeviceID, _ on: Bool) -> Bool {
-        var settable: DarwinBoolean = false
-        guard AudioObjectIsPropertySettable(id, &muteAddress, &settable) == noErr, settable.boolValue else { return false }
+        guard canMute(id) else { return false }
         var value: UInt32 = on ? 1 : 0
         return AudioObjectSetPropertyData(id, &muteAddress, 0, nil, UInt32(MemoryLayout<UInt32>.size), &value) == noErr
     }

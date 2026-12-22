@@ -36,9 +36,12 @@ final class Notifier {
 /// Warns once per discharge when the lower bud drops to 20 % or below, and again at 10 %.
 struct LowBatteryWatch {
     private var warnedAt: Int?
+    /// The earbuds that was for.
+    private var pair: String?
 
-    mutating func update(level: Int?, charging: Bool, deviceName: String) {
+    mutating func update(level: Int?, charging: Bool, pair: String?, deviceName: String) {
         guard let level else { return }
+        if pair != self.pair { self.pair = pair; warnedAt = nil }
         if charging || level > 25 { warnedAt = nil; return }
         let threshold = level <= 10 ? 10 : level <= 20 ? 20 : nil
         guard let threshold, warnedAt.map({ threshold < $0 }) ?? true else { return }

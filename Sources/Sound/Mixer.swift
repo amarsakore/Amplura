@@ -42,6 +42,8 @@ final class Mixer: ObservableObject {
     @Published private(set) var hiddenOutputs: Set<String> = []
     /// Muted for a while, until when. The Mac's output is `MixEngine.everything`.
     @Published private(set) var timedMutes: [String: Date] = [:]
+    /// The outputs that were muted for a while. Switching outputs meanwhile can make it more than one.
+    @Published private(set) var mutedOutputs: Set<String> = []
     /// Apps that are turned down right now, for a call or because something else plays.
     @Published private(set) var quieted: Set<String> = []
     /// Turns the other apps down while one is in a call.
@@ -76,7 +78,8 @@ final class Mixer: ObservableObject {
     private var rowTimer: DispatchWorkItem?
     private var saveTimer: DispatchWorkItem?
     private var muteTimers: [String: DispatchWorkItem] = [:]
-    private var mutedOutput: String?
+    /// Outputs that were gone when their timed mute ended. They're unmuted when they come back.
+    private var unmutesLater: Set<String> = []
     private var quietTimer: DispatchWorkItem?
     private var pendingQuiet: Set<String>?
     private let defaults: UserDefaults
@@ -229,9 +232,14 @@ final class Mixer: ObservableObject {
 
     /// Every app and output as it comes, keeping the list, groups and quick configs.
     func resetSound() {
+        for id in timedMutes.keys where id != MixEngine.everything {
+            muteTimers.removeValue(forKey: id)?.cancel()
+            timedMutes[id] = nil
+        }
         apps = [:]
         outputs = [:]
         fading = []
+        sound.refreshVolume()
         refreshQuiet()
         changed()
         refreshRows()
@@ -295,15 +303,17 @@ final class Mixer: ObservableObject {
 
     /// For an app, or for the Mac's whole output with `MixEngine.everything`. The sound fades back in.
     func mute(_ id: String, for seconds: TimeInterval) {
+        if id == MixEngine.everything {
+            guard let current = sound.current else { return }
+            sound.setMuted(true)
+            mutedOutputs.insert(current.uid)
+        }
         muteTimers[id]?.cancel()
         timedMutes[id] = Date() + seconds
-        if id == MixEngine.everything {
-            mutedOutput = sound.current?.uid
-            sound.setMuted(true)
-        }
         let work = DispatchWorkItem { [weak self] in self?.endMute(id) }
         muteTimers[id] = work
         DispatchQueue.main.asyncAfter(deadline: .now() + seconds, execute: work)
+        refreshQuiet()
         replan()
     }
 
@@ -312,23 +322,33 @@ final class Mixer: ObservableObject {
         muteTimers.removeValue(forKey: id)?.cancel()
         timedMutes[id] = nil
         if id == MixEngine.everything {
-            let uid = mutedOutput
-            mutedOutput = nil
-            if let uid, let target = device(uid) {
-                if sound.current?.uid == uid {
-                    sound.setMuted(false)
-                } else if OutputVolume.get(target.id) == nil {
-                    editOutput(uid) { $0.muted = false }
-                } else {
-                    BudsAudio.setMuted(target.id, false)
-                }
-            } else if uid == nil {
-                sound.setMuted(false)
-            }
+            unmutesLater.formUnion(mutedOutputs)
+            mutedOutputs = []
+            unmuteLeft()
         } else {
             fade([id])
+            refreshQuiet()
         }
         replan()
+    }
+
+    /// Until when it's muted. For the Mac's output that's only while it plays on one that was muted.
+    func mutedUntil(_ id: String) -> Date? {
+        if id == MixEngine.everything, !mutedOutputs.contains(sound.current?.uid ?? "") { return nil }
+        return timedMutes[id]
+    }
+
+    /// Unmutes the outputs whose timed mute is over, as far as they're connected.
+    private func unmuteLeft() {
+        for uid in unmutesLater {
+            guard let target = device(uid) else { continue }
+            unmutesLater.remove(uid)
+            if target == sound.current {
+                sound.setMuted(false)
+            } else {
+                sound.mute(target, false)
+            }
+        }
     }
 
     /// Their volume takes its time for a moment. They stay with Amplura until that's over.
@@ -347,13 +367,14 @@ final class Mixer: ObservableObject {
         }
     }
 
-    /// Unmuting by hand ends the timer too.
+    /// Unmuting by hand ends the timer too, unless another output still waits for it.
     func mutedChanged(_ on: Bool) {
-        guard !on, timedMutes[MixEngine.everything] != nil,
-              mutedOutput == nil || sound.current?.uid == mutedOutput else { return }
+        if group != nil { replan() }  // the others go silent with it
+        guard !on, let uid = sound.current?.uid, mutedOutputs.contains(uid) else { return }
+        mutedOutputs.remove(uid)
+        guard mutedOutputs.isEmpty else { return }
         muteTimers.removeValue(forKey: MixEngine.everything)?.cancel()
         timedMutes[MixEngine.everything] = nil
-        mutedOutput = nil
     }
 
     // MARK: Stepping back
@@ -365,8 +386,14 @@ final class Mixer: ObservableObject {
             let own = settings(app: app.id)
             if own.leaveAlone || app.isListening { return false }
             if quietsForCalls, !inCall.isEmpty { return true }
-            return own.stepsBack && playing.contains { $0.id != app.id && !settings(app: $0.id).stepsBack }
+            return own.stepsBack && playing.contains { $0.id != app.id && !settings(app: $0.id).stepsBack && isHeard($0.id) }
         }.map(\.id))
+    }
+
+    /// Not muted here, for good or for a while.
+    private func isHeard(_ id: String) -> Bool {
+        let own = settings(app: id)
+        return own.leaveAlone || timedMutes[id] == nil && !own.muted && own.volume > 0
     }
 
     /// A short sound isn't worth it, and neither is a short pause, so it waits a moment.
@@ -428,6 +455,10 @@ final class Mixer: ObservableObject {
 
     func saveGroup(_ new: OutputGroup) {
         if let i = groups.firstIndex(where: { $0.id == new.id }) { groups[i] = new } else { groups.append(new) }
+        // The output it plays on was taken out: another one leads now.
+        if group == new.id, let current = sound.current, !new.members.contains(current.uid) {
+            if connected(new).isEmpty { group = nil } else { select(group: new.id) }
+        }
         replan()
         save()
     }
@@ -442,7 +473,7 @@ final class Mixer: ObservableObject {
 
     /// The whole group follows the volume of the one that leads.
     func volumeChanged(_ value: Double) {
-        if let uid = sound.current?.uid, settings(output: uid).fullSound { replan() }
+        if group != nil || sound.current.map({ settings(output: $0.uid).fullSound }) == true { replan() }
         guard let currentGroup else { return }
         for device in connected(currentGroup) where device.id != sound.current?.id && !device.isDriver {
             OutputVolume.set(device.id, Float(value))
@@ -450,6 +481,7 @@ final class Mixer: ObservableObject {
     }
 
     func outputChanged() {
+        unmuteLeft()
         if let currentGroup, let current = sound.current, !currentGroup.members.contains(current.uid) { group = nil }
         replan()
     }
@@ -561,26 +593,40 @@ final class Mixer: ObservableObject {
             own.boost = sound.isBoostOn
             own.route = nil
             own.overdrive.on = false
-            // Amplura's part of the volume is only for outputs that have none.
-            if !sound.isSoftVolume { own.volume = 1; own.muted = false }
-            plan.everything = own.values(boostGain: boost, turnedDown: own.fullSound ? OutputVolume.turnedDown(current.id) : 0,
-                                         spatial: spatialAllowed([current.id]))
+            let turnedDown = !own.fullSound ? 0 : sound.isSoftVolume ? OutputVolume.turnedDown(own.volume) : OutputVolume.turnedDown(current.id)
+            // Amplura's part of the volume is only for outputs that have none. In a group each has its own.
+            let playing = currentGroup.map { $0.members.contains(current.uid) ? connected($0) : [] } ?? [], together = playing.count > 1
+            if together || !sound.isSoftVolume { own.volume = 1 }
+            if together || !sound.isSoftMute { own.muted = false }
+            plan.everything = own.values(boostGain: boost, turnedDown: turnedDown, spatial: spatialAllowed([current.id]))
             keepsSpatialWarm("output:" + current.uid, &plan.everything)
             plan.units = units(own)
             plan.shapesEverything = plan.everything.changesSound || !plan.units.isEmpty
-            if let currentGroup { plan.others = connected(currentGroup).map(\.id).filter { $0 != current.id } }
+            if together {
+                plan.others = playing.map(\.id).filter { $0 != current.id }
+                for device in playing {
+                    let volume = groupVolume(device, leads: device == current)
+                    if volume != 1 { plan.volumes[device.id] = volume }
+                }
+            }
         }
         var shaped: Set<AudioObjectID> = [], covered: Set<String> = []
         for app in activity.apps {
             let settings = settings(app: app.id)
             if settings.leaveAlone { plan.exempt += app.processes; continue }
             let natural = app.outputs.isEmpty ? [plan.output].compactMap { $0 } : app.outputs
-            let route = route(settings).map(\.id), target = route.isEmpty ? natural : route
+            let routed = route(settings), route = routed.map(\.id), target = route.isEmpty ? natural : route
             var source = MixEngine.Source(id: app.id, processes: app.processes, playing: app.isPlaying, shapes: false)
             source.values = settings.values(boostGain: 1, silent: timedMutes[app.id] != nil, fade: fading.contains(app.id),
                                             quieter: quieted.contains(app.id) ? quieter.rawValue : 1, spatial: spatialAllowed(target))
             source.units = units(settings)
             source.outputs = target
+            // Outputs without a volume of their own keep the one set here when an app is sent to them.
+            for device in routed where device != sound.current && !plan.others.contains(device.id) && !device.isDriver {
+                let soft = sound.soft(device), own = self.settings(output: device.uid)
+                let volume: Float = soft.mute && own.muted ? 0 : soft.volume ? Float(SourceSettings.gain(own.volume)) : 1
+                if volume != 1 { plan.volumes[device.id] = volume }
+            }
             keepsSpatialWarm(app.id, &source.values)
             // 3D for everything already shapes it where the Mac plays: not twice. The app's own is let go,
             // with its tap if it needs nothing else, and comes back when that one is switched off.
@@ -606,6 +652,15 @@ final class Mixer: ObservableObject {
         return plan
     }
 
+    /// How far Amplura turns down one output of the group. The one that leads has the volume and the mute
+    /// for all of them.
+    private func groupVolume(_ device: SoundDevice, leads: Bool) -> Float {
+        if device.isDriver, !leads { return 1 }
+        let soft = sound.soft(device)
+        if sound.muted, soft.mute || !leads { return 0 }
+        return soft.volume ? Float(SourceSettings.gain(sound.volume)) : 1
+    }
+
     // MARK: Recording
 
     func record(_ id: String) {
@@ -616,7 +671,9 @@ final class Mixer: ObservableObject {
     private func scope(recording id: String) -> TapInput.Scope? {
         if id != MixEngine.everything { return app(id).map { .apps($0.processes) } }
         let muted = activity.apps.filter { settings(app: $0.id).muted || timedMutes[$0.id] != nil }.flatMap(\.processes)
-        return .all(except: (muted + activity.followers).sorted())
+        // What Amplura plays is what the apps play already, so it would be in it twice.
+        let own = CA.ownProcess().map { [$0] } ?? []
+        return .all(except: (muted + activity.followers + own).sorted())
     }
 
     // MARK: Preferred outputs
@@ -654,8 +711,8 @@ final class Mixer: ObservableObject {
         case .up: editAudible { $0.volume = min(1, $0.volume + 1.0 / 16); $0.muted = false }
         case .down: editAudible { $0.volume = max(0, $0.volume - 1.0 / 16) }
         case .mute: editAudible(togglesMute: true) { $0.muted.toggle() }
-        case .outputUp: changeOutput { $0.setVolume(min(1, $0.level.heard + 1.0 / 16)) }
-        case .outputDown: changeOutput { $0.setVolume(max(0, $0.level.heard - 1.0 / 16)) }
+        case .outputUp: changeOutput { $0.setVolume(min(1, $0.volume + 1.0 / 16)) }
+        case .outputDown: changeOutput { if !$0.muted { $0.setVolume(max(0, $0.volume - 1.0 / 16)) } }
         case .outputMute: changeOutput { $0.toggleMute() }
         }
     }
@@ -758,7 +815,7 @@ final class Mixer: ObservableObject {
 
     func apply(_ config: QuickConfig) {
         let setup = config.setup, input = InputController.shared, alerts = AlertController.shared
-        apps = Self.mergeAppBoost(setup.apps)
+        apps = mergeAppBoost(setup.apps)
         outputs.merge(setup.outputs) { $1 }
         outputs = outputs.filter { $0.value != SourceSettings() }
         favorites = setup.favorites
@@ -768,6 +825,7 @@ final class Mixer: ObservableObject {
         fadeTimers.values.forEach { $0.cancel() }
         fadeTimers = [:]
         fading = []
+        for unit in (Array(apps.values) + Array(outputs.values)).flatMap(\.units) { hosts[unit.id]?.use(unit.state) }
         if let id = setup.output {
             if let group = groups.first(where: { $0.id == id }) {
                 select(group: id)
@@ -822,6 +880,7 @@ final class Mixer: ObservableObject {
     func renameConfig(_ id: String, _ name: String) {
         let trimmed = name.trimmingCharacters(in: .whitespaces)
         guard let i = configs.firstIndex(where: { $0.id == id }), !trimmed.isEmpty,
+              configs[i].name != trimmed,
               !configs.contains(where: { $0.id != id && $0.name.caseInsensitiveCompare(trimmed) == .orderedSame }) else { return }
         configs[i].name = trimmed
         save()
@@ -906,20 +965,16 @@ final class Mixer: ObservableObject {
     }
     private static let key = "mixer"
 
-    /// Old saved settings and quick configs may still have per-app `boost: true`; fold it into Extra loud.
-    private static func mergeAppBoost(_ map: [String: SourceSettings]) -> [String: SourceSettings] {
-        map.mapValues { settings in
-            guard settings.boost else { return settings }
-            var copy = settings
-            if !copy.overdrive.on { copy.overdrive.on = true }
-            copy.boost = false
-            return copy
-        }
+    /// Up to 3.2.3 an app had a boost of its own, which settings and quick configs saved then still have.
+    /// Now Extra loud does that, set so the app plays as loud as before.
+    private func mergeAppBoost(_ apps: [String: SourceSettings]) -> [String: SourceSettings] {
+        let strength = BoostStrength(rawValue: defaults.double(forKey: "boostStrength")) ?? .p150
+        return apps.mapValues { $0.boost ? $0.mergingBoost(strength.gain) : $0 }
     }
 
     private func restore() {
         let saved = defaults.data(forKey: Self.key).flatMap { try? JSONDecoder().decode(Saved.self, from: $0) }
-        apps = Self.mergeAppBoost(saved?.apps ?? [:])
+        apps = mergeAppBoost(saved?.apps ?? [:])
         outputs = saved?.outputs ?? [:]
         groups = saved?.groups ?? []
         group = saved?.group

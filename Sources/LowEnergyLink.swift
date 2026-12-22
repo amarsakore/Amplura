@@ -94,7 +94,10 @@ final class LowEnergyLink: NSObject, CBCentralManagerDelegate, CBPeripheralDeleg
 
     func centralManagerDidUpdateState(_ central: CBCentralManager) {
         guard central.state == .poweredOn else {
-            if [.poweredOff, .unauthorized, .unsupported].contains(central.state) { fail("Bluetooth LE isn't available") }
+            // When macOS restarts Bluetooth, a connection there was is gone.
+            if [.poweredOff, .unauthorized, .unsupported].contains(central.state) || central.state == .resetting && peripheral != nil {
+                fail("Bluetooth LE isn't available")
+            }
             return
         }
         if !name.isEmpty, let here = central.retrieveConnectedPeripherals(withServices: [ids.service])

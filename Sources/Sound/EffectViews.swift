@@ -323,7 +323,7 @@ struct EffectsArea: View {
                 ForEach([(30.0, "30 Seconds"), (60, "1 Minute"), (120, "2 Minutes"), (600, "10 Minutes")], id: \.0) { time in
                     Button(time.1) { mixer.mute(source.id, for: time.0) }
                 }
-                if mixer.timedMutes[source.id] != nil {
+                if mixer.mutedUntil(source.id) != nil {
                     Divider()
                     Button("Unmute Now") { mixer.endMute(source.id) }
                 }

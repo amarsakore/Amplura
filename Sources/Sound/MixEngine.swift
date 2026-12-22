@@ -40,6 +40,8 @@ final class MixEngine {
         /// The Mac's output, and the rest of its group.
         var output: AudioDeviceID?
         var others: [AudioDeviceID] = []
+        /// How far outputs that can't do it themselves are turned down here, in a group or when an app is sent to them.
+        var volumes: [AudioDeviceID: Float] = [:]
         /// Effects on everything that plays there.
         var everything = ChainValues.untouched
         var units: [UnitHost] = []
@@ -53,7 +55,8 @@ final class MixEngine {
         var meters = false
 
         static func == (a: Plan, b: Plan) -> Bool {
-            a.output == b.output && a.others == b.others && a.everything == b.everything && a.shapesEverything == b.shapesEverything
+            a.output == b.output && a.others == b.others && a.volumes == b.volumes
+                && a.everything == b.everything && a.shapesEverything == b.shapesEverything
                 && a.playing == b.playing && a.exempt == b.exempt && a.sources == b.sources && a.meters == b.meters
                 && a.units.elementsEqual(b.units, by: ===)
         }
@@ -81,8 +84,6 @@ final class MixEngine {
         /// When the phase began, and when it last played.
         var since = Date(), lastPlayed = Date()
         var outputs: [AudioDeviceID] = []
-        /// Seconds until it's heard, the same on all its outputs.
-        var lag = 0.0
         var failures = 0, stalled = 0, healthy = 0, heard = 0
         var retryAt = Date.distantPast
         var problem: String?
@@ -95,6 +96,8 @@ final class MixEngine {
     private var watchdog: DispatchSourceTimer?
     private var pending: Date?
     private var sharedWith: [AudioDeviceID] = [], sharedLag = 0.0
+    /// Outputs whose volume is moving between the effects and the end, until when.
+    private var handovers: [AudioDeviceID: Date] = [:]
 
     /// The meters' levels, for the main thread.
     private let levelLock = NSLock()
@@ -167,7 +170,8 @@ final class MixEngine {
         if let output = plan.output {
             let shapes = plan.shapesEverything || !plan.others.isEmpty
             let source = Source(id: Self.everything, processes: [], playing: plan.playing, shapes: shapes, outputs: [output])
-            if shapes && (plan.playing || plan.everything.gain < 1) || plan.playing && plan.meters || lingers(strips[Self.everything], shapes) {
+            let isDown = plan.everything.gain < 1 || plan.volumes[output] ?? 1 < 1
+            if shapes && (plan.playing || isDown) || plan.playing && plan.meters || lingers(strips[Self.everything], shapes) {
                 wanted.append(source)
                 run(source)
             }
@@ -374,12 +378,12 @@ final class MixEngine {
             let bus = try bus(for: device)
             return (bus: bus, lag: bus.lag(rate: input.ring.rate, round: input.round))
         }
-        let lag = lags.map(\.lag).max() ?? 0, moved = lags.count > 1 && abs(lag - strip.lag) > 0.0005
-        for (bus, own) in lags where bus.ring(of: source.id) !== input.ring || moved {
-            bus.add(source.id, ring: input.ring, round: input.round,
-                    sameClock: source.id == Self.everything, delay: min(Self.longestWait, lag - own), open: open)
+        let lag = lags.map(\.lag).max() ?? 0
+        for (bus, own) in lags {
+            let wait = min(Self.longestWait, lag - own)
+            guard bus.ring(of: source.id) !== input.ring || abs(bus.wait(of: source.id) - wait) > 0.0005 else { continue }
+            bus.add(source.id, ring: input.ring, round: input.round, sameClock: source.id == Self.everything, delay: wait, open: open)
         }
-        strip.lag = lag
         strip.outputs = source.outputs
     }
 
@@ -393,7 +397,8 @@ final class MixEngine {
     private func bus(for device: AudioDeviceID) throws -> OutputBus {
         if let bus = buses[device] { return bus }
         let main = device == plan.output
-        let bus = try OutputBus(device: device, values: main ? plan.everything : .untouched, units: main ? plan.units : [])
+        let bus = try OutputBus(device: device, values: main ? plan.everything : .untouched, units: main ? plan.units : [],
+                                volume: plan.volumes[device] ?? 1)
         buses[device] = bus
         busProgress[device] = (0, 0)
         let output = kAudioObjectPropertyScopeOutput
@@ -410,6 +415,26 @@ final class MixEngine {
         buses[device] = nil
         busProgress[device] = nil
         deviceListeners[device] = nil
+        handovers[device] = nil
+    }
+
+    /// An output's effects, and its volume at the end. When a group starts or ends, the volume moves from
+    /// the one to the other. What turns the sound down goes first, so it's never loud in between.
+    private func set(_ bus: OutputBus, _ values: ChainValues) {
+        if let until = handovers[bus.device], Date() < until { return look(after: until.timeIntervalSinceNow) }
+        handovers[bus.device] = nil
+        let volume = plan.volumes[bus.device] ?? 1
+        if volume < bus.volume, values.gain > bus.values.gain {
+            bus.set(volume: volume)
+        } else if volume > bus.volume, values.gain < bus.values.gain {
+            bus.set(values)
+        } else {
+            bus.set(values)
+            bus.set(volume: volume)
+            return
+        }
+        handovers[bus.device] = Date() + 0.1
+        look(after: 0.1)
     }
 
     /// Buds change format when a call starts or ends, and outputs come and go.
@@ -424,7 +449,7 @@ final class MixEngine {
     private func settleOutputs() {
         let group = "group"
         if let output = plan.output, let main = buses[output], !main.sources.isEmpty {
-            main.set(plan.everything)
+            set(main, plan.everything)
             main.set(units: plan.units)
             let others = plan.others.filter { $0 != output }, all = [output] + others
             if others.isEmpty {
@@ -447,7 +472,7 @@ final class MixEngine {
             buses.values.forEach { $0.remove(group) }
         }
         for (device, bus) in buses {
-            if device != plan.output { bus.set(.untouched); bus.set(units: []) }
+            if device != plan.output { set(bus, .untouched); bus.set(units: []) }
             if bus.sources.isEmpty { drop(device) }
         }
         levelLock.withLock {
@@ -469,6 +494,7 @@ final class MixEngine {
         buses = [:]
         busProgress = [:]
         deviceListeners = [:]
+        handovers = [:]
         Playback.routed = Playback.Routed()
     }
 
@@ -498,7 +524,7 @@ final class MixEngine {
     }
 
     /// Once a second while something is taken over: sound must be coming in and going out. If Core
-    /// Audio stalls, the original would stay muted, so start over, and give up after a few tries.
+    /// Audio stalls, the original would stay muted, so start over, and give it back after a few tries.
     private func watch() {
         guard !buses.isEmpty || strips.values.contains(where: { $0.source.shapes && $0.source.playing }) else {
             watchdog?.cancel()
@@ -521,9 +547,13 @@ final class MixEngine {
             busProgress[device] = (now, stalled)
             if stalled >= 2 {
                 log?("an output stopped taking sound, starting over")
-                for strip in strips.values where strip.outputs.contains(device) {
+                for (id, strip) in strips where strip.outputs.contains(device) {
                     strip.failures += 1
-                    if strip.failures >= 5 { strip.problem = "An output stopped taking sound" }
+                    guard strip.failures >= 5 else { continue }
+                    detach(strip, id)
+                    strip.input = nil
+                    strip.phase = .listening
+                    strip.problem = "An output stopped taking sound"
                 }
                 drop(device)
                 restart = true

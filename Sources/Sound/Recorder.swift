@@ -45,8 +45,7 @@ final class Recorder: ObservableObject {
                         self.problem = message
                     }
                 })
-                guard self.generation == gen else { _ = new.finish(); return }
-                session = new
+                session = new  // if it was stopped meanwhile, that comes next on this queue
             } catch {
                 DispatchQueue.main.async {
                     guard self.generation == gen else { return }
@@ -71,7 +70,7 @@ final class Recorder: ObservableObject {
             DispatchQueue.main.async {
                 guard self.generation == gen else { return }
                 self.last = url
-                if url == nil { self.problem = "Nothing was played, so there's no recording" }
+                if url == nil, self.problem == nil { self.problem = "Nothing was played, so there's no recording" }
             }
         }
         if wait { queue.sync(execute: finish) } else { queue.async(execute: finish) }
@@ -100,14 +99,17 @@ final class Recorder: ObservableObject {
         private let list = AudioBufferList.allocate(maximumBuffers: 2)
         private var written = 0
         private let onError: (String) -> Void
+        private static let rates: Set<Double> = [8000, 11025, 12000, 16000, 22050, 24000, 32000, 44100, 48000]
 
         init(scope: TapInput.Scope, to url: URL, queue: DispatchQueue, onFormat: @escaping () -> Void, onError: @escaping (String) -> Void) throws {
             self.url = url
             self.onError = onError
             input = try TapInput(scope, mutes: false, values: .untouched, units: [], control: queue, onFirst: {}, onFormat: onFormat)
             let rate = input.ring.rate
+            // AAC goes up to 48 kHz here. Above that the file has the rate that divides evenly.
+            let fileRate = Self.rates.contains(rate) ? rate : rate.truncatingRemainder(dividingBy: 44100) == 0 ? 44100 : 48000
             reader = RingReader(input.ring, outputRate: rate, queue: 0, sameClock: true)
-            var aac = AudioStreamBasicDescription(mSampleRate: rate, mFormatID: kAudioFormatMPEG4AAC, mFormatFlags: 0, mBytesPerPacket: 0,
+            var aac = AudioStreamBasicDescription(mSampleRate: fileRate, mFormatID: kAudioFormatMPEG4AAC, mFormatFlags: 0, mBytesPerPacket: 0,
                                                   mFramesPerPacket: 1024, mBytesPerFrame: 0, mChannelsPerFrame: 2, mBitsPerChannel: 0, mReserved: 0)
             var plain = AudioStreamBasicDescription(mSampleRate: rate, mFormatID: kAudioFormatLinearPCM,
                                                     mFormatFlags: kAudioFormatFlagsNativeFloatPacked | kAudioFormatFlagIsNonInterleaved,

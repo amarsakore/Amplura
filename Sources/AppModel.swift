@@ -86,7 +86,7 @@ final class AppModel: ObservableObject {
                 guard let self else { return }
                 let level = batteries.map(\.level).min()
                 let charging = batteries.contains(where: \.charging)
-                self.lowBattery.update(level: level, charging: charging, deviceName: self.buds.title)
+                self.lowBattery.update(level: level, charging: charging, pair: self.buds.currentPair, deviceName: self.buds.title)
             }
             .store(in: &observers)
     }
@@ -109,7 +109,8 @@ final class AppModel: ObservableObject {
         case .transparency: buds.setMode(.transparency)
         case .off: buds.setMode(.off)
         }
-        if action != .switchDevice, showHUD, let mode = buds.mode { HUD.shared.show(mode: mode, level: buds.level, deviceName: buds.title) }
+        // Without them the mode only waits until they connect.
+        if action != .switchDevice, showHUD, buds.link == .connected, let mode = buds.mode { HUD.shared.show(mode: mode, level: buds.level, deviceName: buds.title) }
     }
 
     /// While a recorder is listening, its keys must reach it instead of firing the old shortcut.

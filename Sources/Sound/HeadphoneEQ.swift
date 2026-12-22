@@ -13,8 +13,9 @@ struct HeadphoneProfile: Codable, Equatable {
     /// `Preamp: -6.0 dB`, then `Filter 1: ON PK Fc 105 Hz Gain 2.6 dB Q 0.70` for each band.
     init?(name: String, text: String) {
         self.name = name
-        for line in text.split(whereSeparator: \.isNewline) {
-            let words = line.split(separator: " ").map(String.init)
+        // Files from Windows can start with a mark that isn't part of the text.
+        for line in text.drop(while: { $0 == "\u{FEFF}" }).split(whereSeparator: \.isNewline) {
+            let words = line.split(whereSeparator: \.isWhitespace).map(String.init)
             func number(after word: String) -> Double? {
                 guard let i = words.firstIndex(of: word), i + 1 < words.count else { return nil }
                 return Double(words[i + 1])
@@ -23,7 +24,7 @@ struct HeadphoneProfile: Codable, Equatable {
                 if words.count > 1, let value = Double(words[1]), value.isFinite { preamp = value } else { preamp = 0 }
                 continue
             }
-            guard words.first == "Filter", let on = words.firstIndex(of: "ON"), on + 1 < words.count,
+            guard ["Filter", "Filter:"].contains(words.first), let on = words.firstIndex(of: "ON"), on + 1 < words.count,
                   let hz = number(after: "Fc"), hz.isFinite, hz > 0,
                   let gain = number(after: "Gain"), gain.isFinite else { continue }
             let q = number(after: "Q") ?? 0.7
@@ -62,6 +63,8 @@ final class HeadphoneCatalog: ObservableObject {
     @Published var query = "" { didSet { if query != oldValue { search() } } }
 
     private var entries: [(entry: Entry, key: String)] = []
+    /// The search is open.
+    private var wanted = false
     private static let base = "https://raw.githubusercontent.com/jaakkopasanen/AutoEq/master/results/"
     private static let maxBytes = 5_000_000
     private let session: URLSession = {
@@ -72,6 +75,7 @@ final class HeadphoneCatalog: ObservableObject {
     }()
 
     func load() {
+        wanted = true
         guard status == .idle || status == .failed else { return }
         status = .loading
         fetch("INDEX.md") { [weak self] text in
@@ -79,9 +83,11 @@ final class HeadphoneCatalog: ObservableObject {
                 let list = text.map(Self.parse) ?? []
                 let keyed = list.map { (entry: $0, key: $0.name.lowercased()) }
                 DispatchQueue.main.async {
-                    self?.entries = keyed
-                    self?.status = keyed.isEmpty ? .failed : .ready
-                    self?.search()
+                    guard let self else { return }
+                    guard self.wanted else { self.status = .idle; return }
+                    self.entries = keyed
+                    self.status = keyed.isEmpty ? .failed : .ready
+                    self.search()
                 }
             }
         }
@@ -90,6 +96,7 @@ final class HeadphoneCatalog: ObservableObject {
     /// Thousands of headphones nobody is looking at. Opening the search again has them back from the cache,
     /// with what was typed.
     func letGo() {
+        wanted = false
         guard status == .ready else { return }
         entries = []
         results = []

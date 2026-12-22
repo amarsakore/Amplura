@@ -941,8 +941,8 @@ final class BudsController: NSObject, ObservableObject, BudsLink, IOBluetoothRFC
                     return
                 }
                 self.log?(.info, "channel \(id) timed out")
-                // Keep .connecting and the 8 s connectingWatchdog running across candidate channels.
                 self.closeChannel(keepConnecting: true)
+                self.armConnectingWatchdog()  // the next channel gets its own time, however many there are
                 self.openNextChannel()
             }
         } else {
@@ -996,7 +996,7 @@ final class BudsController: NSObject, ObservableObject, BudsLink, IOBluetoothRFC
         if !keepConnecting, link != .searching { link = .searching }
     }
 
-    /// Last line of defence: no connection attempt may sit in "Connecting…" for more than 8 s.
+    /// Last line of defence: no try at a channel may sit in "Connecting…" for more than 8 s.
     private func armConnectingWatchdog() {
         connectingWatchdog?.cancel()
         let work = DispatchWorkItem { [weak self] in
