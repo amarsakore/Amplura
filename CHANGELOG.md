@@ -8,6 +8,7 @@ the app was called Buds Control.
 **Changed**
 - "Check for Updates" in the panel's menu asks right away whether to install a new version, so you don't have to open the
   menu a second time. If there's no new version, or the check didn't work, a popup says so.
+- If an update can't be downloaded or installed, a message says why. Before, only Settings showed it.
 
 ## 3.3.1 (2026-12-23)
 

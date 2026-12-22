@@ -195,7 +195,8 @@ final class UpdateChecker: ObservableObject {
         // Gone unless it holds the old app: the relaunch removes it then, once this process has exited,
         // and if putting the old app back failed it's all that's left of it.
         defer { if !fm.fileExists(atPath: backup.path) { try? fm.removeItem(at: work) } }
-        try run("/usr/bin/ditto", ["-x", "-k", zip.path, work.path])
+        let damaged = "The download is damaged. Try again, or download it from the release page."
+        do { try run("/usr/bin/ditto", ["-x", "-k", zip.path, work.path]) } catch { throw UpdateError(damaged) }
 
         // Find the app inside and make sure it's really Amplura, a real directory bundle, and newer.
         let found = try fm.contentsOfDirectory(at: work, includingPropertiesForKeys: [.isDirectoryKey, .isSymbolicLinkKey])
@@ -210,7 +211,7 @@ final class UpdateChecker: ObservableObject {
               Self.isNewer(version, than: Self.currentVersion) else {
             throw UpdateError("The download isn't a newer Amplura.")
         }
-        try run("/usr/bin/codesign", ["--verify", "--deep", "--strict", newApp.path])
+        do { try run("/usr/bin/codesign", ["--verify", "--deep", "--strict", newApp.path]) } catch { throw UpdateError(damaged) }
         // Quarantine from the download would make Gatekeeper block the relaunch.
         _ = try? run("/usr/bin/xattr", ["-dr", "com.apple.quarantine", newApp.path])
 
@@ -246,7 +247,20 @@ final class UpdateChecker: ObservableObject {
         DispatchQueue.main.async {
             self.install = .failed(message)
             self.lastResult = "Update failed: \(message)"
+            RunLoop.main.perform { self.tellFailed(message) }  // not from the main queue, as above
         }
+    }
+
+    /// The panel is closed by then, so without this it would look as if nothing happened.
+    private func tellFailed(_ message: String) {
+        AmpluraDelegate.closePanel()
+        NSApp.activate(ignoringOtherApps: true)
+        let alert = NSAlert()
+        alert.messageText = "The update didn't finish"
+        alert.informativeText = message
+        alert.addButton(withTitle: "OK")
+        if available != nil { alert.addButton(withTitle: "Release Page") }
+        if alert.runModal() == .alertSecondButtonReturn, let page = available?.page { NSWorkspace.shared.open(page) }
     }
 
     @discardableResult
