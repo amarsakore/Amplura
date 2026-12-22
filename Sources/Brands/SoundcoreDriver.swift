@@ -162,14 +162,17 @@ final class SoundcoreDriver: BrandDriver {
     // MARK: The link
 
     private var buffer: [UInt8] = []
+    /// They haven't sent their state since they connected.
+    private var isSilent = true
     /// A state message that came before the model was known.
     private var unread: [UInt8]?
 
     override func opened() {
+        isSilent = true
         send(Command.state)
         // Some buds miss a request sent as soon as the channel opens.
         after(2) { [weak self] in
-            guard let self, self.state == BudsState() else { return }
+            guard let self, self.isSilent else { return }
             self.send(Command.state)
         }
     }
@@ -252,6 +255,7 @@ final class SoundcoreDriver: BrandDriver {
     }
 
     private func readState(_ body: [UInt8], _ model: Model) {
+        isSilent = false
         var offset = 0
         var paired = true
         var caseLevel: UInt8?

@@ -153,13 +153,16 @@ final class SamsungDriver: BrandDriver {
     // MARK: The link
 
     private var buffer: [UInt8] = []
+    /// They haven't sent their state since they connected.
+    private var isSilent = true
     private var fitTimer: Timer?
     private var findTimer: Timer?
 
     override func opened() {
         // They send their state on their own; asking covers a channel that was already open.
+        isSilent = true
         after(1.5) { [weak self] in
-            guard let self, self.state == BudsState() else { return }
+            guard let self, self.isSilent else { return }
             self.send(Message.getAll)
         }
     }
@@ -209,6 +212,7 @@ final class SamsungDriver: BrandDriver {
     private func handle(_ message: UInt8, _ p: [UInt8]) {
         switch message {
         case Message.extendedStatus:
+            isSilent = false
             readExtended(p)
             // Samsung's app introduces itself here: version 1, not a Samsung phone, Android 34.
             send(Message.managerInfo, [1, 2, 34])

@@ -44,7 +44,7 @@ final class HUD {
             NSAnimationContext.runAnimationGroup({ ctx in
                 ctx.duration = 0.3
                 panel.animator().alphaValue = 0
-            }, completionHandler: { if self?.generation == shown { panel.orderOut(nil) } })
+            }, completionHandler: { if self?.generation == shown { panel.orderOut(nil); panel.contentView = nil } })
         }
         hideWork = work
         DispatchQueue.main.asyncAfter(deadline: .now() + 1.4, execute: work)
