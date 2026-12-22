@@ -627,6 +627,7 @@ private struct GroupEditor: View {
     @ObservedObject var view: MixerViewState
 
     private var isNew: Bool { !mixer.groups.contains { $0.id == group.id } }
+    private var unplugged: [String] { group.members.filter { uid in !(sound.devices + sound.hidden).contains { $0.uid == uid } } }
 
     var body: some View {
         EffectsBox {
@@ -652,6 +653,12 @@ private struct GroupEditor: View {
                             view.group?.members.removeAll { $0 == device.uid }
                         }
                     }
+                }
+            }
+            ForEach(unplugged, id: \.self) { uid in
+                let name = mixer.preferredOutputs.first { $0.uid == uid }?.name ?? "Another output"
+                BoxRow(title: name, subtitle: "Not connected", symbol: "speaker.slash") {
+                    MiniSwitch("Play on \(name)", on: true) { on in if !on { view.group?.members.removeAll { $0 == uid } } }
                 }
             }
             Text(sound.devices.count < 2 ? "Connect another output to play on both." : "They play together: the quicker ones wait for the slowest.")
@@ -949,7 +956,7 @@ private struct RecordButton: View {
                 }
                 Button("Stop") { recorder.stop() }.font(.panelBody).panelPillButton()
             } else if recorder.last != nil {
-                Text("Saved in Music").font(.panelBody).foregroundStyle(.secondary)
+                Text(recorder.problem ?? "Saved in Music").font(.panelBody).foregroundStyle(.secondary)
                 Button("Show") { recorder.reveal(); recorder.dismiss() }.font(.panelBody).panelPillButton()
                 CardIconButton(symbol: "xmark", help: "Done") { recorder.dismiss() }
             } else {

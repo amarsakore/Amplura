@@ -125,7 +125,7 @@ struct SourceSettings: Codable, Equatable {
     var level: Double { volume * Double(overdrive.on && !bypass ? overdrive.times : 1) }
 
     /// Below 100% the slider follows the ear; above it, 200% is twice the sound.
-    private static func gain(_ level: Double) -> Double { level <= 1 ? level * level : level }
+    static func gain(_ level: Double) -> Double { level <= 1 ? level * level : level }
 
     /// As loud as it was with this boost on top, but by its volume and Extra loud alone. That goes up to 4×.
     func mergingBoost(_ boostGain: Double) -> SourceSettings {
@@ -232,6 +232,16 @@ struct Equalizer: Codable, Equatable {
         preamp = preset.preamp
         self.preset = preset.name
         on = true
+    }
+}
+
+extension Equalizer {
+    init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        on = (try? c.decodeIfPresent(Bool.self, forKey: .on)) ?? false
+        gains = (try? c.decodeIfPresent([Double].self, forKey: .gains)).flatMap { $0.count == Self.bands.count ? $0 : nil } ?? gains
+        preamp = (try? c.decodeIfPresent(Double.self, forKey: .preamp)) ?? 0
+        preset = try? c.decodeIfPresent(String.self, forKey: .preset)
     }
 }
 

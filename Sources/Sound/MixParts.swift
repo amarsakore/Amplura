@@ -197,7 +197,8 @@ final class TapInput {
 }
 
 /// Plays everything that goes to one output, mixed. The Mac's own output has the effects for
-/// everything on it here, and can pass the result on to the other outputs of a group.
+/// everything on it here, and can pass the result on to the other outputs of a group. The volume of
+/// an output that has none of its own is at the very end.
 final class OutputBus {
     let device: AudioDeviceID
     let format: OutputFormat
@@ -208,6 +209,8 @@ final class OutputBus {
     private var current: ChainValues
     private let core: Core
     private var proc: AudioDeviceIOProcID?
+    /// Seconds each source waits here for a slower output.
+    private var waits: [String: Double] = [:]
 
     private typealias Reading = (id: String, reader: RingReader, gate: Gate)
 
@@ -216,8 +219,16 @@ final class OutputBus {
         var readers: [Reading] = []
         var units: [UnitHost]
         var tee: (ring: Ring, own: RingReader)?
+        /// The volume at the end, and where it is on its way there.
+        var volume: Float
+        private var level: Float
+        private let k: Float
 
-        init(chain: Chain, units: [UnitHost]) { self.chain = chain; self.units = units }
+        init(chain: Chain, units: [UnitHost], volume: Float, rate: Double) {
+            self.chain = chain; self.units = units; self.volume = volume
+            level = volume
+            k = 1 - expf(-1 / (0.014 * Float(rate)))
+        }
 
         func play(_ output: UnsafeMutablePointer<AudioBufferList>) {
             let frames = min(ChannelLayout.prepare(output), StereoBuffer.capacity), s = buffer.stereo
@@ -231,12 +242,16 @@ final class OutputBus {
                 s.clear(frames)
                 tee.own.mix(into: s, frames: frames)
             }
+            if level != 1 || volume != 1 {
+                for i in 0..<frames { level += (volume - level) * k; s.l[i] *= level; s.r[i] *= level }
+                if abs(level - volume) < 1e-5 { level = volume }
+            }
             ChannelLayout.write(s, frames: frames, to: output)
             rounds.store(rounds.load() + 1)
         }
     }
 
-    init(device: AudioDeviceID, values: ChainValues, units: [UnitHost]) throws {
+    init(device: AudioDeviceID, values: ChainValues, units: [UnitHost], volume: Float) throws {
         guard let format = OutputFormat(of: device) else {
             throw SoundError(status: kAudioHardwareBadDeviceError, what: "Reading the output")
         }
@@ -246,7 +261,7 @@ final class OutputBus {
         current = values
         round = smallBuffer(device)
         units.forEach { $0.prepare(rate: format.rate) }
-        let core = Core(chain: chain, units: units)
+        let core = Core(chain: chain, units: units, volume: volume, rate: format.rate)
         self.core = core
         do {
             try attempt(AudioDeviceCreateIOProcIDWithBlock(&proc, device, queue) { _, _, _, output, _ in core.play(output) },
@@ -259,6 +274,13 @@ final class OutputBus {
 
     /// Rounds played so far, for the watchdog.
     var rounds: Int { core.rounds.load() }
+    var values: ChainValues { current }
+    var volume: Float { core.volume }
+
+    func set(volume: Float) {
+        guard volume != core.volume else { return }
+        queue.sync { core.volume = volume }
+    }
 
     func set(_ values: ChainValues) {
         guard values != current else { return }  // the engine sends them on every check
@@ -278,12 +300,14 @@ final class OutputBus {
 
     var sources: [String] { core.readers.map(\.id) }
     func ring(of id: String) -> Ring? { core.readers.first { $0.id == id }?.reader.ring }
+    func wait(of id: String) -> Double { waits[id] ?? 0 }
     func played(_ id: String) -> Int { core.readers.first { $0.id == id }?.reader.played.load() ?? 0 }
 
     /// `delay` is in seconds. A closed gate keeps up with the sound without playing it yet.
     func add(_ id: String, ring: Ring, round incoming: Int, sameClock: Bool, delay: Double = 0, open: Bool) {
         let reader = RingReader(ring, outputRate: format.rate, queue: queued(ring.rate, incoming), delay: Int(delay * ring.rate), sameClock: sameClock)
         let gate = Gate(open: open, rate: format.rate)
+        waits[id] = delay
         let old = core.readers, new = old.filter { $0.id != id } + [(id, reader, gate)]
         queue.sync { core.readers = new }
         _ = old  // freed here, not on the audio thread
@@ -305,6 +329,7 @@ final class OutputBus {
     func remove(_ id: String) {
         let old = core.readers, new = old.filter { $0.id != id }
         guard new.count != old.count else { return }
+        waits[id] = nil
         queue.sync { core.readers = new }
         _ = old
     }

@@ -131,15 +131,18 @@ final class SoundController: ObservableObject {
     private(set) var muted: Bool { get { level.muted } set { level.muted = newValue } }
     @Published private(set) var hasVolume = false
     /// For outputs without a volume of their own, such as many HDMI displays, Amplura does it.
-    var isSoftVolume: Bool {
-        guard let current else { return false }
-        if let known = softVolume, known.id == current.id { return known.soft }
-        let soft = OutputVolume.get(current.id) == nil
-        softVolume = (current.id, soft)
+    var isSoftVolume: Bool { current.map { soft($0).volume } ?? false }
+    /// The same for outputs that can't be muted.
+    var isSoftMute: Bool { current.map { soft($0).mute } ?? false }
+
+    /// What Amplura has to do for an output, asked once rather than at every step of the slider.
+    func soft(_ device: SoundDevice) -> (volume: Bool, mute: Bool) {
+        if let known = softDevices[device.id] { return known }
+        let volume = OutputVolume.get(device.id) == nil, soft = (volume: volume, mute: volume || !BudsAudio.canMute(device.id))
+        softDevices[device.id] = soft
         return soft
     }
-    /// Whether the current output has no volume of its own, asked once rather than at every step of the slider.
-    private var softVolume: (id: AudioDeviceID, soft: Bool)?
+    private var softDevices: [AudioDeviceID: (volume: Bool, mute: Bool)] = [:]
     /// How it's going with the booster, the effects and each app's volume.
     @Published private(set) var booster = MixEngine.State.off
     @Published var strength: BoostStrength {
@@ -191,7 +194,7 @@ final class SoundController: ObservableObject {
     }
 
     private func refresh() {
-        softVolume = nil  // the devices changed: ask the output again
+        softDevices = [:]  // the devices changed: ask them again
         let now = SoundOutput.shared.current?.id
         let (list, rest) = SoundDevice.all(current: now), before = devices
         if rest != hidden { hidden = rest }
@@ -219,10 +222,11 @@ final class SoundController: ObservableObject {
             let isMuted = mixer.settings(output: current.uid).muted
             muted = isMuted
             mixer.mutedChanged(isMuted)
+            mixer.volumeChanged(value)
             return
         }
         if muted, value > 0 {
-            BudsAudio.setMuted(current.id, false)
+            mute(current, false)
             muted = false
             mixer.mutedChanged(false)
         }
@@ -241,14 +245,17 @@ final class SoundController: ObservableObject {
 
     func setMuted(_ on: Bool) {
         guard let current else { return }
-        if isSoftVolume { mixer.editOutput(current.uid) { $0.muted = on } } else { BudsAudio.setMuted(current.id, on) }
+        mute(current, on)
         readVolume()
         mixer.mutedChanged(on)
     }
 
+    func mute(_ device: SoundDevice, _ on: Bool) {
+        if soft(device).mute { mixer.editOutput(device.uid) { $0.muted = on } } else { BudsAudio.setMuted(device.id, on) }
+    }
+
     private func watchVolume() {
         listeners = []
-        softVolume = nil
         guard let id = current?.id else { return }
         let output = kAudioObjectPropertyScopeOutput
         for address in [OutputVolume.main(output), CA.address(kAudioDevicePropertyVolumeScalar, output, 1), CA.address(kAudioDevicePropertyMute, output)] {
@@ -261,9 +268,9 @@ final class SoundController: ObservableObject {
     private func readVolume(switched: Bool = false) {
         guard !dragging else { return }
         let own = current.flatMap { OutputVolume.get($0.id) }.map(Double.init)
-        if let current { softVolume = (current.id, own == nil) }
-        let soft = own == nil ? current.map { mixer.settings(output: $0.uid) } : nil
-        let level = own ?? soft?.volume, isMuted = soft?.muted ?? current.flatMap { BudsAudio.isMuted($0.id) } ?? false
+        if let current, soft(current).volume != (own == nil) { softDevices[current.id] = nil }
+        let settings = current.map { mixer.settings(output: $0.uid) }
+        let level = own ?? settings?.volume, isMuted = (isSoftMute ? settings?.muted : current.flatMap { BudsAudio.isMuted($0.id) }) ?? false
         if hasVolume != (level != nil) { hasVolume = level != nil }
         if volume != level ?? 1 {
             volume = level ?? 1
@@ -319,8 +326,10 @@ enum OutputVolume {
             if AudioObjectHasProperty(id, &level), AudioObjectGetPropertyData(id, &level, 0, nil, &size, &db) == noErr,
                AudioObjectGetPropertyData(id, &limits, 0, nil, &rangeSize, &range) == noErr { return max(0, range.mMaximum - Double(db)) }
         }
-        return get(id).map { -40 * log10(max(0.01, Double($0))) } ?? 0
+        return get(id).map { turnedDown(Double($0)) } ?? 0
     }
+    /// The same for a volume from 0 to 1.
+    static func turnedDown(_ volume: Double) -> Double { -40 * log10(max(0.01, volume)) }
 
     static func set(_ id: AudioDeviceID, _ value: Float, _ scope: AudioObjectPropertyScope = kAudioObjectPropertyScopeOutput) {
         var value = Float32(min(1, max(0, value)))

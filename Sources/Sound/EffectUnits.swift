@@ -68,11 +68,9 @@ final class UnitHost {
     static func load(_ settings: UnitSettings, done: @escaping (UnitHost?) -> Void) {
         let finish: (AUAudioUnit?) -> Void = { unit in
             guard let unit else { DispatchQueue.main.async { done(nil) }; return }
-            if let data = settings.state,
-               let state = try? PropertyListSerialization.propertyList(from: data, format: nil) as? [String: Any] {
-                unit.fullState = state
-            }
-            DispatchQueue.main.async { done(UnitHost(unit)) }
+            let host = UnitHost(unit)
+            host.use(settings.state)
+            DispatchQueue.main.async { done(host) }
         }
         AUAudioUnit.instantiate(with: settings.component, options: .loadOutOfProcess) { unit, _ in
             if let unit { return finish(unit) }
@@ -109,6 +107,13 @@ final class UnitHost {
 
     var state: Data? {
         audioUnit.fullState.flatMap { try? PropertyListSerialization.data(fromPropertyList: $0, format: .binary, options: 0) }
+    }
+
+    /// Sets it as it was when this was saved.
+    func use(_ saved: Data?) {
+        guard let saved, saved != state,
+              let state = try? PropertyListSerialization.propertyList(from: saved, format: nil) as? [String: Any] else { return }
+        audioUnit.fullState = state
     }
 
     /// Gets it ready for sound at this rate. If it can't do stereo, it stays out of the way.

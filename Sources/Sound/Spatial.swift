@@ -146,6 +146,11 @@ final class Spatializer {
         while done < frames {
             let n = min(Self.most, frames - done), part = s.advanced(by: done)
             let bassFrom = bassWrite
+            // One broken sample would stay in the engine's echo for good and silence it.
+            for i in 0..<n {
+                if !(abs(part.l[i]) < 1000) { part.l[i] = 0 }
+                if !(abs(part.r[i]) < 1000) { part.r[i] = 0 }
+            }
             upmix(part, n, speakers: speakers)
             output.frameLength = AVAudioFrameCount(n)  // the buffer list's sizes are worked out from this each time it's asked for
             var error = noErr
