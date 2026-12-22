@@ -18,6 +18,35 @@ the app was called Buds Control.
 - "Muted until" is only shown for an output that is muted.
 - Earbuds that offer more than three ways to connect, of which only the last one works, connect again. In 3.2.2 to 3.3.0
   they didn't.
+- Output groups: muting mutes all outputs of the group. Before, only the first one went silent.
+- Output groups: outputs without a volume of their own, such as many screens, follow the volume slider. Before, they
+  played at full volume, or the other outputs were turned down twice.
+- An app you send to such a screen plays at the volume you set for that screen, not at full volume.
+- Output groups: if you take out the output that leads while the group plays, the next one leads. You can also take out
+  outputs that aren't connected.
+- An app that played on two outputs and now plays on one no longer keeps the delay of the slower one.
+- If an output keeps failing, the app's own sound comes back. Before, the app stayed silent.
+- Outputs that have a volume but can't be muted: Mute works.
+- Fuller sound at low volume also works on outputs without a volume of their own.
+- Recording works on outputs that run at 88.2 kHz or more. The file then has 44.1 or 48 kHz.
+- Recording the whole Mac no longer records the sound twice while Amplura changes an app's sound.
+- If recording stops because of an error, you see that message, also when part of it was saved.
+- 3D Sound no longer goes silent for good after an app or a plug-in sends a broken value.
+- Quick configs also bring back the settings of plug-ins that are already running.
+- The shortcuts for the output's volume: while the output is muted, louder continues from the volume it had, and quieter
+  leaves it muted. Before, it started again from 0%.
+- "Quieter While Others Play" ignores apps that are muted or at 0%.
+- Resetting the sound also ends the timed mutes of apps.
+- Headphone profiles: more files can be read, such as files made on Windows and filters without a number.
+- A saved equalizer with the wrong number of bands can't crash the app.
+- Settings: "Use my own order" also adds outputs you connected while that page was closed, and the new name of a quick
+  config is kept when you close the page while typing.
+- The low battery notification comes for each pair of earbuds. Before, a warning for one pair could hold back the one
+  for the next.
+- The shortcut for noise control no longer shows a mode while the earbuds aren't connected.
+- Samsung and Soundcore earbuds that say nothing after they connect again are asked for their state once more.
+- Earbuds that connect over Bluetooth LE: when macOS restarts Bluetooth, Amplura notices that they're gone.
+- Less memory is used after the popup closes and when you leave the list of headphones while it's still loading.
 
 ## 3.3.0 (2026-12-21)
 
