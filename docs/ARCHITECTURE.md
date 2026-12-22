@@ -274,9 +274,11 @@ last level stays, dimmed, with its time in the tooltip.
 - **From Buds Control:** on the first launch its settings are copied. They're never written to.
 - **Packet log:** in memory only, and only while developer options are on.
 - **Network:** `api.github.com` for an update check, once a day unless that's turned off or when you ask, `github.com` for the
-  download, and `raw.githubusercontent.com` for AutoEq's headphone profiles, when you search for one. The app
-  is ad-hoc signed, so an update is checked for the right bundle ID and a newer
-  version, not for a signature.
+  download, and `raw.githubusercontent.com` for AutoEq's headphone profiles, when you search for one. An
+  update is checked for the right bundle ID, a newer version and an undamaged signature, not for who signed it.
+- **Signature:** releases are signed with the project's own certificate, which `build.sh` uses when its key is on the
+  Mac. macOS then knows a new version as the same app and keeps its permissions. Apple doesn't know the certificate, so
+  new users still have to click "Open Anyway".
 - **Permissions:** Bluetooth, System Audio Recording once you change an app's sound, and notifications if you turn them on. Shortcuts use Carbon hot keys, which need no
   Accessibility access.
 

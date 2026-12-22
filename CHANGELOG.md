@@ -9,6 +9,8 @@ the app was called Buds Control.
 - "Check for Updates" in the panel's menu asks right away whether to install a new version, so you don't have to open the
   menu a second time. If there's no new version, or the check didn't work, a popup says so.
 - If an update can't be downloaded or installed, a message says why. Before, only Settings showed it.
+- macOS keeps Amplura's permissions after an update. It asks for Bluetooth and System Audio Recording one last time after
+  the update to this version, because Amplura is now signed with a certificate that stays the same.
 
 ## 3.3.1 (2026-12-23)
 
