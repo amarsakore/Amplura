@@ -259,7 +259,7 @@ struct AmpluraMenu: View {
                 Button("Update to \(update.version)") { updates.promptAndInstall() }
                     .disabled(updates.install == .downloading || updates.install == .installing)
             } else {
-                Button(updates.checking ? "Checking for Updates…" : "Check for Updates") { updates.check() }.disabled(updates.checking)
+                Button(updates.checking ? "Checking for Updates…" : "Check for Updates") { updates.checkAndTell() }.disabled(updates.checking)
             }
             Button("Version \(UpdateChecker.currentVersion)") {}.disabled(true)
             Button("Quit \(appName)") { NSApp.terminate(nil) }.keyboardShortcut("q")
