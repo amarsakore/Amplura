@@ -53,5 +53,14 @@ cat > "$APP/Contents/Info.plist" <<PLIST
 </plist>
 PLIST
 
-codesign --force --sign - "$APP"
-echo "Built $APP"
+# Amplura's own certificate, by its SHA-1. macOS knows the app by it, so the permissions stay after an update.
+# Only the maintainer has its key. Other copies are signed ad hoc: they work the same, but macOS asks for the
+# permissions again after each build.
+CERTIFICATE=CC3457533A38ABB96D1F25E56416A33F0B45131C
+if [[ "$(security find-identity -p codesigning)" == *$CERTIFICATE* ]]; then
+    codesign --force --timestamp=none --sign $CERTIFICATE "$APP"
+    echo "Built $APP, signed with Amplura's certificate"
+else
+    codesign --force --sign - "$APP"
+    echo "Built $APP, signed ad hoc (not for a release)"
+fi
