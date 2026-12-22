@@ -42,6 +42,8 @@ final class Mixer: ObservableObject {
     @Published private(set) var hiddenOutputs: Set<String> = []
     /// Muted for a while, until when. The Mac's output is `MixEngine.everything`.
     @Published private(set) var timedMutes: [String: Date] = [:]
+    /// The outputs that were muted for a while. Switching outputs meanwhile can make it more than one.
+    @Published private(set) var mutedOutputs: Set<String> = []
     /// Apps that are turned down right now, for a call or because something else plays.
     @Published private(set) var quieted: Set<String> = []
     /// Turns the other apps down while one is in a call.
@@ -76,7 +78,8 @@ final class Mixer: ObservableObject {
     private var rowTimer: DispatchWorkItem?
     private var saveTimer: DispatchWorkItem?
     private var muteTimers: [String: DispatchWorkItem] = [:]
-    private var mutedOutput: String?
+    /// Outputs that were gone when their timed mute ended. They're unmuted when they come back.
+    private var unmutesLater: Set<String> = []
     private var quietTimer: DispatchWorkItem?
     private var pendingQuiet: Set<String>?
     private let defaults: UserDefaults
@@ -295,12 +298,13 @@ final class Mixer: ObservableObject {
 
     /// For an app, or for the Mac's whole output with `MixEngine.everything`. The sound fades back in.
     func mute(_ id: String, for seconds: TimeInterval) {
+        if id == MixEngine.everything {
+            guard let current = sound.current else { return }
+            sound.setMuted(true)
+            mutedOutputs.insert(current.uid)
+        }
         muteTimers[id]?.cancel()
         timedMutes[id] = Date() + seconds
-        if id == MixEngine.everything {
-            mutedOutput = sound.current?.uid
-            sound.setMuted(true)
-        }
         let work = DispatchWorkItem { [weak self] in self?.endMute(id) }
         muteTimers[id] = work
         DispatchQueue.main.asyncAfter(deadline: .now() + seconds, execute: work)
@@ -312,23 +316,34 @@ final class Mixer: ObservableObject {
         muteTimers.removeValue(forKey: id)?.cancel()
         timedMutes[id] = nil
         if id == MixEngine.everything {
-            let uid = mutedOutput
-            mutedOutput = nil
-            if let uid, let target = device(uid) {
-                if sound.current?.uid == uid {
-                    sound.setMuted(false)
-                } else if OutputVolume.get(target.id) == nil {
-                    editOutput(uid) { $0.muted = false }
-                } else {
-                    BudsAudio.setMuted(target.id, false)
-                }
-            } else if uid == nil {
-                sound.setMuted(false)
-            }
+            unmutesLater.formUnion(mutedOutputs)
+            mutedOutputs = []
+            unmuteLeft()
         } else {
             fade([id])
         }
         replan()
+    }
+
+    /// Until when it's muted. For the Mac's output that's only while it plays on one that was muted.
+    func mutedUntil(_ id: String) -> Date? {
+        if id == MixEngine.everything, !mutedOutputs.contains(sound.current?.uid ?? "") { return nil }
+        return timedMutes[id]
+    }
+
+    /// Unmutes the outputs whose timed mute is over, as far as they're connected.
+    private func unmuteLeft() {
+        for uid in unmutesLater {
+            guard let target = device(uid) else { continue }
+            unmutesLater.remove(uid)
+            if target == sound.current {
+                sound.setMuted(false)
+            } else if OutputVolume.get(target.id) == nil {
+                editOutput(uid) { $0.muted = false }
+            } else {
+                BudsAudio.setMuted(target.id, false)
+            }
+        }
     }
 
     /// Their volume takes its time for a moment. They stay with Amplura until that's over.
@@ -347,13 +362,13 @@ final class Mixer: ObservableObject {
         }
     }
 
-    /// Unmuting by hand ends the timer too.
+    /// Unmuting by hand ends the timer too, unless another output still waits for it.
     func mutedChanged(_ on: Bool) {
-        guard !on, timedMutes[MixEngine.everything] != nil,
-              mutedOutput == nil || sound.current?.uid == mutedOutput else { return }
+        guard !on, let uid = sound.current?.uid, mutedOutputs.contains(uid) else { return }
+        mutedOutputs.remove(uid)
+        guard mutedOutputs.isEmpty else { return }
         muteTimers.removeValue(forKey: MixEngine.everything)?.cancel()
         timedMutes[MixEngine.everything] = nil
-        mutedOutput = nil
     }
 
     // MARK: Stepping back
@@ -450,6 +465,7 @@ final class Mixer: ObservableObject {
     }
 
     func outputChanged() {
+        unmuteLeft()
         if let currentGroup, let current = sound.current, !currentGroup.members.contains(current.uid) { group = nil }
         replan()
     }
@@ -758,7 +774,7 @@ final class Mixer: ObservableObject {
 
     func apply(_ config: QuickConfig) {
         let setup = config.setup, input = InputController.shared, alerts = AlertController.shared
-        apps = Self.mergeAppBoost(setup.apps)
+        apps = mergeAppBoost(setup.apps)
         outputs.merge(setup.outputs) { $1 }
         outputs = outputs.filter { $0.value != SourceSettings() }
         favorites = setup.favorites
@@ -906,20 +922,16 @@ final class Mixer: ObservableObject {
     }
     private static let key = "mixer"
 
-    /// Old saved settings and quick configs may still have per-app `boost: true`; fold it into Extra loud.
-    private static func mergeAppBoost(_ map: [String: SourceSettings]) -> [String: SourceSettings] {
-        map.mapValues { settings in
-            guard settings.boost else { return settings }
-            var copy = settings
-            if !copy.overdrive.on { copy.overdrive.on = true }
-            copy.boost = false
-            return copy
-        }
+    /// Up to 3.2.3 an app had a boost of its own, which settings and quick configs saved then still have.
+    /// Now Extra loud does that, set so the app plays as loud as before.
+    private func mergeAppBoost(_ apps: [String: SourceSettings]) -> [String: SourceSettings] {
+        let strength = BoostStrength(rawValue: defaults.double(forKey: "boostStrength")) ?? .p150
+        return apps.mapValues { $0.boost ? $0.mergingBoost(strength.gain) : $0 }
     }
 
     private func restore() {
         let saved = defaults.data(forKey: Self.key).flatMap { try? JSONDecoder().decode(Saved.self, from: $0) }
-        apps = Self.mergeAppBoost(saved?.apps ?? [:])
+        apps = mergeAppBoost(saved?.apps ?? [:])
         outputs = saved?.outputs ?? [:]
         groups = saved?.groups ?? []
         group = saved?.group

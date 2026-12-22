@@ -86,18 +86,24 @@ final class MixerViewState: ObservableObject {
 private struct FittingScroll<Content: View>: View {
     let room: CGFloat
     @ViewBuilder let content: () -> Content
-    @StateObject private var measured = Measured()
-
-    private final class Measured: ObservableObject { @Published var height: CGFloat = 0 }
 
     var body: some View {
-        let safeRoom = max(0, room)
-        let inner = content().onGeometryChange(for: CGFloat.self) { $0.size.height } action: { measured.height = $0 }
-        let needsScroll = measured.height > safeRoom
-        ScrollView { inner }
-            .scrollIndicators(.automatic)
-            .scrollDisabled(!needsScroll)
-            .frame(height: measured.height == 0 ? nil : min(measured.height, safeRoom))
+        Fitting(room: max(0, room)) { ScrollView { content() }.scrollBounceBehavior(.basedOnSize) }
+    }
+
+    /// Asks the scroll view how tall its content is as part of the layout. Measuring it and setting the
+    /// height afterwards came too late for the animation, and what's below jumped.
+    private struct Fitting: Layout {
+        let room: CGFloat
+
+        func sizeThatFits(proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) -> CGSize {
+            let whole = subviews.first?.sizeThatFits(ProposedViewSize(width: proposal.width, height: nil)) ?? .zero
+            return CGSize(width: whole.width, height: min(whole.height, room))
+        }
+
+        func placeSubviews(in bounds: CGRect, proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) {
+            subviews.first?.place(at: bounds.origin, proposal: ProposedViewSize(bounds.size))
+        }
     }
 }
 
@@ -407,7 +413,7 @@ private struct SystemSection: View {
     }
 
     private func output(_ level: SoundLevel, _ settings: SourceSettings) -> some View {
-        let until = mixer.timedMutes[MixEngine.everything]
+        let until = mixer.mutedUntil(MixEngine.everything)
         return SourceRow(id: MixEngine.everything, name: "Output", detail: until.map { MuteText.until($0) },
                          level: Binding(get: { level.heard }, set: sound.setVolume),
                          percent: level.percent, hasVolume: sound.hasVolume, muted: level.muted,
@@ -761,6 +767,7 @@ private struct AppRow: View {
 
     private var settings: SourceSettings { state.settings }
     private var silent: Bool { settings.muted || mixer.timedMutes[row.id] != nil }
+    private var isLoud: Bool { settings.overdrive.on && !settings.bypass }
 
     private var detail: Text? {
         if let until = mixer.timedMutes[row.id] { return MuteText.until(until) }
@@ -780,8 +787,10 @@ private struct AppRow: View {
                   canMute: !settings.leaveAlone, mute: {
                       if mixer.timedMutes[row.id] != nil { mixer.endMute(row.id) } else { mixer.edit(app: row.id) { $0.muted.toggle() } }
                   },
-                  boost: settings.leaveAlone ? nil : (settings.overdrive.on, SoundController.shared.strength, settings.overdrive.times, {
-                      mixer.edit(app: row.id) { $0.overdrive.on.toggle(); $0.boost = false }
+                  boost: settings.leaveAlone ? nil : (isLoud, SoundController.shared.strength, settings.overdrive.times, {
+                      let on = !isLoud
+                      // Effects that are off for now come back with it, as it's one of them.
+                      mixer.edit(app: row.id) { $0.overdrive.on = on; if on { $0.bypass = false } }
                   }),
                   effects: (settings.hasEffects, settings.bypass),
                   corner: row.isFavorite ? ("xmark", "Remove from the list", { mixer.remove(row.id) }) : ("pin", "Keep in the list", { mixer.toggleFavorite(row) }),

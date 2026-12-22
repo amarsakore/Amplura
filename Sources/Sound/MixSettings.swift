@@ -124,6 +124,23 @@ struct SourceSettings: Codable, Equatable {
     /// How loud the slider says it is, 1 being as it came.
     var level: Double { volume * Double(overdrive.on && !bypass ? overdrive.times : 1) }
 
+    /// Below 100% the slider follows the ear; above it, 200% is twice the sound.
+    private static func gain(_ level: Double) -> Double { level <= 1 ? level * level : level }
+
+    /// As loud as it was with this boost on top, but by its volume and Extra loud alone. That goes up to 4×.
+    func mergingBoost(_ boostGain: Double) -> SourceSettings {
+        var new = self
+        new.boost = false
+        let gain = Self.gain(level) * boostGain, wanted = gain <= 1 ? gain.squareRoot() : gain
+        var times = 1  // with its effects off Extra loud does nothing, so then it's the volume alone
+        if !bypass {
+            times = min(4, max(overdrive.on ? overdrive.times : 2, Int(min(4, wanted.rounded(.up)))))
+            new.overdrive = Overdrive(on: true, times: times)
+        }
+        new.volume = min(1, wanted / Double(times))
+        return new
+    }
+
     var hasEffects: Bool {
         overdrive.on && overdrive.times > 1 || equalizer.on && !equalizer.isFlat || balance?.on == true || even?.on == true || width.map { $0.on && $0.value != 1 } == true
             || crossfeed?.on == true || spatial?.on == true || headphones?.on == true || fullSound || units.contains(where: \.on)
@@ -136,8 +153,7 @@ struct SourceSettings: Codable, Equatable {
                 spatial spatialAllowed: Bool = true) -> ChainValues {
         var v = ChainValues()
         let level = level
-        // Below 100% the slider follows the ear; above it, 200% is twice the sound.
-        v.gain = muted || silent ? 0 : Float((level <= 1 ? level * level : level) * (boost ? boostGain : 1) * quieter * quieter)
+        v.gain = muted || silent ? 0 : Float(Self.gain(level) * (boost ? boostGain : 1) * quieter * quieter)
         v.slow = fade
         v.loud = boost || level > 1
         guard !bypass else { return v }
