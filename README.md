@@ -332,6 +332,7 @@ version 3.2.0:
 | Fixes in 3.2.3: quick configs, switching outputs, headphone profiles and earbuds of other brands | 17 checks passed |
 | Boost and Extra loud as one control in 3.3.0 | 7 checks passed |
 | Fixes in 3.3.1: loudness after the update, output groups, outputs that fail, recording, 3D Sound, timed mutes and quick configs | 110 checks passed |
+| Updating in 3.3.2: checking from the menu, updates that fail, and permissions that stay | 30 checks passed |
 
 | Read more | |
 |---|---|

@@ -3,7 +3,7 @@
 The full notes for each version are on the [releases page](https://github.com/amarsakore/Amplura/releases). Up to 2.0.1
 the app was called Buds Control.
 
-## Not released yet
+## 3.3.2 (2026-12-23)
 
 **Changed**
 - "Check for Updates" in the panel's menu asks right away whether to install a new version, so you don't have to open the
