@@ -1077,11 +1077,20 @@ final class BudsController: NSObject, ObservableObject, BudsLink, IOBluetoothRFC
         listPairs()
         let current = self.device.flatMap { $0.addressString == device.addressString ? nil : $0 }
         if released {
+            // Other earbuds that only get the basics don't end the release of buds with controls.
+            guard isBasic || BudsDrivers.type(for: device) != BasicDriver.self else { return }
             // The disconnect we caused can echo back as a connect; a later one is the user (or the
-            // buds) bringing them back to this Mac. Other earbuds that only get the basics don't end
-            // the release of buds with controls.
-            guard Date().timeIntervalSince(releasedAt) > 5,
-                  isBasic || BudsDrivers.type(for: device) != BasicDriver.self else { return }
+            // buds) bringing them back to this Mac. If they're still here once an echo would be over,
+            // the early one was real too.
+            let wait = 5 - Date().timeIntervalSince(releasedAt)
+            guard wait < 0 else {
+                let release = releasedAt
+                DispatchQueue.main.asyncAfter(deadline: .now() + wait + 0.1) { [weak self] in
+                    guard let self, self.released, self.releasedAt == release, device.isConnected() else { return }
+                    self.deviceDidConnect(note, device: device)
+                }
+                return
+            }
             released = false
         } else if sentAway {
             // Here too a connect right after letting go is an echo. If they're really back that soon,

@@ -36,6 +36,8 @@ the app was called Buds Control.
 - Recording an app ends when the app quits. Before, the recording went on without sound.
 - "Reset every app and output" keeps the volume of a TV or monitor without its own volume. Before, it went to 100%.
 - Scrolling down on the menu bar icon no longer unmutes the Mac.
+- After "Release to phone", Amplura notices when the earbuds come back to the Mac by themselves within 5 seconds. Before, it
+  still said they were with the phone.
 - An equalizer preset saved under the name of a built-in one, such as "Rock", is called "Rock 2". Before, both had the
   same name, and the menu ticked both.
 - A double click on a band of the earbuds' equalizer sets it to 0, as in the equalizer for apps.
