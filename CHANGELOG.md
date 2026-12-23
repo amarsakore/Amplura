@@ -3,7 +3,7 @@
 The full notes for each version are on the [releases page](https://github.com/amarsakore/Amplura/releases). Up to 2.0.1
 the app was called Buds Control.
 
-## Not released yet
+## 3.4.0 (2026-12-23)
 
 **New**
 - An app that's set to an output that isn't connected still shows which one: its name is grey, and under the app it says
