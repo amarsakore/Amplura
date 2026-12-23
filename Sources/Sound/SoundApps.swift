@@ -15,6 +15,12 @@ struct SoundApp: Identifiable, Equatable {
     var isListening = false
     /// Where it plays now, as macOS has it.
     var outputs: [AudioDeviceID] = []
+
+    /// What the Finder calls an app, without the .app some have at the end.
+    static func name(at path: String) -> String {
+        let name = FileManager.default.displayName(atPath: path)
+        return name.hasSuffix(".app") ? String(name.dropLast(4)) : name
+    }
 }
 
 /// Everything Core Audio knows about who plays what.
@@ -102,7 +108,7 @@ final class SoundAppMonitor {
             guard let path = bundlePath(of: candidate) else { continue }
             let bundle = Bundle(path: path)
             let name = NSRunningApplication(processIdentifier: candidate).flatMap { $0.bundleURL?.path == path ? $0.localizedName : nil }
-                ?? FileManager.default.displayName(atPath: path).replacingOccurrences(of: ".app", with: "")
+                ?? SoundApp.name(at: path)
             return (bundle?.bundleIdentifier ?? path, name, path)
         }
         return nil

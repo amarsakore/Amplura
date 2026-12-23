@@ -57,8 +57,8 @@ final class Mixer: ObservableObject {
     @Published var appShortcuts: [String: Shortcut] = [:] { didSet { save(); registerShortcuts() } }
     /// Outputs from the most wanted down. When one connects or leaves, the Mac plays on the first that's there.
     @Published private(set) var preferredOutputs: [PreferredOutput] = []
-    /// Shortcuts another app has.
-    @Published private(set) var takenShortcuts: Set<String> = []
+    /// Shortcuts that don't work because Amplura uses the same keys for something else, and for what.
+    @Published private(set) var takenShortcuts: [String: String] = [:]
 
     var onTogglePanel: () -> Void = {}
     /// What the engine does, for the packet log in developer mode. Not on the main thread.
@@ -82,6 +82,9 @@ final class Mixer: ObservableObject {
     private var unmutesLater: Set<String> = []
     private var quietTimer: DispatchWorkItem?
     private var pendingQuiet: Set<String>?
+    /// What outputs are called, by UID, to say which one an app or a group waits for while it isn't connected.
+    private var outputNames: [String: String] = [:]
+    private var recordingCheck: DispatchWorkItem?
     private let defaults: UserDefaults
     private var started = false
     /// A new plan is on its way.
@@ -237,7 +240,9 @@ final class Mixer: ObservableObject {
             timedMutes[id] = nil
         }
         apps = [:]
-        outputs = [:]
+        // Those Amplura does the volume for stay as loud as they are: a TV would jump to 100%.
+        outputs = outputs.mapValues { var new = SourceSettings(); new.volume = $0.volume; new.muted = $0.muted; return new }
+            .filter { $0.value != SourceSettings() }
         fading = []
         sound.refreshVolume()
         refreshQuiet()
@@ -267,8 +272,7 @@ final class Mixer: ObservableObject {
         guard let bundle = Bundle(path: path) else { return }
         let id = bundle.bundleIdentifier ?? path
         guard !favorites.contains(where: { $0.id == id }) else { return }
-        let name = FileManager.default.displayName(atPath: path).replacingOccurrences(of: ".app", with: "")
-        favorites.append(FavoriteApp(id: id, name: name, path: path))
+        favorites.append(FavoriteApp(id: id, name: SoundApp.name(at: path), path: path))
         leaving.remove(id)
         left.remove(id)
         refreshRows()
@@ -282,11 +286,21 @@ final class Mixer: ObservableObject {
         save()
     }
 
-    func savePreset(_ preset: EQChoice) {
+    /// Saved again under the same name it replaces the old one. The built-in ones can't be replaced, so
+    /// under the name of one of those it gets a number.
+    @discardableResult
+    func savePreset(_ preset: EQChoice) -> EQChoice {
+        func isBuiltIn(_ name: String) -> Bool { EQChoice.builtIn.contains { $0.name.caseInsensitiveCompare(name) == .orderedSame } }
+        var preset = preset
+        if isBuiltIn(preset.name) {
+            let name = preset.name
+            preset.name = (2...).lazy.map { "\(name) \($0)" }.first { free in !isBuiltIn(free) && !self.presets.contains { $0.name == free } } ?? name
+        }
         presets.removeAll { $0.name == preset.name }
         presets.append(preset)
         presets.sort { $0.name.localizedStandardCompare($1.name) == .orderedAscending }
         save()
+        return preset
     }
 
     func deletePreset(_ name: String) { presets.removeAll { $0.name == name }; save() }
@@ -481,9 +495,29 @@ final class Mixer: ObservableObject {
     }
 
     func outputChanged() {
+        noteNames()
         unmuteLeft()
         if let currentGroup, let current = sound.current, !currentGroup.members.contains(current.uid) { group = nil }
         replan()
+    }
+
+    private func noteNames() {
+        for device in sound.devices + sound.hidden { outputNames[device.uid] = AppModel.shared.buds.name(of: device) }
+    }
+
+    /// What an output is called that isn't connected right now, as far as that's known.
+    func nameOfMissing(_ uid: String) -> String? {
+        if let known = outputNames[uid] ?? preferredOutputs.first(where: { $0.uid == uid })?.name { return known.isEmpty ? nil : known }
+        let name = BudsAudio.pairedName(uid: uid).map(BudsController.plain)
+        outputNames[uid] = name ?? ""  // asked once
+        return name
+    }
+
+    /// The names worth keeping: of outputs an app, a group or a quick config is set to.
+    private var namesInUse: [String: String] {
+        let routes = (Array(apps.values) + configs.flatMap { $0.setup.apps.values }).compactMap(\.route)
+        let used = Set(routes + groups.flatMap(\.members))
+        return outputNames.filter { used.contains($0.key) && !$0.value.isEmpty }
     }
 
     // MARK: The plan
@@ -509,7 +543,9 @@ final class Mixer: ObservableObject {
     private func replanNow() {
         guard started else { return }
         engine.apply(makePlan())
-        if let source = Recorder.shared.source { scope(recording: source).map(Recorder.shared.update) }
+        if let source = Recorder.shared.source {
+            if let scope = scope(recording: source) { Recorder.shared.update(scope) } else { stopRecordingIfQuit() }
+        }
     }
 
     // MARK: 3D sound
@@ -546,6 +582,13 @@ final class Mixer: ObservableObject {
         } else {
             editOutput(uid) { var s = $0.spatial ?? .init(); s.on = true; if s.amount < 0.005 { s.amount = 1 }; $0.spatial = s }
         }
+    }
+
+    /// A choice for this output's 3D made by hand. It's meant to be heard, so unless it says otherwise the
+    /// 3D is on after it, and takes over from the earbuds' own.
+    func choose3D(output uid: String, _ change: (inout SourceSettings.Spatial) -> Void) {
+        editOutput(uid) { $0.choose3D(change) }
+        if settings(output: uid).spatial?.isOn == true { switchOn3D(output: uid) }
     }
 
     /// The earbuds' own 3D audio was switched on by hand: Amplura's for them goes off, so only one makes it.
@@ -668,6 +711,23 @@ final class Mixer: ObservableObject {
         Recorder.shared.start(id, name: id == MixEngine.everything ? "Mac" : app(id)?.name ?? "App", scope: scope)
     }
 
+    /// An app without sound may only be quiet for a while, as browsers are between two videos. Once it has
+    /// quit, nothing comes any more and the recording ends.
+    private func stopRecordingIfQuit() {
+        recordingCheck?.cancel()
+        recordingCheck = nil
+        guard let id = Recorder.shared.source, id != MixEngine.everything, app(id) == nil else { return }
+        guard isRunning(id) else { return Recorder.shared.stop() }
+        let work = DispatchWorkItem { [weak self] in self?.stopRecordingIfQuit() }
+        recordingCheck = work
+        DispatchQueue.main.asyncAfter(deadline: .now() + 3, execute: work)
+    }
+
+    /// By its bundle ID, or where it is for an app without one.
+    private func isRunning(_ id: String) -> Bool {
+        NSWorkspace.shared.runningApplications.contains { !$0.isTerminated && ($0.bundleIdentifier == id || $0.bundleURL?.path == id) }
+    }
+
     private func scope(recording id: String) -> TapInput.Scope? {
         if id != MixEngine.everything { return app(id).map { .apps($0.processes) } }
         let muted = activity.apps.filter { settings(app: $0.id).muted || timedMutes[$0.id] != nil }.flatMap(\.processes)
@@ -720,6 +780,11 @@ final class Mixer: ObservableObject {
     private func changeOutput(_ change: (SoundController) -> Void) {
         guard let output = sound.current, sound.hasVolume else { NSSound.beep(); return }
         change(sound)
+        tellVolume(output)
+    }
+
+    /// Shows how loud the Mac plays now, for changes made without the panel.
+    func tellVolume(_ output: SoundDevice) {
         tell(sound.volumeSymbol, AppModel.shared.buds.name(of: output), sound.level.muted ? "Muted" : "\(sound.level.percent)%", tinted: !sound.level.muted)
     }
 
@@ -903,20 +968,24 @@ final class Mixer: ObservableObject {
 
     func registerShortcuts() {
         for i in 0..<registered { HotKeyCenter.shared.unregister(id: Self.firstShortcut + UInt32(i)) }
-        var wanted: [(key: String, shortcut: Shortcut, action: () -> Void)] = []
-        if let panelShortcut { wanted.append(("panel", panelShortcut, { [weak self] in self?.onTogglePanel() })) }
+        var wanted: [(key: String, name: String, shortcut: Shortcut, action: () -> Void)] = []
+        if let panelShortcut { wanted.append(("panel", "Show or hide the panel", panelShortcut, { [weak self] in self?.onTogglePanel() })) }
         for action in SoundAction.allCases {
             guard let shortcut = appShortcuts[action.rawValue] else { continue }
-            wanted.append((action.rawValue, shortcut, { [weak self] in self?.perform(action) }))
+            wanted.append((action.rawValue, action.fullTitle, shortcut, { [weak self] in self?.perform(action) }))
         }
         for config in configs {
             guard let shortcut = config.shortcut else { continue }
-            wanted.append((config.id, shortcut, { [weak self] in self?.configs.first { $0.id == config.id }.map { self?.apply($0) } }))
+            wanted.append((config.id, config.name, shortcut, { [weak self] in self?.configs.first { $0.id == config.id }.map { self?.apply($0) } }))
         }
         registered = wanted.count
-        var taken: Set<String> = []
-        for (i, item) in wanted.enumerated()
-        where !HotKeyCenter.shared.register(id: Self.firstShortcut + UInt32(i), shortcut: item.shortcut, action: item.action) { taken.insert(item.key) }
+        var taken: [String: String] = [:]
+        for (i, item) in wanted.enumerated() {
+            let id = Self.firstShortcut + UInt32(i)
+            if !HotKeyCenter.shared.register(id: id, name: item.name, shortcut: item.shortcut, action: item.action) {
+                taken[item.key] = HotKeyCenter.shared.user(of: item.shortcut) ?? ""
+            }
+        }
         if taken != takenShortcuts { takenShortcuts = taken }
     }
 
@@ -936,14 +1005,17 @@ final class Mixer: ObservableObject {
         var preferred: [PreferredOutput]?
         var quietsForCalls: Bool?
         var quieter: Quieter?
+        var outputNames: [String: String]?
 
         init(apps: [String: SourceSettings]? = nil, outputs: [String: SourceSettings]? = nil, favorites: [FavoriteApp]? = nil,
              groups: [OutputGroup]? = nil, group: String? = nil, presets: [EQChoice]? = nil, configs: [QuickConfig]? = nil,
              hidden: [String]? = nil, panelShortcut: Shortcut? = nil, appShortcuts: [String: Shortcut]? = nil,
-             preferred: [PreferredOutput]? = nil, quietsForCalls: Bool? = nil, quieter: Quieter? = nil) {
+             preferred: [PreferredOutput]? = nil, quietsForCalls: Bool? = nil, quieter: Quieter? = nil,
+             outputNames: [String: String]? = nil) {
             self.apps = apps; self.outputs = outputs; self.favorites = favorites; self.groups = groups; self.group = group
             self.presets = presets; self.configs = configs; self.hidden = hidden; self.panelShortcut = panelShortcut
             self.appShortcuts = appShortcuts; self.preferred = preferred; self.quietsForCalls = quietsForCalls; self.quieter = quieter
+            self.outputNames = outputNames
         }
 
         init(from decoder: Decoder) throws {
@@ -961,6 +1033,7 @@ final class Mixer: ObservableObject {
             preferred = try? c.decodeIfPresent([PreferredOutput].self, forKey: .preferred)
             quietsForCalls = try? c.decodeIfPresent(Bool.self, forKey: .quietsForCalls)
             quieter = try? c.decodeIfPresent(Quieter.self, forKey: .quieter)
+            outputNames = try? c.decodeIfPresent([String: String].self, forKey: .outputNames)
         }
     }
     private static let key = "mixer"
@@ -986,6 +1059,7 @@ final class Mixer: ObservableObject {
         preferredOutputs = saved?.preferred ?? []
         quietsForCalls = saved?.quietsForCalls ?? false
         quieter = saved?.quieter ?? .low
+        outputNames = saved?.outputNames ?? [:]
         favorites = saved?.favorites ?? Self.commonApps()
         loadUnits()
         refreshRows()
@@ -996,7 +1070,7 @@ final class Mixer: ObservableObject {
         ["com.apple.Music", "com.spotify.client", "com.google.Chrome", "com.apple.Safari", "company.thebrowser.Browser", "org.mozilla.firefox",
          "com.hnc.Discord", "us.zoom.xos", "com.microsoft.teams2", "net.whatsapp.WhatsApp", "org.videolan.vlc"].compactMap { id in
             NSWorkspace.shared.urlForApplication(withBundleIdentifier: id).map {
-                FavoriteApp(id: id, name: FileManager.default.displayName(atPath: $0.path).replacingOccurrences(of: ".app", with: ""), path: $0.path)
+                FavoriteApp(id: id, name: SoundApp.name(at: $0.path), path: $0.path)
             }
         }.prefix(4).map { $0 }
     }
@@ -1012,9 +1086,11 @@ final class Mixer: ObservableObject {
     private func saveNow() {
         saveTimer?.cancel()
         saveTimer = nil
+        noteNames()  // the buds may have said by now which model they are
         let saved = Saved(apps: apps, outputs: outputs, favorites: favorites, groups: groups, group: group, presets: presets,
                           configs: configs, hidden: hiddenOutputs.sorted(), panelShortcut: panelShortcut,
-                          appShortcuts: appShortcuts, preferred: preferredOutputs, quietsForCalls: quietsForCalls, quieter: quieter)
+                          appShortcuts: appShortcuts, preferred: preferredOutputs, quietsForCalls: quietsForCalls, quieter: quieter,
+                          outputNames: namesInUse)
         if let data = try? JSONEncoder().encode(saved) { defaults.set(data, forKey: Self.key) }
     }
 }
@@ -1053,6 +1129,14 @@ enum SoundAction: String, CaseIterable, Identifiable {
         case .up, .outputUp: "Louder"
         case .down, .outputDown: "Quieter"
         case .mute, .outputMute: "Mute"
+        }
+    }
+    /// The same where it isn't clear what it's about.
+    var fullTitle: String {
+        switch self {
+        case .nextOutput, .microphone: title
+        case .up, .down, .mute: "\(title): the app that's playing"
+        case .outputUp, .outputDown, .outputMute: "\(title): the Mac's output"
         }
     }
     var symbol: String {

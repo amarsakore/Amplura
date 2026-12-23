@@ -137,7 +137,10 @@ struct EffectsArea: View {
             equalizer
             if onHeadphones { spatialRow(settings.spatial) }  // there for headphones, like the equalizer: off until it's switched on
             if let headphones = settings.headphones { headphoneRow(headphones) }
-            if view.searching { HeadphoneSearch { profile in edit { $0.headphones = profile }; view.searching = false } }
+            if view.searching {
+                HeadphoneSearch { profile in edit { $0.headphones = profile }; view.searching = false }
+                    .onExitCommand { view.searching = false }
+            }
             if let even = settings.even { evenRow(even) }
             if let crossfeed = settings.crossfeed { crossfeedRow(crossfeed) }
             if let width = settings.width { widthRow(width) }
@@ -185,8 +188,7 @@ struct EffectsArea: View {
         }
         if view.banding {
             EqualizerBands(eq: eq) { new in edit { $0.equalizer = new } } save: { name in
-                let preset = EQChoice(name: name, gains: eq.gains, preamp: eq.preamp)
-                mixer.savePreset(preset)
+                let preset = mixer.savePreset(EQChoice(name: name, gains: eq.gains, preamp: eq.preamp))
                 edit { $0.equalizer.use(preset) }
             }
             .padding(.leading, PanelStyle.iconColumn + PanelStyle.iconGap)
@@ -253,7 +255,9 @@ struct EffectsArea: View {
                 if on, let output { mixer.switchOn3D(output: output) } else { edit { var s = $0.spatial ?? off; s.on = on; $0.spatial = s } }
             }
         } controls: {
-            ChoicePill(["No Room", "Room", "Hall"], picked: spatial.room) { i in edit { var s = $0.spatial ?? off; s.room = i; $0.spatial = s } }
+            ChoicePill(["No Room", "Room", "Hall"], picked: spatial.room) { i in
+                if let output { mixer.choose3D(output: output) { $0.room = i } } else { edit { $0.choose3D { $0.room = i } } }
+            }
         }
     }
 
@@ -285,12 +289,13 @@ struct EffectsArea: View {
     }
 
     private func unitRow(_ unit: UnitSettings) -> some View {
-        let broken = mixer.brokenUnits.contains(unit.id)
+        let broken = mixer.brokenUnits.contains(unit.id), isReady = mixer.host(unit.id) != nil
         return BoxRow(title: unit.name, subtitle: broken ? "Couldn't be loaded" : unit.maker) {
             MiniSwitch(unit.name, on: unit.on) { on in change(unit.id) { $0.on = on } }
         } controls: {
             Button("Open") { mixer.host(unit.id).map { UnitEditor.open($0, unit: unit) } }
-                .font(.panelBody).panelPillButton().disabled(mixer.host(unit.id) == nil)
+                .font(.panelBody).panelPillButton().disabled(!isReady)
+                .help(isReady || broken ? "" : unit.on ? "It's still loading" : "Switch it on first")
             removeButton { UnitEditor.close(unit.id); edit { $0.units.removeAll { $0.id == unit.id } } }
         }
     }

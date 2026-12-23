@@ -28,6 +28,7 @@ struct BudsEqualizer: View {
                     .frame(height: PanelStyle.button)
                     .controlSurface(Capsule())
                     .onSubmit { edit.commitName(buds) }
+                    .onExitCommand { edit.cancel(buds) }
                 CardIconButton(symbol: "plus", help: "New preset from these bands") {
                     edit.commitName(buds)
                     buds.addSavedEQ()
@@ -161,6 +162,12 @@ final class EQEditState: ObservableObject {
         withAnimation(.snappy(duration: 0.25)) { editing = false }
     }
 
+    /// Escape in the name: it stays as it was.
+    func cancel(_ buds: BudsController) {
+        name = buds.activeSavedEQ.map { buds.savedEQs[$0].name } ?? ""
+        withAnimation(.snappy(duration: 0.25)) { editing = false }
+    }
+
     func commitName(_ buds: BudsController) {
         if let new = buds.renameActiveEQ(name) { name = new }
     }
@@ -207,6 +214,7 @@ private struct BandSlider: View {
                     }
                     .onEnded { _ in onEnd() }
             )
+            .simultaneousGesture(TapGesture(count: 2).onEnded { onChange(min(range.upperBound, max(range.lowerBound, 0))); onEnd() })
         }
         .animation(.snappy(duration: 0.12), value: value)
     }

@@ -204,7 +204,7 @@ private struct SettingSwitch: View {
 }
 
 /// A few choices side by side; every one of these in the window is as wide.
-private struct SettingChoice<Item: Hashable & Identifiable>: View {
+struct SettingChoice<Item: Hashable & Identifiable>: View {
     let items: [Item]
     let picked: Item
     let title: (Item) -> String
@@ -217,6 +217,7 @@ private struct SettingChoice<Item: Hashable & Identifiable>: View {
                 .lineLimit(1)
         }
         .frame(width: 240)
+        .alignmentGuide(.firstTextBaseline) { $0[VerticalAlignment.center] + 4.5 }  // in line with the title beside it
     }
 }
 
@@ -252,7 +253,7 @@ private struct GeneralPage: View {
         Form {
             Section {
                 SettingSwitch("Open at login", "\(appName) is there as soon as the Mac is.", on: Binding(get: { model.launchAtLogin }, set: { model.launchAtLogin = $0 }))
-                SettingSwitch("Show a message when a shortcut changes something", on: $showHUD)
+                SettingSwitch("Show a message when a shortcut changes something", "Also when you scroll on the menu bar icon.", on: $showHUD)
                 SettingSwitch("Scroll on the menu bar icon to change the volume", "A middle click mutes.", on: $wheel)
             }
             Section("Updates") {
@@ -285,7 +286,7 @@ private struct ShortcutsPage: View {
     var body: some View {
         Form {
             Section {
-                row("Show or hide the panel", taken: mixer.takenShortcuts.contains("panel"), Binding(get: { mixer.panelShortcut }, set: { mixer.panelShortcut = $0 }))
+                row("Show or hide the panel", taken: mixer.takenShortcuts["panel"], Binding(get: { mixer.panelShortcut }, set: { mixer.panelShortcut = $0 }))
                 sound(.microphone)
             } header: {
                 Text("Anywhere on the Mac")
@@ -299,11 +300,11 @@ private struct ShortcutsPage: View {
     }
 
     private func sound(_ action: SoundAction) -> some View {
-        row(action.title, taken: mixer.takenShortcuts.contains(action.rawValue),
+        row(action.title, taken: mixer.takenShortcuts[action.rawValue],
             Binding(get: { mixer.appShortcuts[action.rawValue] }, set: { mixer.appShortcuts[action.rawValue] = $0 }))
     }
 
-    private func row(_ title: String, taken: Bool, _ shortcut: Binding<Shortcut?>) -> some View {
+    private func row(_ title: String, taken: String?, _ shortcut: Binding<Shortcut?>) -> some View {
         ShortcutRow(title: title, taken: taken, shortcut: shortcut, onRecordingChange: model.setRecording)
     }
 }
@@ -317,7 +318,7 @@ private struct BudsShortcutsPage: View {
         Form {
             Section {
                 ForEach(ShortcutAction.allCases) { action in
-                    ShortcutRow(title: action.title, taken: model.conflicts.contains(action),
+                    ShortcutRow(title: action.title, taken: model.conflicts[action],
                                 shortcut: Binding(get: { model.shortcuts[action] }, set: { model.shortcuts[action] = $0 }), onRecordingChange: model.setRecording)
                 }
             } footer: {
@@ -330,7 +331,8 @@ private struct BudsShortcutsPage: View {
 
 private struct ShortcutRow: View {
     let title: String
-    let taken: Bool
+    /// What Amplura uses the same keys for, so they don't do this.
+    let taken: String?
     @Binding var shortcut: Shortcut?
     let onRecordingChange: (Bool) -> Void
 
@@ -343,7 +345,9 @@ private struct ShortcutRow: View {
             }
         } label: {
             Text(title)
-            if taken { Text("Another app uses this. Pick a different one.").foregroundStyle(.red) }
+            if let taken {
+                Text(taken.isEmpty ? "These keys can't be used. Pick different ones." : "Already used for “\(taken)”. Pick different keys.").foregroundStyle(.red)
+            }
         }
     }
 }
@@ -418,11 +422,15 @@ private struct OutputsPage: View {
                 SettingSwitch("Use my own order", "When outputs come and go, the Mac plays on the first one here.", on: Binding(get: { ordered }, set: { $0 ? setUp() : mixer.setPreferred([]) }))
                 ForEach(Array(mixer.preferredOutputs.enumerated()), id: \.element.id) { i, output in
                     let here = sound.devices.contains { $0.uid == output.uid }
-                    SettingRow("\(i + 1).  \(output.name)", here ? nil : "Not connected") {
+                    LabeledContent {
                         HStack(spacing: 6) {
+                            if !here { SettingIcon(symbol: "xmark", help: "Remove from the list") { mixer.setPreferred(mixer.preferredOutputs.filter { $0 != output }) } }
                             SettingIcon(symbol: "chevron.up", help: "Prefer more") { move(i, -1) }.disabled(i == 0)
                             SettingIcon(symbol: "chevron.down", help: "Prefer less") { move(i, 1) }.disabled(i == mixer.preferredOutputs.count - 1)
                         }
+                    } label: {
+                        Text("\(i + 1).  \(output.name)").monospacedDigit()  // so the names line up
+                        if !here { Text("Not connected") }
                     }
                 }
             } header: {
@@ -462,6 +470,9 @@ private struct ConfigsPage: View {
     @ObservedObject private var mixer = Mixer.shared
     @ObservedObject private var sound = SoundController.shared
     @ObservedObject private var buds = AppModel.shared.buds
+    @StateObject private var ask = Asking()
+
+    private final class Asking: ObservableObject { @Published var delete: QuickConfig? }
 
     var body: some View {
         Form {
@@ -476,7 +487,7 @@ private struct ConfigsPage: View {
                         ConfigNameField(config: config, mixer: mixer)
                     }
                     SettingRow("Use it by itself") { startMenu(config) }
-                    ShortcutRow(title: "Shortcut", taken: mixer.takenShortcuts.contains(config.id),
+                    ShortcutRow(title: "Shortcut", taken: mixer.takenShortcuts[config.id],
                                 shortcut: Binding(get: { config.shortcut }, set: { mixer.setShortcut($0, config: config.id) }), onRecordingChange: model.setRecording)
                     SettingRow("Change it to how it sounds now") { SettingButton("Update") { mixer.saveConfig(id: config.id) } }
                 } header: {
@@ -484,12 +495,18 @@ private struct ConfigsPage: View {
                         Text(config.name)
                         Spacer()
                         SettingButton("Use Now") { mixer.apply(config) }
-                        SettingIcon(symbol: "trash", help: "Delete “\(config.name)”") { mixer.deleteConfig(config.id) }
+                        SettingIcon(symbol: "trash", help: "Delete “\(config.name)”") { ask.delete = config }
                     }
                 }
             }
         }
         .formStyle(.grouped)
+        .confirmationDialog("Delete “\(ask.delete?.name ?? "")”?", isPresented: Binding(get: { ask.delete != nil }, set: { if !$0 { ask.delete = nil } }),
+                            presenting: ask.delete) { config in
+            Button("Delete", role: .destructive) { mixer.deleteConfig(config.id) }
+        } message: { _ in
+            Text("How it sounds now stays as it is.")
+        }
     }
 
     private var freeName: String {
@@ -509,7 +526,8 @@ private struct ConfigsPage: View {
 
         var body: some View {
             TextField("Name", text: $draft.text)
-                .labelsHidden().multilineTextAlignment(.trailing).frame(width: 240)
+                .labelsHidden().textFieldStyle(.plain).multilineTextAlignment(.leading)
+                .padding(.horizontal, 10).frame(width: 240, height: 24).controlSurface(Capsule())
                 .focused($focused)
                 .onAppear {
                     if !draft.initialized { draft.text = config.name; draft.initialized = true }
@@ -564,7 +582,7 @@ private struct ConfigsPage: View {
         panel.allowedContentTypes = [.application]
         panel.directoryURL = URL(fileURLWithPath: "/Applications")
         guard panel.runModal() == .OK, let url = panel.url, let id = Bundle(url: url)?.bundleIdentifier else { return }
-        done(.init(kind: .app, id: id, name: FileManager.default.displayName(atPath: url.path).replacingOccurrences(of: ".app", with: "")))
+        done(.init(kind: .app, id: id, name: SoundApp.name(at: url.path)))
     }
 }
 

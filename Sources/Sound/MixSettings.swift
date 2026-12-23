@@ -121,6 +121,15 @@ struct SourceSettings: Codable, Equatable {
         var summary: String { "\(Self.modes[min(1, max(0, mode))]) · \(Self.rooms[min(2, max(0, room))])" }
     }
 
+    /// Switches the 3D on and then makes the change to it.
+    mutating func choose3D(_ change: (inout Spatial) -> Void) {
+        var new = spatial ?? .init()
+        new.on = true
+        if new.amount <= 0.005 { new.amount = 1 }
+        change(&new)
+        spatial = new
+    }
+
     /// How loud the slider says it is, 1 being as it came.
     var level: Double { volume * Double(overdrive.on && !bypass ? overdrive.times : 1) }
 

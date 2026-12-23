@@ -51,7 +51,7 @@ struct BigPanel: View {
                 ConfigMenu(mixer: mixer) { view.name = ""; view.naming = true }
             }
         }
-        .overlay { if !view.naming { RecordButton(mixer: mixer) } }
+        .overlay { if !view.naming { RecordButton(mixer: mixer).frame(maxWidth: 340) } }  // between the two menus
         .panelSection()
     }
 }
@@ -167,8 +167,12 @@ private struct SourceRow<Icon: View, Device: View>: View {
     let mute: () -> Void
     var drag: (Bool) -> Void = { _ in }
     var boost: (on: Bool, strength: BoostStrength, times: Int?, toggle: () -> Void)? = nil
+    /// What a double click on the percentage does: back to 100%.
+    var reset: (() -> Void)? = nil
     /// In the booster's place, for rows that are switched on and off rather than boosted.
     var toggle: RoundToggle? = nil
+    /// What the slider is for is switched off. It still can be moved, which switches it on.
+    var isOff = false
     var effects: (active: Bool, bypassed: Bool)? = nil
     /// What the button that shows up beside the name under the pointer does.
     var corner: (symbol: String, help: String, action: () -> Void)? = nil
@@ -220,7 +224,7 @@ private struct SourceRow<Icon: View, Device: View>: View {
                     }
                     .frame(width: Grid.button, height: Grid.button)
                     Slider(value: level, in: 0...1, onEditingChanged: drag)
-                        .panelSlider()
+                        .panelSlider(isOff: isOff)
                         .scrollAdjusts(level.wrappedValue, enabled: hasVolume) { level.wrappedValue = $0 }
                         .disabled(!hasVolume)
                         .frame(width: Grid.slider)
@@ -228,7 +232,11 @@ private struct SourceRow<Icon: View, Device: View>: View {
                 }
                 Text(hasVolume ? "\(percent)%" : "—").font(.panelBody.monospacedDigit())
                     .foregroundStyle(percent > 100 ? AnyShapeStyle(Color.orange) : AnyShapeStyle(.secondary))
+                    .opacity(isOff ? 0.6 : 1)
                     .frame(width: Grid.percent, alignment: .trailing)
+                    .contentShape(Rectangle())
+                    .onTapGesture(count: 2) { reset?() }
+                    .help(reset != nil && percent != 100 ? "Double-click for 100%" : "")
                 Group {
                     if let boost { BoostButton(on: boost.on, strength: boost.strength, times: boost.times, action: boost.toggle) }
                     else if let toggle { toggle } else { Color.clear }
@@ -286,6 +294,8 @@ struct MenuPill<Items: View>: View {
     let title: String
     var symbol: String? = nil
     var fills = false
+    /// What it names isn't there right now.
+    var dimmed = false
     /// What the items show. Where it's given, the pill is made anew only when that changes: a menu is
     /// too much work for every step of the slider beside it.
     var shows: MenuContents? = nil
@@ -296,7 +306,7 @@ struct MenuPill<Items: View>: View {
         Menu { items() } label: {
             HStack(spacing: 6) {
                 if let symbol { Image(systemName: symbol).font(.system(size: 10, weight: .semibold)).foregroundStyle(.secondary).frame(width: 14) }
-                Text(title).font(.panelBody).lineLimit(1).truncationMode(.tail)
+                Text(title).font(.panelBody).lineLimit(1).truncationMode(.tail).foregroundStyle(dimmed ? .secondary : .primary)
                 if fills { Spacer(minLength: 0) }
                 Image(systemName: "chevron.up.chevron.down").font(.system(size: 7, weight: .bold)).foregroundStyle(.secondary)
             }
@@ -326,7 +336,7 @@ struct MenuContents: Equatable {
 
 extension MenuPill: Equatable {
     static func == (a: Self, b: Self) -> Bool {
-        a.shows != nil && a.shows == b.shows && a.title == b.title && a.symbol == b.symbol && a.fills == b.fills
+        a.shows != nil && a.shows == b.shows && a.title == b.title && a.symbol == b.symbol && a.fills == b.fills && a.dimmed == b.dimmed
     }
 }
 
@@ -356,6 +366,7 @@ struct NameField: View {
                 .disabled(text.trimmingCharacters(in: .whitespaces).isEmpty)
         }
         .onAppear { focused = true }
+        .onExitCommand(perform: cancel)  // Escape, which would close the whole panel otherwise
     }
 }
 
@@ -501,15 +512,15 @@ private struct SpatialSection: View {
             VStack(spacing: PanelStyle.rowGap) {
                 SourceRow(id: Self.id, name: "3D Sound", detail: Text(byEarbuds ? "Earbuds' 3D is on" : on ? spatial!.summary : "Off"),
                           dimmed: !on, hasMeter: false,
-                          level: Binding(get: { spatial?.amount ?? 1 }, set: { value in change { $0.amount = value; $0.on = value > 0.005 } }),
+                          level: Binding(get: { spatial?.amount ?? 1 }, set: { value in choose { $0.amount = value; $0.on = value > 0.005 } }),
                           percent: Int(((spatial?.amount ?? 1) * 100).rounded()), hasVolume: true, muted: !on,
                           symbol: ("person.wave.2.fill", "person.wave.2"), canMute: false, mute: {},
                           toggle: RoundToggle(symbol: "cube.transparent", on: on, label: "3D Sound",
                                               help: byEarbuds ? "The earbuds' own 3D audio is on. Switching this on switches theirs off."
                                                   : on ? "3D Sound on: speakers around you" : "3D Sound off. Puts speakers around you when on.") {
-                              if on { change { $0.on = false } } else if let uid = sound.current?.uid { mixer.switchOn3D(output: uid) }
+                              if on { choose { $0.on = false } } else if let uid = sound.current?.uid { mixer.switchOn3D(output: uid) }
                           },
-                          effects: (active: on, bypassed: false), view: view) {
+                          isOff: !on, effects: (active: on, bypassed: false), view: view) {
                     RowSymbol("cube.transparent")
                 } device: {
                     Text("Speakers around you").font(.panelBody).foregroundStyle(.secondary).frame(maxWidth: .infinity, alignment: .leading)
@@ -523,11 +534,11 @@ private struct SpatialSection: View {
     private func options(_ spatial: SourceSettings.Spatial, on: Bool) -> some View {
         HStack(alignment: .center, spacing: 20) {
             VStack(alignment: .leading, spacing: 10) {
-                ChoicePill(SourceSettings.Spatial.modes, picked: spatial.mode, width: 240) { i in change { $0.mode = i; if $0.amount <= 0.005 { $0.amount = 1 }; $0.on = true } }
-                ChoicePill(SourceSettings.Spatial.rooms, picked: spatial.room, width: 240) { i in change { $0.room = i; if $0.amount <= 0.005 { $0.amount = 1 }; $0.on = true } }
+                ChoicePill(SourceSettings.Spatial.modes, picked: spatial.mode, width: 240) { i in choose { $0.mode = i } }
+                ChoicePill(SourceSettings.Spatial.rooms, picked: spatial.room, width: 240) { i in choose { $0.room = i } }
                 HStack(spacing: 10) {
                     Text("Bass").font(.panelBody).foregroundStyle(.secondary)
-                    Slider(value: Binding(get: { spatial.bass }, set: { value in change { $0.bass = value.rounded() } }), in: -6...6)
+                    Slider(value: Binding(get: { spatial.bass }, set: { value in choose { $0.bass = value.rounded() } }), in: -6...6)
                         .panelSlider().accessibilityLabel("3D bass")
                     Text(spatial.bass == 0 ? "As is" : String(format: "%+.0f dB", spatial.bass))
                         .font(.panelBody.monospacedDigit()).foregroundStyle(.secondary).frame(width: 48, alignment: .trailing)
@@ -537,15 +548,14 @@ private struct SpatialSection: View {
                                        : "Only the time and level between your ears: brighter, less coloured.")
                     .font(.panelBody).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true).frame(width: 240, alignment: .leading)
             }
-            SpeakerMap(on: on, speakers: spatial.speakers) { i in change { $0.speakers[i].toggle() } }
+            SpeakerMap(on: on, speakers: spatial.speakers) { i in choose { $0.speakers[i].toggle() } }
                 .frame(width: 160, height: 140).frame(maxWidth: .infinity)
         }
         .padding(.leading, PanelStyle.iconColumn + PanelStyle.iconGap)
     }
 
-    private func change(_ change: @escaping (inout SourceSettings.Spatial) -> Void) {
-        guard let uid = sound.current?.uid else { return }
-        mixer.editOutput(uid) { var s = $0.spatial ?? .init(); change(&s); $0.spatial = s }
+    private func choose(_ change: (inout SourceSettings.Spatial) -> Void) {
+        if let uid = sound.current?.uid { mixer.choose3D(output: uid, change) }
     }
 }
 
@@ -656,7 +666,7 @@ private struct GroupEditor: View {
                 }
             }
             ForEach(unplugged, id: \.self) { uid in
-                let name = mixer.preferredOutputs.first { $0.uid == uid }?.name ?? "Another output"
+                let name = mixer.nameOfMissing(uid) ?? "Another output"
                 BoxRow(title: name, subtitle: "Not connected", symbol: "speaker.slash") {
                     MiniSwitch("Play on \(name)", on: true) { on in if !on { view.group?.members.removeAll { $0 == uid } } }
                 }
@@ -667,6 +677,7 @@ private struct GroupEditor: View {
                 .padding(.leading, PanelStyle.iconColumn + PanelStyle.iconGap)
                 .padding(.bottom, 4)
         }
+        .onExitCommand { view.group = nil }
     }
 
     private func save() {
@@ -730,7 +741,7 @@ struct RateRow: View {
                     }
                 }
             } else {
-                Text(SampleRate.title(rates.current)).font(.panelBody).foregroundStyle(.secondary)
+                Text(rates.current > 0 ? SampleRate.title(rates.current) : "—").font(.panelBody).foregroundStyle(.secondary)
             }
         }
         .onChange(of: device, initial: true) { rates.read(device) }
@@ -781,6 +792,7 @@ private struct AppRow: View {
         if settings.leaveAlone { return Text("Left alone") }
         if mixer.quieted.contains(row.id) { return Text("Quieter for now") }
         if mixer.leaving.contains(row.id) { return Text("Until it stops") }
+        if isWaiting { return Text("On the Mac's output") }
         return nil
     }
 
@@ -799,12 +811,16 @@ private struct AppRow: View {
                       // Effects that are off for now come back with it, as it's one of them.
                       mixer.edit(app: row.id) { $0.overdrive.on = on; if on { $0.bypass = false } }
                   }),
+                  reset: settings.leaveAlone ? nil : {
+                      if mixer.timedMutes[row.id] != nil { mixer.endMute(row.id) }
+                      mixer.edit(app: row.id) { $0.volume = 1; $0.muted = false; $0.overdrive.on = false }
+                  },
                   effects: (settings.hasEffects, settings.bypass),
                   corner: row.isFavorite ? ("xmark", "Remove from the list", { mixer.remove(row.id) }) : ("pin", "Keep in the list", { mixer.toggleFavorite(row) }),
                   view: view) {
             Image(nsImage: AppIcon.image(row.path)).resizable().interpolation(.high).accessibilityHidden(true)
         } device: {
-            MenuPill(title: title, symbol: symbol, fills: true,
+            MenuPill(title: title, symbol: symbol, fills: true, dimmed: isWaiting,
                      shows: .init(devices: sound.devices, hidden: mixer.hiddenOutputs, groups: mixer.groups,
                                   choice: settings.route, buds: buds.title)) {
                 MenuCheck("Same as the Mac", on: settings.route == nil) { mixer.edit(app: row.id) { $0.route = nil } }
@@ -812,6 +828,7 @@ private struct AppRow: View {
                 ForEach(mixer.visibleOutputs) { device in
                     MenuCheck(buds.name(of: device), on: settings.route == device.uid) { mixer.edit(app: row.id) { $0.route = device.uid } }
                 }
+                if let missing { MenuCheck("\(missing) (not connected)", on: true) {} }
                 if !mixer.groups.isEmpty {
                     Divider()
                     ForEach(mixer.groups) { group in
@@ -821,16 +838,24 @@ private struct AppRow: View {
             }
             .equatable()
             .disabled(settings.leaveAlone)
+            .help(isWaiting ? "\(title) isn't connected. Until it is, \(row.name) plays where the Mac plays." : "")
         }
         .contextMenu { AppOptions(row: row, mixer: mixer) }
     }
 
     private var target: SoundDevice? { mixer.route(settings).first }
+    /// The output or the group it's meant to play on isn't connected.
+    private var isWaiting: Bool { settings.route != nil && target == nil }
+    /// What that output is called.
+    private var missing: String? {
+        guard isWaiting, let route = settings.route, !mixer.groups.contains(where: { $0.id == route }) else { return nil }
+        return mixer.nameOfMissing(route) ?? "Another output"
+    }
 
     private var title: String {
         guard let route = settings.route else { return "Same as the Mac" }
         if let group = mixer.groups.first(where: { $0.id == route }) { return group.name }
-        return target.map { buds.name(of: $0) } ?? "Not connected"
+        return target.map { buds.name(of: $0) } ?? missing ?? ""
     }
 
     private var symbol: String {
@@ -952,26 +977,33 @@ private struct RecordButton: View {
             if recorder.isRecording {
                 Circle().fill(.red).frame(width: 7, height: 7)
                 TimelineView(.periodic(from: recorder.began, by: 1)) { time in
-                    Text("\(recorder.name)  \(Self.clock(time.date.timeIntervalSince(recorder.began)))").font(.panelBody.monospacedDigit())
+                    HStack(spacing: 6) {
+                        Text(recorder.name).font(.panelBody).truncationMode(.middle)
+                        Text(Self.clock(time.date.timeIntervalSince(recorder.began))).font(.panelBody.monospacedDigit()).fixedSize()
+                    }
                 }
-                Button("Stop") { recorder.stop() }.font(.panelBody).panelPillButton()
+                Button("Stop") { recorder.stop() }.font(.panelBody).panelPillButton().fixedSize()
             } else if recorder.last != nil {
-                Text(recorder.problem ?? "Saved in Music").font(.panelBody).foregroundStyle(.secondary)
-                Button("Show") { recorder.reveal(); recorder.dismiss() }.font(.panelBody).panelPillButton()
+                message(recorder.problem ?? "Saved in Music")
+                Button("Show") { recorder.reveal(); recorder.dismiss() }.font(.panelBody).panelPillButton().fixedSize()
                 CardIconButton(symbol: "xmark", help: "Done") { recorder.dismiss() }
             } else {
-                if let problem = recorder.problem { Text(problem).font(.panelBody).foregroundStyle(.secondary) }
+                if let problem = recorder.problem { message(problem) }
                 Button { mixer.record(MixEngine.everything) } label: {
                     HStack(spacing: 6) {
                         Image(systemName: "record.circle").font(.system(size: 10, weight: .semibold)).foregroundStyle(.red)
                         Text("Record")
                     }
                 }
-                .font(.panelBody).panelPillButton()
+                .font(.panelBody).panelPillButton().fixedSize()
                 .help("Record what the Mac plays to a file. The microphone isn't in it.")
             }
         }
         .lineLimit(1)
+    }
+
+    private func message(_ text: String) -> some View {
+        Text(text).font(.panelBody).foregroundStyle(.secondary).help(text)
     }
 
     static func clock(_ seconds: TimeInterval) -> String {

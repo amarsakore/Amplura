@@ -182,11 +182,11 @@ struct GestureSettings: View {
                 }
             }
             if sides.count > 1 {
-                Picker("Earbud", selection: Binding(get: { side }, set: { gestureSide = Int($0.rawValue) })) {
-                    ForEach(sides) { Text($0.title).tag($0) }
+                LabeledContent("Earbud") {
+                    SettingChoice(items: sides, picked: side, title: \.title) { gestureSide = Int($0.rawValue) }
                 }
-                .pickerStyle(.segmented)
                 .disabled(buds.gesturesPaused)
+                .opacity(buds.gesturesPaused ? 0.5 : 1)
             }
             ForEach(Gesture.allCases.filter { $0 != .hold && buds.gestures[side]?[$0] != nil }) { gesture in
                 gesturePicker(gesture, side: side)
