@@ -18,9 +18,12 @@ final class HUD {
         let panel = self.panel ?? makePanel()
         self.panel = panel
 
-        let host = NSHostingView(rootView: HUDView(symbol: symbol, title: title, detail: detail, tinted: tinted))
+        let view = HUDView(symbol: symbol, title: title, detail: detail, tinted: tinted)
+        // While it's there it only changes what it says, as when the volume is scrolled.
+        let host = panel.contentView as? NSHostingView<HUDView> ?? NSHostingView(rootView: view)
+        host.rootView = view
         let size = host.fittingSize
-        panel.contentView = host
+        if panel.contentView !== host { panel.contentView = host }
         if let screen = NSScreen.withPointer {
             let frame = screen.visibleFrame
             panel.setFrame(NSRect(x: frame.midX - size.width / 2, y: frame.minY + 120,

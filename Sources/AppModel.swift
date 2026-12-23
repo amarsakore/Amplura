@@ -16,8 +16,8 @@ final class AppModel: ObservableObject {
     @Published var shortcuts: [ShortcutAction: Shortcut] = [:] {
         didSet { saveShortcuts(); registerShortcuts() }
     }
-    /// Actions whose combination another app already owns.
-    @Published private(set) var conflicts: Set<ShortcutAction> = []
+    /// Actions whose keys Amplura uses for something else, and for what.
+    @Published private(set) var conflicts: [ShortcutAction: String] = [:]
 
     @AppStorage("showHUD") var showHUD = true
     @Published var developerMode = UserDefaults.standard.bool(forKey: "developerMode") {
@@ -120,13 +120,13 @@ final class AppModel: ObservableObject {
 
     private func registerShortcuts() {
         HotKeyCenter.shared.unregisterAll()
-        var taken: Set<ShortcutAction> = []
+        var taken: [ShortcutAction: String] = [:]
         for (index, action) in ShortcutAction.allCases.enumerated() {
             guard let shortcut = shortcuts[action] else { continue }
-            let ok = HotKeyCenter.shared.register(id: UInt32(index + 1), shortcut: shortcut) { [weak self] in
+            let ok = HotKeyCenter.shared.register(id: UInt32(index + 1), name: action.title, shortcut: shortcut) { [weak self] in
                 self?.perform(action)
             }
-            if !ok { taken.insert(action) }
+            if !ok { taken[action] = HotKeyCenter.shared.user(of: shortcut) ?? "" }
         }
         if taken != conflicts { conflicts = taken }
         Mixer.shared.registerShortcuts()

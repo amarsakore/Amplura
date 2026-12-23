@@ -65,6 +65,7 @@ struct LiquidSegmented<Item: Hashable & Identifiable, Content: View>: View {
                         .contentShape(Rectangle())
                 }
                 .buttonStyle(.plain)
+                .accessibilityAddTraits(selected ? .isSelected : [])
                 .onHover { inside in
                     if inside { hover.item = item } else if hover.item == item { hover.item = nil }
                 }

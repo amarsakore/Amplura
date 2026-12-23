@@ -122,28 +122,49 @@ final class AmpluraDelegate: NSObject, NSApplicationDelegate {
 
     // A right click on the icon.
     private func contextMenu() -> NSMenu {
-        let menu = NSMenu(), configs = Mixer.shared.configs
-        for config in configs {
-            let item = NSMenuItem(title: config.name, action: #selector(useConfig), keyEquivalent: "")
-            item.target = self
-            item.representedObject = config.id
-            menu.addItem(item)
+        let menu = NSMenu(), sound = SoundController.shared, mixer = Mixer.shared, buds = AppModel.shared.buds
+        func add(_ title: String, on: Bool = false, _ run: @escaping () -> Void) { menu.addItem(ActionItem(title, on: on, run)) }
+        func section(_ title: String, _ items: () -> Void) {
+            menu.addItem(.sectionHeader(title: title))
+            items()
+            menu.addItem(.separator())
         }
-        if !configs.isEmpty { menu.addItem(.separator()) }
-        let login = NSMenuItem(title: "Start at Login", action: #selector(toggleLogin), keyEquivalent: "")
-        login.state = AppModel.shared.launchAtLogin ? .on : .off
-        let items = [NSMenuItem(title: "Settings…", action: #selector(settings), keyEquivalent: ""), login]
-        items.forEach { $0.target = self; menu.addItem($0) }
+        if sound.current != nil {
+            add("Mute", on: sound.muted, sound.toggleMute)
+            menu.addItem(.separator())
+        }
+        let outputs = mixer.visibleOutputs, groups = mixer.groups.filter { mixer.connected($0).count > 1 }
+        if outputs.count + groups.count > 1 {
+            section("Play On") {
+                for device in outputs { add(buds.name(of: device), on: mixer.group == nil && device == sound.current) { mixer.select(device) } }
+                for group in groups { add(group.name, on: mixer.group == group.id) { mixer.select(group: group.id) } }
+            }
+        }
+        if !mixer.configs.isEmpty {
+            section("Quick Configs") { for config in mixer.configs { add(config.name) { mixer.apply(config) } } }
+        }
+        add("Settings…") { Self.openSettings() }
+        add("Start at Login", on: AppModel.shared.launchAtLogin) { AppModel.shared.launchAtLogin.toggle() }
         menu.addItem(.separator())
         menu.addItem(NSMenuItem(title: "Quit \(appName)", action: #selector(NSApplication.terminate(_:)), keyEquivalent: ""))
         return menu
     }
 
     @objc func settings() { Self.openSettings() }
-    @objc private func useConfig(_ item: NSMenuItem) {
-        Mixer.shared.configs.first { $0.id == item.representedObject as? String }.map(Mixer.shared.apply)
+}
+
+private final class ActionItem: NSMenuItem {
+    private let run: () -> Void
+
+    init(_ title: String, on: Bool, _ run: @escaping () -> Void) {
+        self.run = run
+        super.init(title: title, action: #selector(go), keyEquivalent: "")
+        target = self
+        state = on ? .on : .off
     }
-    @objc private func toggleLogin() { AppModel.shared.launchAtLogin.toggle() }
+    required init(coder: NSCoder) { fatalError() }
+
+    @objc private func go() { run() }
 }
 
 // MARK: - Panel
@@ -264,9 +285,10 @@ struct AmpluraMenu: View {
             Button("Version \(UpdateChecker.currentVersion)") {}.disabled(true)
             Button("Quit \(appName)") { NSApp.terminate(nil) }.keyboardShortcut("q")
         } label: {
-            EllipsisIcon()
+            EllipsisIcon(dot: updates.available != nil)
         }
         .ellipsisMenu()
+        .help(updates.available.map { "Version \($0.version) is available" } ?? "")
     }
 }
 

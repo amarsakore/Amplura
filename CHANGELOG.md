@@ -3,6 +3,45 @@
 The full notes for each version are on the [releases page](https://github.com/amarsakore/Amplura/releases). Up to 2.0.1
 the app was called Buds Control.
 
+## Not released yet
+
+**New**
+- An app that's set to an output that isn't connected still shows which one: its name is grey, and under the app it says
+  "On the Mac's output", as that's where the app plays until the output is back. Before, it only said "Not connected".
+- The small panel lists your output groups too, so you can switch to one with a click.
+- A right click on the menu bar icon has Mute and all outputs and groups, next to your quick configs.
+- A blue dot on the ••• button shows that a new version is available.
+- Double-click an app's percentage to set it back to 100%, without Extra loud.
+- When you scroll on the menu bar icon, a message shows the volume. You can switch these messages off in *Settings ›
+  General*.
+
+**Changed**
+- Every choice in 3D Sound's options switches 3D Sound on. If the earbuds' own 3D audio is on, it's switched off, so only
+  one of them works at a time.
+- 3D Sound's slider is grey while 3D Sound is off.
+- Settings asks before it deletes a quick config, and the name of a quick config looks like a text field.
+- In *Settings › Outputs* you can remove an output that isn't connected from your own order.
+- In *Settings › Gestures*, Left and Right look like the other choices in Settings.
+- The daily check for a new version is on time even if the Mac was asleep, and it's tried again an hour later if it didn't
+  work.
+- VoiceOver says which mode, preset or tab is selected.
+
+**Fixed**
+- Escape in a text field of the panel leaves only that field. Before, it closed the whole panel, and what you had typed
+  was lost.
+- If you use the same keys for two things, Settings says what the keys are already used for. Before, it said that another
+  app was using them.
+- All shortcuts work again if you click on another window while Settings waits for new keys. Before, they stayed off until
+  you went back.
+- Recording an app ends when the app quits. Before, the recording went on without sound.
+- "Reset every app and output" keeps the volume of a TV or monitor without its own volume. Before, it went to 100%.
+- Scrolling down on the menu bar icon no longer unmutes the Mac.
+- An equalizer preset saved under the name of a built-in one, such as "Rock", is called "Rock 2". Before, both had the
+  same name, and the menu ticked both.
+- A double click on a band of the earbuds' equalizer sets it to 0, as in the equalizer for apps.
+- A long name or message beside the Record button no longer covers the buttons next to it.
+- A device that doesn't say its sample rate shows "—" instead of "0 kHz".
+
 ## 3.3.2 (2026-12-23)
 
 **Changed**

@@ -12,13 +12,16 @@ struct SoundCard: View {
             volume
             SoundNotice(sound: sound)
             // The header already names the output in use, so on its own it needs no list.
-            if mixer.visibleOutputs.count > 1 || buds.isAway(from: sound) { outputs }
+            if mixer.visibleOutputs.count > 1 || !groups.isEmpty || buds.isAway(from: sound) { outputs }
         }
         .panelSection()
         .animation(.snappy(duration: 0.22), value: sound.devices)
         .animation(.snappy(duration: 0.22), value: sound.current)
         .animation(.snappy(duration: 0.22), value: sound.booster)
     }
+
+    /// The groups that play on more than one output now.
+    private var groups: [OutputGroup] { mixer.groups.filter { mixer.connected($0).count > 1 } }
 
     /// Every output of a group is in use.
     private func playsOn(_ device: SoundDevice) -> Bool {
@@ -31,6 +34,10 @@ struct SoundCard: View {
                 OutputRow(symbol: buds.symbol(for: device), name: buds.name(of: device), selected: playsOn(device)) {
                     mixer.select(device)
                 }
+            }
+            ForEach(groups) { group in
+                OutputRow(symbol: "square.stack.3d.up", name: group.name, selected: mixer.group == group.id) { mixer.select(group: group.id) }
+                    .help("Play on " + mixer.connected(group).map { buds.name(of: $0) }.joined(separator: " and "))
             }
             // Handed to the phone, the buds are no output of this Mac's. Their row stays, to bring them back.
             if buds.isAway(from: sound) {
@@ -102,13 +109,16 @@ struct Following<Object: ObservableObject, Content: View>: View {
 
 extension View {
     /// Every slider on a sheet: the Mac's own small one, white on dark glass and blue on light.
-    func panelSlider() -> some View { modifier(PanelSlider()) }
+    /// Grey if what it's for is switched off.
+    func panelSlider(isOff: Bool = false) -> some View { modifier(PanelSlider(isOff: isOff)) }
 }
 
 private struct PanelSlider: ViewModifier {
+    let isOff: Bool
     @Environment(\.colorScheme) private var colorScheme
     func body(content: Content) -> some View {
-        content.controlSize(.small).tint(colorScheme == .dark ? .white : .accentColor)  // white is lost on light glass
+        content.controlSize(.small)
+            .tint(isOff ? Color.primary.opacity(0.3) : colorScheme == .dark ? .white : .accentColor)  // white is lost on light glass
             .foregroundStyle(Color.primary, Color.primary.opacity(0.15))  // the empty part
     }
 }

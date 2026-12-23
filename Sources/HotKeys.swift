@@ -90,11 +90,17 @@ final class HotKeyCenter {
 
     private var refs: [UInt32: EventHotKeyRef] = [:]
     private var handlers: [UInt32: () -> Void] = [:]
+    /// What the registered ones are for.
+    private var uses: [UInt32: (name: String, shortcut: Shortcut)] = [:]
     private var handlerInstalled = false
 
-    /// Returns false if the combination is already taken by another app.
+    /// What Amplura itself uses these keys for.
+    func user(of shortcut: Shortcut) -> String? { uses.values.first { $0.shortcut == shortcut }?.name }
+
+    /// Returns false if Amplura uses the same keys for something else already. macOS doesn't tell whether
+    /// another app does.
     @discardableResult
-    func register(id: UInt32, shortcut: Shortcut, action: @escaping () -> Void) -> Bool {
+    func register(id: UInt32, name: String, shortcut: Shortcut, action: @escaping () -> Void) -> Bool {
         unregister(id: id)
         installHandler()
         var ref: EventHotKeyRef?
@@ -104,12 +110,14 @@ final class HotKeyCenter {
         guard status == noErr, let ref else { return false }
         refs[id] = ref
         handlers[id] = action
+        uses[id] = (name, shortcut)
         return true
     }
 
     func unregister(id: UInt32) {
         if let ref = refs.removeValue(forKey: id) { UnregisterEventHotKey(ref) }
         handlers[id] = nil
+        uses[id] = nil
     }
 
     func unregisterAll() {
@@ -173,6 +181,8 @@ struct ShortcutRecorder: View {
         state.stop = { stop() }
         RecorderState.active = state
         onRecordingChange(true)
+        // Its shortcuts are all off meanwhile, so it mustn't wait on behind another app's window.
+        state.leaving = NotificationCenter.default.addObserver(forName: NSWindow.didResignKeyNotification, object: nil, queue: .main) { _ in stop() }
         state.monitor = NSEvent.addLocalMonitorForEvents(matching: .keyDown) { event in
             let mods = event.modifierFlags.intersection([.command, .option, .control, .shift])
             switch Int(event.keyCode) {
@@ -196,6 +206,8 @@ struct ShortcutRecorder: View {
     private func stop() {
         if let monitor = state.monitor { NSEvent.removeMonitor(monitor) }
         state.monitor = nil
+        if let leaving = state.leaving { NotificationCenter.default.removeObserver(leaving) }
+        state.leaving = nil
         state.stop = nil
         if RecorderState.active === state { RecorderState.active = nil }
         if recording { onRecordingChange(false) }
@@ -207,5 +219,6 @@ private final class RecorderState: ObservableObject {
     static weak var active: RecorderState?
     @Published var recording = false
     var monitor: Any?
+    var leaving: NSObjectProtocol?
     var stop: (() -> Void)?
 }

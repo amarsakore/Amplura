@@ -2,6 +2,9 @@ import SwiftUI
 
 /// The ••• button, the same circle as the chevron beside it.
 struct EllipsisIcon: View {
+    /// There's something new in the menu.
+    var dot = false
+
     var body: some View {
         Image(systemName: "ellipsis")
             .font(.system(size: 10, weight: .semibold))
@@ -10,6 +13,9 @@ struct EllipsisIcon: View {
             .controlSurface(Circle())
             // Without this only the three dots take clicks, not the circle around them.
             .contentShape(Circle())
+            .overlay(alignment: .topTrailing) {
+                if dot { Circle().fill(Color.accentColor).frame(width: 7, height: 7).accessibilityHidden(true) }
+            }
     }
 }
 

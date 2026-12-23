@@ -293,11 +293,15 @@ final class MenuBarWheel {
 
     static func handle(_ event: NSEvent) {
         let sound = SoundController.shared
-        guard event.type == .scrollWheel else { sound.toggleMute(); return }
+        func tell() { sound.current.map(Mixer.shared.tellVolume) }
+        guard event.type == .scrollWheel else { sound.toggleMute(); return tell() }
         guard sound.hasVolume, event.momentumPhase == [] else { return }
         // Up is louder, whichever way pages scroll.
         let delta = Double(event.scrollingDeltaY) * (event.isDirectionInvertedFromDevice ? -1 : 1)
+        // Muted it stays muted on the way down, and gets louder from where it was.
+        guard delta != 0, !(sound.muted && delta < 0) else { return }
         let new = min(1, max(0, sound.volume + delta * (event.hasPreciseScrollingDeltas ? 0.003 : 0.02)))
-        if new != sound.volume { sound.setVolume(new) }
+        if new != sound.volume || sound.muted { sound.setVolume(new) }
+        tell()
     }
 }

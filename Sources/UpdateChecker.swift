@@ -5,8 +5,8 @@ import Foundation
 /// it's an Amplura bundle, swaps it in for the running app and relaunches.
 ///
 /// GitHub is asked once a day, unless that's turned off in Settings, and for "Check for Updates".
-/// Nothing is installed without asking. The app is ad-hoc signed, so the download can't be verified beyond its
-/// bundle ID and version: it trusts the zip attached to this repo's latest release.
+/// Nothing is installed without asking. The download has to be whole, as its signature shows, and a newer
+/// Amplura. Who signed it isn't checked: it trusts the zip attached to this repo's latest release.
 final class UpdateChecker: ObservableObject {
     struct Release: Equatable {
         let version: String
@@ -25,6 +25,8 @@ final class UpdateChecker: ObservableObject {
     private static let endpoint = URL(string: "https://api.github.com/repos/amarsakore/Amplura/releases/latest")!
     private static let bundleID = "app.amplura.mac"
     private var timer: Timer?
+    /// When GitHub last answered.
+    private var lastAnswer = Date.distantPast
     /// Asked for from the menu, so the answer is shown as soon as it's there.
     private var tells = false
 
@@ -35,15 +37,19 @@ final class UpdateChecker: ObservableObject {
     static let automaticKey = "autoCheckUpdates"
     private static var isAutomatic: Bool { UserDefaults.standard.object(forKey: automaticKey) as? Bool ?? true }
 
-    /// Checks at launch and then every 24 h, while automatic checks are on.
+    /// Checks at launch and then once a day, while automatic checks are on. A timer stands still while the
+    /// Mac sleeps, so rather than wait for 24 h it looks at the clock now and then.
     func startAutomaticChecks() {
         timer?.invalidate()
-        let t = Timer(timeInterval: 24 * 3600, repeats: true) { [weak self] _ in
-            if Self.isAutomatic { self?.check() }
-        }
+        let t = Timer(timeInterval: 3600, repeats: true) { [weak self] _ in self?.checkIfDue() }
+        t.tolerance = 600
         RunLoop.main.add(t, forMode: .common)
         timer = t
         if Self.isAutomatic { check() }
+    }
+
+    func checkIfDue(_ now: Date = Date()) {
+        if Self.isAutomatic, now.timeIntervalSince(lastAnswer) >= 24 * 3600 { check() }
     }
 
     /// For the menu, which closes when it's clicked: asks about an update right away, or says there is none.
@@ -85,7 +91,7 @@ final class UpdateChecker: ObservableObject {
             DispatchQueue.main.async {
                 guard let self else { return }
                 // A check that didn't get through leaves an update found before as it was.
-                if checked { self.available = release }
+                if checked { self.available = release; self.lastAnswer = Date() }
                 self.lastResult = message
                 self.checking = false
                 guard self.tells else { return }

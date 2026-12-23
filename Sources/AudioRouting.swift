@@ -58,6 +58,14 @@ enum BudsAudio {
         return speaker
     }
 
+    /// What the Mac calls a Bluetooth output it's paired with, by the address its UID starts with. No
+    /// connection is made for it.
+    static func pairedName(uid: String) -> String? {
+        let address = String(uid.prefix(17))
+        guard address.count == 17, address.filter({ $0 == "-" || $0 == ":" }).count == 5 else { return nil }
+        return IOBluetoothDevice(addressString: address)?.name
+    }
+
     private static let speakerLock = NSLock()
     private static var speakers: [String: Bool] = [:]
 
