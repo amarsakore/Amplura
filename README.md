@@ -27,7 +27,7 @@ All in one menu bar app. Free and open source.</p>
 
 <p align="center"><picture>
 <source media="(prefers-color-scheme: light)" srcset="docs/images/hero-light.jpg">
-<img src="docs/images/hero.jpg" alt="Amplura in both sizes: the small panel with volume, outputs and noise control, and the full one with a mixer for every app, effects and the earbuds">
+<img src="docs/images/hero.jpg" alt="Amplura in both sizes: the small panel with volume, outputs, an output group and noise control, and the full one with a mixer for every app, 3D Sound and the earbuds">
 </picture></p>
 
 <p align="center"><sub>The small panel and the full panel. Click ↔ to switch between them. The pictures show the real app with simulated devices.</sub></p>
@@ -55,8 +55,9 @@ you both in one place, from an icon in the menu bar:
 
 ### Two sizes: a small panel and a full one
 
-The small panel has what you use every day. It shows the earbuds that are connected, with only the controls that model
-has. Click ↔ for the full panel, with every app, the effects and all earbud controls.
+The small panel has what you use every day: the volume, your outputs and output groups, and the earbuds that are
+connected, with only the controls that model has. Click ↔ for the full panel, with every app, the effects and all earbud
+controls.
 
 <p align="center"><picture>
 <source media="(prefers-color-scheme: light)" srcset="docs/images/compact-light.jpg">
@@ -67,6 +68,8 @@ has. Click ↔ for the full panel, with every app, the effects and all earbud co
 
 - **A volume for each app**, with its own mute button and level meter. Your favourite apps always stay in the list
 - **An output for each app:** for example, music on the speakers and the call in your earbuds
+- **If an app's output isn't connected,** the app plays on the Mac's output. When the output is back, the app returns to it
+  by itself
 - **Several outputs at once:** group outputs to play the same sound on all of them. In our test, two outputs stayed
   within 3 ms of each other
 - **Microphone and alert sounds:** set their volume and device in the same list, and see which app is using the
@@ -79,12 +82,14 @@ has. Click ↔ for the full panel, with every app, the effects and all earbud co
   shortcuts you can set for it
 - **Recording:** save the sound of the whole Mac, or of one app, to an audio file
 - **Timed mute:** silence an app or the whole Mac for 30 seconds to 10 minutes. The sound comes back by itself
+- **Without opening the panel:** right-click the menu bar icon to mute the Mac, change the output or start a quick config.
+  If you turn it on in Settings, you can also scroll on the icon to change the volume, and mute with a middle click
 
 ### Effects for one app or for all sound
 
 <p align="center"><picture>
 <source media="(prefers-color-scheme: light)" srcset="docs/images/effects-light.jpg">
-<img src="docs/images/effects.jpg" alt="The full panel with the effects of one app open: extra loud, equalizer, even volume and stereo width" width="620">
+<img src="docs/images/effects.jpg" alt="The full panel with the effects of one app open: extra loud, equalizer, 3D sound, even volume and stereo width" width="620">
 </picture></p>
 
 | Effect | What it does |
@@ -150,7 +155,7 @@ has. Click ↔ for the full panel, with every app, the effects and all earbud co
 There are excellent sound apps for the Mac. As far as we know, no other one has both a volume for each app and controls
 for earbuds from many brands.
 
-| | **Amplura 3.3** | SoundSource 6.3 | eqMac 1.9 | Boom 3D 3.0 | FineTune 1.9 | AirBuddy 3 |
+| | **Amplura 3.4** | SoundSource 6.3 | eqMac 1.9 | Boom 3D 3.0 | FineTune 1.9 | AirBuddy 3 |
 |---|:---:|:---:|:---:|:---:|:---:|:---:|
 | **Price** | **Free, MIT** | Paid, free trial | Free; Pro from $3 a month or $40 once | Paid, 15-day trial | Free, GPL-3.0 | $20 |
 | Each app's volume | ✅ | ✅ | Pro | ✅ | ✅ | – |
@@ -316,8 +321,7 @@ and the sound engine needs no more processor time than before.
 
 ### Tested
 
-Version 3.3.1 was tested with simulated Bluetooth devices and with real sound. The test on real earbuds was done with
-version 3.2.0:
+Version 3.4.0 was tested with simulated Bluetooth devices, with real sound and on real OnePlus Buds 4:
 
 | What was tested | Result |
 |---|---|
@@ -325,6 +329,7 @@ version 3.2.0:
 | Sound engine: measuring the sound that comes out of the Mac | 41 checks passed |
 | Mixer: volumes, outputs, groups, virtual devices, effects, calls, links and quick configs | 77 checks passed |
 | 3D Sound: which outputs count as headphones, and only one 3D at a time | 20 checks passed |
+| Version 3.4.0 on real OnePlus Buds 4: connecting, noise control, only one 3D at a time, and switching to the phone and back | 27 checks passed |
 | Version 3.2.0 on real OnePlus Buds 4: switching between Amplura's 3D and the earbuds' own | 13 checks passed |
 | Layout: the earbud controls in every combination, searched for gaps and cut-off text | 18,480 pictures, 0 problems |
 | Fixes in 3.2.1: messages to the earbuds, broken values from plug-ins, saved settings, groups, timed mutes and updating | 65 checks passed |
@@ -333,6 +338,7 @@ version 3.2.0:
 | Boost and Extra loud as one control in 3.3.0 | 7 checks passed |
 | Fixes in 3.3.1: loudness after the update, output groups, outputs that fail, recording, 3D Sound, timed mutes and quick configs | 110 checks passed |
 | Updating in 3.3.2: checking from the menu, updates that fail, and permissions that stay | 30 checks passed |
+| New and fixed in 3.4.0: shortcuts, recording, Escape, resetting, the menu bar icon, and earbuds that come back by themselves | 58 checks passed |
 
 | Read more | |
 |---|---|
