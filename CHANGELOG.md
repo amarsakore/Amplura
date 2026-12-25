@@ -3,7 +3,7 @@
 The full notes for each version are on the [releases page](https://github.com/amarsakore/Amplura/releases). Up to 2.0.1
 the app was called Buds Control.
 
-## Not released yet
+## 3.5.0 (2026-12-25)
 
 **New**
 - You can disconnect a Bluetooth device from the Mac: earbuds, headphones or a speaker. In the small panel, point at the

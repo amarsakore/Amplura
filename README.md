@@ -157,7 +157,7 @@ controls.
 There are excellent sound apps for the Mac. As far as we know, no other one has both a volume for each app and controls
 for earbuds from many brands.
 
-| | **Amplura 3.4** | SoundSource 6.3 | eqMac 1.9 | Boom 3D 3.0 | FineTune 1.9 | AirBuddy 3 |
+| | **Amplura 3.5** | SoundSource 6.3 | eqMac 1.9 | Boom 3D 3.0 | FineTune 1.9 | AirBuddy 3 |
 |---|:---:|:---:|:---:|:---:|:---:|:---:|
 | **Price** | **Free, MIT** | Paid, free trial | Free; Pro from $3 a month or $40 once | Paid, 15-day trial | Free, GPL-3.0 | $20 |
 | Each app's volume | ✅ | ✅ | Pro | ✅ | ✅ | – |
@@ -323,7 +323,8 @@ and the sound engine needs no more processor time than before.
 
 ### Tested
 
-Version 3.4.0 was tested with simulated Bluetooth devices, with real sound and on real OnePlus Buds 4:
+Version 3.5.0 was tested with simulated Bluetooth devices. Its sound engine is the same as in 3.4.0, which was also tested
+with real sound and on real OnePlus Buds 4:
 
 | What was tested | Result |
 |---|---|
@@ -341,6 +342,7 @@ Version 3.4.0 was tested with simulated Bluetooth devices, with real sound and o
 | Fixes in 3.3.1: loudness after the update, output groups, outputs that fail, recording, 3D Sound, timed mutes and quick configs | 110 checks passed |
 | Updating in 3.3.2: checking from the menu, updates that fail, and permissions that stay | 30 checks passed |
 | New and fixed in 3.4.0: shortcuts, recording, Escape, resetting, the menu bar icon, and earbuds that come back by themselves | 58 checks passed |
+| New in 3.5.0: disconnecting a device from the Mac or the phone from the earbuds, and the menus for it | 32 checks passed |
 
 | Read more | |
 |---|---|
