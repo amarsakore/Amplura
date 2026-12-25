@@ -84,6 +84,7 @@ controls.
   ends
 - **All your outputs in one list:** speakers, headphones, TVs, monitors, and virtual devices such as BlackHole or
   Zoom's. You can hide the virtual ones. AirPlay devices appear once your Mac is connected to them
+- **Disconnect a Bluetooth device** from the Mac with a click, without opening the Mac's Bluetooth settings
 - **Volume for TVs and monitors:** for many of them, the Mac's volume keys do nothing. Amplura adds a volume slider, and
   shortcuts you can set for it
 - **Recording:** save the sound of the whole Mac, or of one app, to an audio file
@@ -161,7 +162,7 @@ controls.
 There are excellent sound apps for the Mac. As far as we know, no other one has both a volume for each app and controls
 for earbuds from many brands.
 
-| | **Amplura 3.4** | SoundSource 6.3 | eqMac 1.9 | Boom 3D 3.0 | FineTune 1.9 | AirBuddy 3 |
+| | **Amplura 3.5** | SoundSource 6.3 | eqMac 1.9 | Boom 3D 3.0 | FineTune 1.9 | AirBuddy 3 |
 |---|:---:|:---:|:---:|:---:|:---:|:---:|
 | **Price** | **Free, MIT** | Paid, free trial | Free; Pro from $3 a month or $40 once | Paid, 15-day trial | Free, GPL-3.0 | $20 |
 | Each app's volume | ✅ | ✅ | Pro | ✅ | ✅ | – |
@@ -327,7 +328,8 @@ and the sound engine needs no more processor time than before.
 
 ### Tested
 
-Version 3.4.0 was tested with simulated Bluetooth devices, with real sound and on real OnePlus Buds 4:
+Version 3.5.0 was tested with simulated Bluetooth devices and on real OnePlus Buds 4. Its sound engine is the same as in
+3.4.0, which was also tested with real sound:
 
 | What was tested | Result |
 |---|---|
@@ -335,6 +337,7 @@ Version 3.4.0 was tested with simulated Bluetooth devices, with real sound and o
 | Sound engine: measuring the sound that comes out of the Mac | 41 checks passed |
 | Mixer: volumes, outputs, groups, virtual devices, effects, calls, links and quick configs | 77 checks passed |
 | 3D Sound: which outputs count as headphones, and only one 3D at a time | 20 checks passed |
+| Version 3.5.0 on real OnePlus Buds 4: disconnecting them from the Mac, staying away, and connecting again | 3 checks passed |
 | Version 3.4.0 on real OnePlus Buds 4: connecting, noise control, only one 3D at a time, and switching to the phone and back | 27 checks passed |
 | Version 3.2.0 on real OnePlus Buds 4: switching between Amplura's 3D and the earbuds' own | 13 checks passed |
 | Layout: the earbud controls in every combination, searched for gaps and cut-off text | 18,480 pictures, 0 problems |
@@ -345,6 +348,7 @@ Version 3.4.0 was tested with simulated Bluetooth devices, with real sound and o
 | Fixes in 3.3.1: loudness after the update, output groups, outputs that fail, recording, 3D Sound, timed mutes and quick configs | 110 checks passed |
 | Updating in 3.3.2: checking from the menu, updates that fail, and permissions that stay | 30 checks passed |
 | New and fixed in 3.4.0: shortcuts, recording, Escape, resetting, the menu bar icon, and earbuds that come back by themselves | 58 checks passed |
+| New in 3.5.0: disconnecting a device from the Mac, and the menus for it | 21 checks passed |
 
 | Read more | |
 |---|---|

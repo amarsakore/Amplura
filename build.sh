@@ -34,8 +34,8 @@ cat > "$APP/Contents/Info.plist" <<PLIST
     <key>CFBundleExecutable</key><string>Amplura</string>
     <key>CFBundleIconFile</key><string>AppIcon</string>
     <key>CFBundlePackageType</key><string>APPL</string>
-    <key>CFBundleShortVersionString</key><string>3.4.0</string>
-    <key>CFBundleVersion</key><string>26</string>
+    <key>CFBundleShortVersionString</key><string>3.5.0</string>
+    <key>CFBundleVersion</key><string>27</string>
     <key>LSMinimumSystemVersion</key><string>14.2</string>
     <key>LSUIElement</key><true/>
     <!-- Hands memory out sparingly. Not documented by Apple; where it's unknown it does nothing. -->
@@ -57,8 +57,10 @@ PLIST
 # Only the maintainer has its key. Other copies are signed ad hoc: they work the same, but macOS asks for the
 # permissions again after each build.
 CERTIFICATE=CC3457533A38ABB96D1F25E56416A33F0B45131C
-if [[ "$(security find-identity -p codesigning)" == *$CERTIFICATE* ]]; then
-    codesign --force --timestamp=none --sign $CERTIFICATE "$APP"
+# It's looked for in the login keychain itself: other tools sometimes take that one off the Mac's list.
+KEYCHAIN=$(security login-keychain | sed 's/^ *"//; s/"$//')
+if [[ "$(security find-identity -p codesigning "$KEYCHAIN")" == *$CERTIFICATE* ]]; then
+    codesign --force --timestamp=none --keychain "$KEYCHAIN" --sign $CERTIFICATE "$APP"
     echo "Built $APP, signed with Amplura's certificate"
 else
     codesign --force --sign - "$APP"

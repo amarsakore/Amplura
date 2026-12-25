@@ -199,7 +199,9 @@ private struct SourceRow<Icon: View, Device: View>: View {
                         if let detail { detail.font(.panelBody.monospacedDigit()).foregroundStyle(.secondary).lineLimit(1) }
                     }
                     Spacer(minLength: 0)
-                    if let corner, hover.inside { cornerButton(corner).transition(.opacity) }
+                    if let corner, hover.inside {
+                        CornerButton(symbol: corner.symbol, help: corner.help, name: name, action: corner.action).transition(.opacity)
+                    }
                 }
                 .frame(width: Grid.name, alignment: .leading)
                 HStack(spacing: 4) {
@@ -256,18 +258,6 @@ private struct SourceRow<Icon: View, Device: View>: View {
             withAnimation(.easeOut(duration: 0.12)) { hover.inside = inside }
         }
         .accessibilityActions { if let corner { Button(corner.help, action: corner.action) } }
-    }
-
-    private func cornerButton(_ corner: (symbol: String, help: String, action: () -> Void)) -> some View {
-        Button(action: corner.action) {
-            Image(systemName: corner.symbol).font(.system(size: 9, weight: .bold)).foregroundStyle(.secondary)
-                .frame(width: 18, height: 18)
-                .controlSurface(Circle())
-                .contentShape(Circle())
-        }
-        .buttonStyle(.plain)
-        .help(corner.help)
-        .accessibilityLabel("\(corner.help): \(name)")
     }
 
     private func fxButton(_ effects: (active: Bool, bypassed: Bool)) -> some View {
@@ -446,6 +436,9 @@ private struct SystemSection: View {
                 }
                 GroupMenuItems(mixer: mixer, view: view)
                 Divider()
+                ForEach(sound.devices.filter { $0.bluetoothAddress != nil }) { device in
+                    Button("Disconnect \(buds.name(of: device))") { device.bluetoothAddress.map(buds.disconnect(address:)) }
+                }
                 Button("Sound Settings…") { AmpluraDelegate.openSoundSettings() }
             }
             .equatable()

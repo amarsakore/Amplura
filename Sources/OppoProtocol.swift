@@ -18,7 +18,7 @@ enum Command {
     static let subscribeOne: UInt16 = 0x0201
     static let wearStatus: UInt16 = 0x0109
     static let multipointQuery: UInt16 = 0x0112
-    static let multipointSet: UInt16 = 0x040B
+    static let multipointSet: UInt16 = 0x040B  // the Buds 4 list it, but ignore it: tried on real ones, twice
     static let statusPush: UInt16 = 0x0204
     // Command numbers below are from Gadgetbridge's OPPO support and RawS-Music's HeyMelody port.
     static let findBuds: UInt16 = 0x0400

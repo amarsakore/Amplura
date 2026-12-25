@@ -12,6 +12,9 @@ struct SoundDevice: Identifiable, Equatable {
 
     var isBluetooth: Bool { transport == kAudioDeviceTransportTypeBluetooth || transport == kAudioDeviceTransportTypeBluetoothLE }
 
+    /// The address of a Bluetooth output, by which it can be disconnected.
+    var bluetoothAddress: String? { isBluetooth ? BudsAudio.bluetoothAddress(uid: uid) : nil }
+
     /// Made by software: a driver that hands what's played on it to other apps, such as BlackHole, or
     /// outputs joined in Audio MIDI Setup.
     var isVirtual: Bool { isDriver || transport == kAudioDeviceTransportTypeAggregate || transport == kAudioDeviceTransportTypeAutoAggregate }

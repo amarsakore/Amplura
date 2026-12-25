@@ -49,6 +49,7 @@ paired devices. Replies use the request's command with the high bit set (`0106` 
 | `0404 [01 01 <mask>]` | set noise mode |
 | `010C [02 01]` / `0404 [02 01 <mask>]` | read / set the modes touch & hold switches between, with the same mask bits; one set for both buds, pushed as `03 02 01 <mask>`. An accepted set can still lose a bit, so it's read back |
 | `0112` | paired devices (multipoint) |
+| `040B [01 address 00]` | meant to disconnect one of them. Real Buds 4 don't answer it and the device stays connected, so the app doesn't use it |
 | `0200` | which push types the buds offer (`04` = fit check result) |
 | `0205 [count, ids…]` | subscribe to pushes (battery, wear, noise mode and paired devices), kept to the ones `0200` offers |
 | `0204` | push from the buds; the first byte is the subscription type |
