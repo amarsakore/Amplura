@@ -25,6 +25,10 @@ All in one menu bar app. Free and open source.</p>
 <a href="#credits">Credits</a>
 </p>
 
+<p align="center">
+  <a href="https://github.com/amarsakore/amarsakore#amplura"><img src="https://img.shields.io/badge/Donate-UPI%2C%20India-0B7A3E?style=for-the-badge" alt="Donate by UPI, from India"></a>
+</p>
+
 <p align="center"><picture>
 <source media="(prefers-color-scheme: light)" srcset="docs/images/hero-light.jpg">
 <img src="docs/images/hero.jpg" alt="Amplura in both sizes: the small panel with volume, outputs, an output group and noise control, and the full one with a mixer for every app, 3D Sound and the earbuds">
