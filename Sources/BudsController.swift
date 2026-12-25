@@ -833,20 +833,6 @@ final class BudsController: NSObject, ObservableObject, BudsLink, IOBluetoothRFC
         if result != kIOReturnSuccess { log?(.info, "couldn't disconnect it: \(String(format: "0x%08x", result))") }
     }
 
-    // MARK: Disconnecting another device from the buds
-
-    /// Whether the buds can be told to let go of one of the devices they're connected to.
-    var canDisconnectHosts: Bool { driver?.canDisconnectHosts ?? false }
-    /// The device they were told to let go of, until they have.
-    var leavingHost: String? { state.leavingHost }
-    /// The device they didn't let go of.
-    var stuckHost: String? { state.stuckHost }
-
-    func disconnectHost(_ host: BudsState.Host) {
-        guard link == .connected, host.connected else { return }
-        if !host.isThisMac { driver?.disconnectHost(host) } else if let address { disconnect(address: address) }
-    }
-
     /// Connects, or moves on from the pair in use if a better one is here (see rank).
     private func connectToBest() {
         if link == .connected, let device {

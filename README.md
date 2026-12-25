@@ -116,8 +116,7 @@ controls.
 - **Equalizer of the earbuds:** their built-in presets and your own, with 3 to 10 bands depending on the model
 - **Two pairs at once:** both show side by side, and the controls are for the pair that's playing
 - **Mac to phone and back:** *Release to phone* hands the earbuds to your phone, and *Use on this Mac* brings them back.
-  You can also use a shortcut, or let it happen automatically. OnePlus, Oppo and Realme earbuds can also disconnect the
-  phone, so they're only connected to the Mac
+  You can also use a shortcut, or let it happen automatically
 - **Gestures:** choose what taps, holds and slides do, and which noise modes a long press switches between. You can also
   turn all gestures off
 - **More, if your model has it:** low latency, 3D audio, bass boost, smart volume, pausing when you take a bud out,
@@ -323,8 +322,8 @@ and the sound engine needs no more processor time than before.
 
 ### Tested
 
-Version 3.5.0 was tested with simulated Bluetooth devices. Its sound engine is the same as in 3.4.0, which was also tested
-with real sound and on real OnePlus Buds 4:
+Version 3.5.0 was tested with simulated Bluetooth devices and on real OnePlus Buds 4. Its sound engine is the same as in
+3.4.0, which was also tested with real sound:
 
 | What was tested | Result |
 |---|---|
@@ -332,6 +331,7 @@ with real sound and on real OnePlus Buds 4:
 | Sound engine: measuring the sound that comes out of the Mac | 41 checks passed |
 | Mixer: volumes, outputs, groups, virtual devices, effects, calls, links and quick configs | 77 checks passed |
 | 3D Sound: which outputs count as headphones, and only one 3D at a time | 20 checks passed |
+| Version 3.5.0 on real OnePlus Buds 4: disconnecting them from the Mac, staying away, and connecting again | 3 checks passed |
 | Version 3.4.0 on real OnePlus Buds 4: connecting, noise control, only one 3D at a time, and switching to the phone and back | 27 checks passed |
 | Version 3.2.0 on real OnePlus Buds 4: switching between Amplura's 3D and the earbuds' own | 13 checks passed |
 | Layout: the earbud controls in every combination, searched for gaps and cut-off text | 18,480 pictures, 0 problems |
@@ -342,7 +342,7 @@ with real sound and on real OnePlus Buds 4:
 | Fixes in 3.3.1: loudness after the update, output groups, outputs that fail, recording, 3D Sound, timed mutes and quick configs | 110 checks passed |
 | Updating in 3.3.2: checking from the menu, updates that fail, and permissions that stay | 30 checks passed |
 | New and fixed in 3.4.0: shortcuts, recording, Escape, resetting, the menu bar icon, and earbuds that come back by themselves | 58 checks passed |
-| New in 3.5.0: disconnecting a device from the Mac or the phone from the earbuds, and the menus for it | 32 checks passed |
+| New in 3.5.0: disconnecting a device from the Mac, and the menus for it | 21 checks passed |
 
 | Read more | |
 |---|---|

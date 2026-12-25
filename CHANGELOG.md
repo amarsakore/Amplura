@@ -9,8 +9,6 @@ the app was called Buds Control.
 - You can disconnect a Bluetooth device from the Mac: earbuds, headphones or a speaker. In the small panel, point at the
   device and click the ✕. In the big panel, it's in the menu of the Mac's output, and you can also right-click the menu bar
   icon. The device stays paired, and Amplura doesn't connect it again by itself.
-- OnePlus, Oppo and Realme earbuds can disconnect your phone or another device. In *Settings › Earbuds*, under Dual
-  connection, each connected device has a Disconnect button. If the device stays connected, Settings says so.
 
 **Fixed**
 - If two pairs of earbuds are connected and you disconnect the one in use, Amplura shows the controls of the other pair right

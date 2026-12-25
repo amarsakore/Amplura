@@ -59,27 +59,12 @@ struct SetupSections: View {
         Section("Dual connection") {
             toggle(.dualConnection)
             ForEach(buds.hosts) { host in
-                let name = host.name.isEmpty ? host.address : host.name
-                let canDisconnect = host.connected && (host.isThisMac || buds.canDisconnectHosts)
                 LabeledContent {
-                    if buds.leavingHost == host.address {
-                        ProgressView().controlSize(.small)
-                    } else if canDisconnect {
-                        Button("Disconnect") { buds.disconnectHost(host) }.buttonStyle(.glass)
-                            .help("Disconnects \(host.isThisMac ? "this Mac" : name) from the \(buds.noun). It stays paired.")
-                            .accessibilityLabel("Disconnect \(name)")
-                    } else {
-                        Text(host.connected ? "Connected" : "Not connected").foregroundStyle(.secondary)
-                    }
+                    Text(host.connected ? "Connected" : "Not connected").foregroundStyle(.secondary)
                 } label: {
                     // The buds don't say what kind of device each one is, so no icon guesses at it.
-                    Text(name)
-                    let parts = [host.isThisMac ? "This Mac" : nil, canDisconnect ? "Connected" : nil].compactMap { $0 }
-                    if buds.stuckHost == host.address {
-                        Text("It's still connected. Turn off Bluetooth on it instead.").foregroundStyle(.orange)
-                    } else if !parts.isEmpty {
-                        Text(parts.joined(separator: " · "))
-                    }
+                    Text(host.name.isEmpty ? host.address : host.name)
+                    if host.isThisMac { Text("This Mac") }
                 }
             }
         }
