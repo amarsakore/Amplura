@@ -44,6 +44,10 @@ struct BudsState: Equatable {
     /// The levels of what's in use.
     var batteriesInUse: [Battery] { [sideInCase == .left ? nil : left, sideInCase == .right ? nil : right, single].compactMap { $0 } }
     var hosts: [Host] = []
+    /// The address of the device the buds were asked to disconnect, until they have.
+    var leavingHost: String?
+    /// The address of the one they were asked to disconnect and didn't.
+    var stuckHost: String?
 
     var mode: NoiseMode?
     var level: ANCLevel?

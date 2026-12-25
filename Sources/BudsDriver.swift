@@ -113,6 +113,9 @@ class BudsDriver {
     class func basicsIfSilent(_ device: IOBluetoothDevice) -> Bool { false }
     /// Whether the buds say which other devices they're connected to.
     class var tellsHosts: Bool { false }
+    /// Whether these buds disconnect one of those devices when asked.
+    var canDisconnectHosts: Bool { false }
+    func disconnectHost(_ host: BudsState.Host) {}
 
     // MARK: The link
 

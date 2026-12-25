@@ -50,8 +50,7 @@ enum BudsAudio {
     /// Whether a Bluetooth output says it's a speaker, by its device class. Its UID starts with its address.
     /// Kept, as that doesn't change; it's read from what the Mac knows about the device, without a connection.
     static func isSpeaker(uid: String) -> Bool {
-        let address = String(uid.prefix(17))
-        guard address.count == 17, address.filter({ $0 == "-" || $0 == ":" }).count == 5 else { return false }
+        guard let address = bluetoothAddress(uid: uid) else { return false }
         if let known = speakerLock.withLock({ speakers[address] }) { return known }
         let speaker = IOBluetoothDevice(addressString: address)?.isSpeaker ?? false
         speakerLock.withLock { speakers[address] = speaker }
@@ -61,9 +60,13 @@ enum BudsAudio {
     /// What the Mac calls a Bluetooth output it's paired with, by the address its UID starts with. No
     /// connection is made for it.
     static func pairedName(uid: String) -> String? {
+        bluetoothAddress(uid: uid).flatMap(IOBluetoothDevice.init(addressString:))?.name
+    }
+
+    /// The Bluetooth address a UID starts with, if it does.
+    static func bluetoothAddress(uid: String) -> String? {
         let address = String(uid.prefix(17))
-        guard address.count == 17, address.filter({ $0 == "-" || $0 == ":" }).count == 5 else { return nil }
-        return IOBluetoothDevice(addressString: address)?.name
+        return address.count == 17 && address.filter { $0 == "-" || $0 == ":" }.count == 5 ? address : nil
     }
 
     private static let speakerLock = NSLock()

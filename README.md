@@ -78,6 +78,7 @@ controls.
   ends
 - **All your outputs in one list:** speakers, headphones, TVs, monitors, and virtual devices such as BlackHole or
   Zoom's. You can hide the virtual ones. AirPlay devices appear once your Mac is connected to them
+- **Disconnect a Bluetooth device** from the Mac with a click, without opening the Mac's Bluetooth settings
 - **Volume for TVs and monitors:** for many of them, the Mac's volume keys do nothing. Amplura adds a volume slider, and
   shortcuts you can set for it
 - **Recording:** save the sound of the whole Mac, or of one app, to an audio file
@@ -115,7 +116,8 @@ controls.
 - **Equalizer of the earbuds:** their built-in presets and your own, with 3 to 10 bands depending on the model
 - **Two pairs at once:** both show side by side, and the controls are for the pair that's playing
 - **Mac to phone and back:** *Release to phone* hands the earbuds to your phone, and *Use on this Mac* brings them back.
-  You can also use a shortcut, or let it happen automatically
+  You can also use a shortcut, or let it happen automatically. OnePlus, Oppo and Realme earbuds can also disconnect the
+  phone, so they're only connected to the Mac
 - **Gestures:** choose what taps, holds and slides do, and which noise modes a long press switches between. You can also
   turn all gestures off
 - **More, if your model has it:** low latency, 3D audio, bass boost, smart volume, pausing when you take a bud out,

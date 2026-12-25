@@ -57,6 +57,7 @@ final class OppoDriver: BudsDriver {
     }
 
     override class var tellsHosts: Bool { true }
+    override var canDisconnectHosts: Bool { capabilities != nil && allowed(Command.multipointSet) }
 
     /// Channels other models use.
     override class var fallbackChannels: [BluetoothRFCOMMChannelID] { [15, 12, 13] }
@@ -100,6 +101,7 @@ final class OppoDriver: BudsDriver {
     private var eqWatchdog: DispatchWorkItem?
     private var fitTimer: Timer?
     private var findTimer: Timer?
+    private var hostTimer: Timer?
 
     // MARK: - What these buds have
 
@@ -215,8 +217,12 @@ final class OppoDriver: BudsDriver {
         fitTimer = nil
         findTimer?.invalidate()
         findTimer = nil
+        hostTimer?.invalidate()
+        hostTimer = nil
         state.fitTestRunning = false
         state.findingBuds = false
+        state.leavingHost = nil
+        state.stuckHost = nil
     }
 
     override func received(_ bytes: [UInt8]) {
@@ -275,7 +281,7 @@ final class OppoDriver: BudsDriver {
     /// Commands this app added after learning the table; they wait for the buds' list.
     private static let listedOnly: Set<UInt16> = [
         Command.firmware, Command.bassLevelQuery, Command.setBassLevel,
-        Command.promptVolumeQuery, Command.setPromptVolume,
+        Command.promptVolumeQuery, Command.setPromptVolume, Command.multipointSet,
     ]
 
     /// Whether the buds take this command. Without their list, only what this app always sent.
@@ -755,7 +761,10 @@ final class OppoDriver: BudsDriver {
         case Command.multipointQuery | 0x8000:
             parseHosts(p)
         case Command.multipointSet | 0x8000:
-            if p.first != 0 { link.note("multipoint action rejected: \(hex(p))") }
+            if p.first != 0 {
+                link.note("disconnecting the other device rejected: \(hex(p))")
+                hostStayed()
+            }
         case Command.wearStatus | 0x8000:
             parseWear(p)
         case Command.statusPush:
@@ -1036,6 +1045,41 @@ final class OppoDriver: BudsDriver {
             }
             i += 10 + nameLen
         }
-        state.hosts = result
+        var new = state
+        new.hosts = result
+        let here = Set(result.filter(\.connected).map(\.address))
+        if let leaving = new.leavingHost, !here.contains(leaving) {
+            hostTimer?.invalidate()
+            hostTimer = nil
+            new.leavingHost = nil
+        }
+        if let stuck = new.stuckHost, !here.contains(stuck) { new.stuckHost = nil }
+        state = new
+    }
+
+    /// 040B is [01, the address as in the list of devices, what to do]: 00 disconnects. 02 would unpair
+    /// the device, so nothing but 00 is ever sent.
+    override func disconnectHost(_ host: BudsState.Host) {
+        let address = host.address.split(separator: ":").compactMap { UInt8($0, radix: 16) }
+        guard state.leavingHost == nil, address.count == 6,
+              send(Command.multipointSet, [0x01] + address.reversed() + [0x00]) != nil else { return }
+        state.leavingHost = host.address
+        state.stuckHost = nil
+        var checks = 0
+        hostTimer?.invalidate()
+        hostTimer = Timer.common(1.5, repeats: true) { [weak self] in
+            guard let self else { return }
+            checks += 1
+            if checks > 4 { self.hostStayed() } else { self.send(Command.multipointQuery) }
+        }
+    }
+
+    /// The device the buds were asked to disconnect is still connected to them.
+    private func hostStayed() {
+        hostTimer?.invalidate()
+        hostTimer = nil
+        guard let host = state.leavingHost else { return }
+        state.leavingHost = nil
+        state.stuckHost = host
     }
 }

@@ -796,11 +796,55 @@ final class BudsController: NSObject, ObservableObject, BudsLink, IOBluetoothRFC
             guard let self, self.linkCount == count, self.link == .connected,
                   BudsAudio.outputDevice(forAddress: self.address) == nil else { return }
             self.log?(.info, "the buds were disconnected on this Mac, letting go")
-            self.sentAway = true
-            self.sentAwayAt = Date()
-            self.closeChannel()
-            self.driver?.forgetBatteries()
+            self.leaveAlone()
         }
+    }
+
+    /// The pair the app is about was disconnected on this Mac. If another one is here, the app is about
+    /// that one from now on.
+    private func leaveAlone() {
+        sentAway = true
+        sentAwayAt = Date()
+        picked = nil
+        pendingRelease = nil
+        wantDefaultOutput = false
+        defaultOutputToken += 1
+        retryTimer?.invalidate()
+        endTakeBack()
+        restoreMutedOutput()
+        closeChannel()
+        driver?.forgetBatteries()
+        let here = Self.paired(connected: true).filter { $0.addressString != driverAddress }
+        if let other = best(of: here)?.addressString { show(other) }
+    }
+
+    /// Disconnects a Bluetooth device from this Mac, as the Mac's own Bluetooth menu does. It stays
+    /// paired, and nothing here brings it back until it's asked for.
+    func disconnect(address: String) {
+        func plain(_ address: String?) -> String? { address?.lowercased().replacingOccurrences(of: ":", with: "-") }
+        let known = (IOBluetoothDevice.pairedDevices() as? [IOBluetoothDevice]) ?? []
+        guard let target = known.first(where: { plain($0.addressString) == plain(address) && $0.isConnected() }) else {
+            log?(.info, "couldn't disconnect a Bluetooth device: macOS doesn't list it as connected")
+            return
+        }
+        log?(.info, "disconnecting \(target.name ?? "a Bluetooth device") from this Mac")
+        if target.addressString == driverAddress, !released { leaveAlone() }
+        let result = target.closeConnection()
+        if result != kIOReturnSuccess { log?(.info, "couldn't disconnect it: \(String(format: "0x%08x", result))") }
+    }
+
+    // MARK: Disconnecting another device from the buds
+
+    /// Whether the buds can be told to let go of one of the devices they're connected to.
+    var canDisconnectHosts: Bool { driver?.canDisconnectHosts ?? false }
+    /// The device they were told to let go of, until they have.
+    var leavingHost: String? { state.leavingHost }
+    /// The device they didn't let go of.
+    var stuckHost: String? { state.stuckHost }
+
+    func disconnectHost(_ host: BudsState.Host) {
+        guard link == .connected, host.connected else { return }
+        if !host.isThisMac { driver?.disconnectHost(host) } else if let address { disconnect(address: address) }
     }
 
     /// Connects, or moves on from the pair in use if a better one is here (see rank).

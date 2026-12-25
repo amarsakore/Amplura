@@ -140,6 +140,11 @@ final class AmpluraDelegate: NSObject, NSApplicationDelegate {
                 for group in groups { add(group.name, on: mixer.group == group.id) { mixer.select(group: group.id) } }
             }
         }
+        let bluetooth = outputs.filter { $0.bluetoothAddress != nil }
+        for device in bluetooth {
+            add("Disconnect \(buds.name(of: device))") { device.bluetoothAddress.map(buds.disconnect(address:)) }
+        }
+        if !bluetooth.isEmpty { menu.addItem(.separator()) }
         if !mixer.configs.isEmpty {
             section("Quick Configs") { for config in mixer.configs { add(config.name) { mixer.apply(config) } } }
         }

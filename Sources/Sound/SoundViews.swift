@@ -31,7 +31,8 @@ struct SoundCard: View {
     private var outputs: some View {
         VStack(spacing: PanelStyle.gap - 4) {
             ForEach(mixer.visibleOutputs) { device in
-                OutputRow(symbol: buds.symbol(for: device), name: buds.name(of: device), selected: playsOn(device)) {
+                OutputRow(symbol: buds.symbol(for: device), name: buds.name(of: device), selected: playsOn(device),
+                          disconnect: device.bluetoothAddress.map { address in { buds.disconnect(address: address) } }) {
                     mixer.select(device)
                 }
             }
@@ -157,6 +158,8 @@ private struct OutputRow: View {
     let name: String
     var detail: String? = nil
     let selected: Bool
+    /// For a Bluetooth output: the button for it shows up under the pointer.
+    var disconnect: (() -> Void)? = nil
     let action: () -> Void
     @StateObject private var hover = RowHover()
     @Environment(\.colorScheme) private var colorScheme
@@ -177,16 +180,57 @@ private struct OutputRow: View {
                 Spacer(minLength: 4)
                 if let detail { Text(detail).font(.panelBody).foregroundStyle(.secondary).lineLimit(1) }
             }
+            .padding(.trailing, disconnect != nil && hover.inside ? 22 : 0)  // a long name makes room for the button
             .frame(height: PanelStyle.button + 4)
             .padding(.horizontal, 6)
             .background(Capsule().fill(Color.primary.opacity(hover.inside ? 0.08 : 0)))
             .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
+        .accessibilityAddTraits(selected ? .isSelected : [])
+        .overlay(alignment: .trailing) {
+            if let disconnect, hover.inside {
+                CornerButton(symbol: "xmark", help: "Disconnect", name: name, action: disconnect).padding(.trailing, 6).transition(.opacity)
+            }
+        }
         .padding(.horizontal, -6)
         .onHover { hover.inside = $0 }
         .animation(.easeOut(duration: 0.15), value: hover.inside)
-        .accessibilityAddTraits(selected ? .isSelected : [])
+        .modifier(DisconnectActions(name: name, disconnect: disconnect))
+    }
+}
+
+/// The same without the pointer on the row: a right click, and VoiceOver's actions.
+private struct DisconnectActions: ViewModifier {
+    let name: String
+    let disconnect: (() -> Void)?
+
+    func body(content: Content) -> some View {
+        if let disconnect {
+            content
+                .contextMenu { Button("Disconnect \(name)", action: disconnect) }
+                .accessibilityAction(named: "Disconnect", disconnect)
+        } else {
+            content
+        }
+    }
+}
+
+/// The small round button that shows up in a row under the pointer.
+struct CornerButton: View {
+    let symbol: String, help: String, name: String
+    let action: () -> Void
+
+    var body: some View {
+        Button(action: action) {
+            Image(systemName: symbol).font(.system(size: 9, weight: .bold)).foregroundStyle(.secondary)
+                .frame(width: 18, height: 18)
+                .controlSurface(Circle())
+                .contentShape(Circle())
+        }
+        .buttonStyle(.plain)
+        .help(help)
+        .accessibilityLabel("\(help): \(name)")
     }
 }
 

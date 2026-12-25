@@ -98,6 +98,7 @@ Any other Bluetooth earbuds or headphones, and any model above whose controls do
 - battery, from Google Fast Pair (left, right, case, charging) or from macOS (often one level, sometimes none)
 - the Mac's sound output, switched to them in one click
 - Release to phone and Use on this Mac
+- Disconnecting them from this Mac
 
-These three were tried on OnePlus Buds 4 with their own driver switched off. Amplura doesn't treat Bluetooth speakers and car
+The first three were tried on OnePlus Buds 4 with their own driver switched off. Amplura doesn't treat Bluetooth speakers and car
 stereos as earbuds.

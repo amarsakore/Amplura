@@ -250,6 +250,10 @@ With multipoint, buds stay connected to both devices, but the phone often can't 
 
 - **Release to phone** closes the control channel and the Mac's Bluetooth connection. The Mac stays paired.
 - **Use on this Mac** pages the buds every 4 s for up to 30 s, opens the channel and makes them the sound output again.
+- **Disconnect** closes the same connection, of any Bluetooth output, but nothing brings the device back by itself, also not
+  when the Mac plays. If another pair is connected, the controls are for that one from then on.
+- **Disconnecting the phone:** OnePlus, Oppo and Realme earbuds are told to do it (`040B`). The app reads their list of devices
+  every 1.5 s and says so if the device is still connected after 7.5 s.
 - **Automatically (optional):** if the Mac has played nothing for a while and the buds report another connected device, they're
   released after a countdown you can cancel. When something then plays on the Mac for 2 s, the speakers are muted and the
   buds brought back. The speakers are never left muted for more than 20 s, or when the app quits.
@@ -293,6 +297,7 @@ audio layers with simulated ones and runs the app's real sources:
 | Ten models of other brands through the whole app: connect, read, change, disconnect, release, and pairs that don't answer or refuse the connection | 212 passed |
 | Connection scenarios: sleep, hand-over, fallback, buds disconnected elsewhere | 59 passed |
 | Two pairs at once, with the sound moving between them | 38 passed |
+| Disconnecting a device from the Mac, and the phone from the earbuds | 27 passed |
 | Touch & hold modes and dual connection | 143 passed |
 | The sound engine with real apps and real taps, measured at the output: levels, filters, gaps, clicks, two outputs, recording | 41 passed |
 | One bud in the case, replayed from a recording of real Buds 4 | 11 passed |
