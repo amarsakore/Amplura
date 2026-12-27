@@ -22,6 +22,8 @@ done
 lipo -create build/Amplura-arm64 build/Amplura-x86_64 -output "$APP/Contents/MacOS/Amplura"
 rm build/Amplura-arm64 build/Amplura-x86_64
 cp tools/Amplura.icns "$APP/Contents/Resources/AppIcon.icns"
+# The licence and the notices have to come with every copy of the app.
+cp LICENSE THIRD_PARTY_NOTICES.md "$APP/Contents/Resources/"
 
 cat > "$APP/Contents/Info.plist" <<PLIST
 <?xml version="1.0" encoding="UTF-8"?>
