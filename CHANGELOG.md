@@ -3,7 +3,7 @@
 The full notes for each version are on the [releases page](https://github.com/amarsakore/Amplura/releases). Up to 2.0.1
 the app was called Buds Control.
 
-## Not released yet
+## 3.6.0 (2026-12-27)
 
 **New**
 - *Settings › General* has three sets of icons for the earbuds, their case and the noise modes: Amplura's own, icons close to
