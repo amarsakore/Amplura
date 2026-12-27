@@ -27,12 +27,28 @@ enum IconSet: String, CaseIterable, Identifiable {
         case (.amplura, .transparency): "ear.and.waveform"
         case (.amplura, .anc): "waveform.slash"
         case (.apple, .off): "person.fill"
-        case (.apple, .transparency): "person.and.background.dotted"
-        case (.apple, .anc): "person.and.background.striped.horizontal"
+        case (.apple, .transparency): Self.has("person.open.fill") ? "person.open.fill" : "person.and.background.dotted"
+        case (.apple, .anc): Self.has("person.closed.fill") ? "person.closed.fill" : "person.and.background.striped.horizontal"
         case (.simple, .off): "circle"
         case (.simple, .transparency): "circle.dotted"
         case (.simple, .anc): "circle.fill"
         }
+    }
+
+    /// macOS keeps the icons it shows for these modes in a collection of its own, which isn't documented. If they
+    /// aren't there, the closest ones from the public collection are used.
+    private static let system = Bundle(path: "/System/Library/CoreServices/CoreGlyphsPrivate.bundle")
+    private static var found: [String: Bool] = [:]
+
+    private static func has(_ symbol: String) -> Bool {
+        if let known = found[symbol] { return known }
+        let has = system?.image(forResource: symbol) != nil
+        found[symbol] = has
+        return has
+    }
+
+    static func image(_ symbol: String) -> Image {
+        found[symbol] == true ? Image(symbol, bundle: system) : Image(systemName: symbol)
     }
 
     /// The pair as a whole. The name tells which AirPods they are.
@@ -58,7 +74,7 @@ enum IconSet: String, CaseIterable, Identifiable {
     func chargingCase(name: String = "") -> String {
         switch self {
         case .amplura: "airpods.chargingcase"
-        case .apple: Self.isPlainAirPods(name) ? "airpods.chargingcase.wireless" : "airpodspro.chargingcase.wireless"
+        case .apple: Self.isPlainAirPods(name) ? "airpods.chargingcase.wireless.fill" : "airpodspro.chargingcase.wireless.fill"
         case .simple: "earbuds.case"
         }
     }
@@ -67,6 +83,21 @@ enum IconSet: String, CaseIterable, Identifiable {
     private static func isPlainAirPods(_ name: String) -> Bool {
         let name = name.lowercased()
         return name.contains("airpods") && !name.contains("pro") && !name.contains("max")
+    }
+}
+
+/// A noise mode's icon, to stand next to those of the other modes.
+struct NoiseModeIcon: View {
+    let mode: NoiseMode
+    var set = IconSet.picked
+    let size: CGFloat
+    let weight: Font.Weight
+
+    var body: some View {
+        IconSet.image(set.symbol(mode))
+            .font(.system(size: size, weight: weight))
+            // The person without a ring around the head would stand higher than the other two.
+            .offset(y: set == .apple && mode == .off ? size * 0.1 : 0)
     }
 }
 
@@ -83,7 +114,9 @@ struct IconSetPicker: View {
                     VStack(spacing: 7) {
                         Grid(horizontalSpacing: 14, verticalSpacing: 10) {
                             GridRow { icon(set.bud(.left)); icon(set.chargingCase()); icon(set.bud(.right)) }
-                            GridRow { ForEach(NoiseMode.allCases) { icon(set.symbol($0)) } }
+                            GridRow {
+                                ForEach(NoiseMode.allCases) { NoiseModeIcon(mode: $0, set: set, size: 15, weight: .medium).frame(width: 24, height: 20) }
+                            }
                         }
                         .frame(maxWidth: .infinity)
                         .padding(.vertical, 14)

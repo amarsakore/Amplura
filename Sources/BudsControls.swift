@@ -146,8 +146,7 @@ struct NoiseModePicker: View {
         LiquidSegmented(items: buds.availableModes, selection: buds.mode,
                         onSelect: { buds.setMode($0) }) { mode, selected in
             HStack(spacing: 5) {
-                Image(systemName: mode.symbol)
-                    .font(.system(size: 12, weight: .semibold))
+                NoiseModeIcon(mode: mode, size: 12, weight: .semibold)
                     .symbolEffect(.bounce, value: selected)
                 if selected {
                     Text(mode.shortTitle)

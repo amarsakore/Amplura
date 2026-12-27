@@ -82,7 +82,7 @@ private struct HUDView: View {
 
     var body: some View {
         HStack(spacing: 14) {
-            Image(systemName: symbol)
+            IconSet.image(symbol)
                 .font(.system(size: 24, weight: .medium))
                 .frame(width: 44, height: 44)
                 .tintedCircleGlass(tinted ? .accentColor : nil)

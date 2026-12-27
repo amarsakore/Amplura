@@ -3,6 +3,14 @@
 The full notes for each version are on the [releases page](https://github.com/amarsakore/Amplura/releases). Up to 2.0.1
 the app was called Buds Control.
 
+## 3.6.1 (2026-12-27)
+
+**Fixed**
+- The icon set *Like macOS* now has the icons macOS itself shows for the noise modes of AirPods: a person with a dotted ring for
+  Transparency, and with a solid ring for noise cancellation. In 3.6.0 they were different ones, and the person in *Off* was
+  larger than in the other two.
+- The charging case in *Like macOS* is filled, as in macOS.
+
 ## 3.6.0 (2026-12-27)
 
 **New**
