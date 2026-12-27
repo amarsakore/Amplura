@@ -444,7 +444,7 @@ private struct OutputsPage: View {
                 Text("Switch by itself")
             }
             Section("macOS") {
-                SettingRow("Outputs, inputs and alerts") { SettingButton("Open Sound Settings") { SystemSound.openSettings() } }
+                SettingRow("Outputs, inputs and alerts") { SettingButton("Open macOS Sound Settings") { SystemSound.openSettings() } }
             }
         }
         .formStyle(.grouped)
