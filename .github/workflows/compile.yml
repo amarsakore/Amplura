@@ -1,0 +1,32 @@
+# Checks that a pull request compiles. It gets no secrets and can't change the repository.
+name: Compile
+
+on:
+  pull_request:
+    paths:
+      - "Sources/**"
+      - "build.sh"
+      - ".github/workflows/compile.yml"
+
+permissions:
+  contents: read
+
+concurrency:
+  group: compile-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  compile:
+    name: Apple silicon and Intel
+    runs-on: macos-26
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - run: swift --version
+      - name: Apple silicon
+        run: swiftc -typecheck -swift-version 5 -target arm64-apple-macos14.2 Sources/*.swift Sources/Brands/*.swift Sources/Sound/*.swift
+      - name: Intel
+        if: ${{ !cancelled() }}
+        run: swiftc -typecheck -swift-version 5 -target x86_64-apple-macos14.2 Sources/*.swift Sources/Brands/*.swift Sources/Sound/*.swift

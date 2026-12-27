@@ -12,7 +12,7 @@ All in one menu bar app. Free and open source.</p>
 <img src="https://img.shields.io/badge/macOS-14.2%2B-5b4bf0" alt="macOS 14.2 or later">
 <img src="https://img.shields.io/badge/Apple%20silicon%20%2B%20Intel-universal-5b4bf0" alt="Apple silicon and Intel">
 <img src="https://img.shields.io/badge/Swift-no%20dependencies-5b4bf0" alt="Swift, no dependencies">
-<a href="LICENSE"><img src="https://img.shields.io/badge/license-MIT-5b4bf0" alt="MIT licence"></a>
+<a href="LICENSE"><img src="https://img.shields.io/badge/license-GPL--3.0-5b4bf0" alt="GPL-3.0 licence"></a>
 </p>
 
 <p align="center">
@@ -164,7 +164,7 @@ for earbuds from many brands.
 
 | | **Amplura 3.5** | SoundSource 6.3 | eqMac 1.9 | Boom 3D 3.0 | FineTune 1.9 | AirBuddy 3 |
 |---|:---:|:---:|:---:|:---:|:---:|:---:|
-| **Price** | **Free, MIT** | Paid, free trial | Free; Pro from $3 a month or $40 once | Paid, 15-day trial | Free, GPL-3.0 | $20 |
+| **Price** | **Free, open source** | Paid, free trial | Free; Pro from $3 a month or $40 once | Paid, 15-day trial | Free, GPL-3.0 | $20 |
 | Each app's volume | ✅ | ✅ | Pro | ✅ | ✅ | – |
 | Each app on its own output | ✅ | ✅ | – | – | ✅ | – |
 | Effects for a single app | ✅ | ✅ | – | – | Equalizer | – |
@@ -467,4 +467,10 @@ own risk.
 
 ## License
 
-[MIT](LICENSE)
+Copyright © 2026 amarsakore and contributors.
+
+Amplura is free software under the [GNU General Public License, version 3](LICENSE). You can use it, change it and share
+it. If you give it to others, changed or not, they must also get the source code, under the same licence.
+
+Versions up to 3.5.0, including Buds Control, were released under the MIT licence and stay available under it. The MIT
+notice for that code, and for what contributors send in, is in [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md).
