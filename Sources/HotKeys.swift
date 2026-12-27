@@ -72,16 +72,6 @@ enum ShortcutAction: String, CaseIterable, Identifiable {
         case .off: "Off"
         }
     }
-
-    var symbol: String {
-        switch self {
-        case .switchDevice: "iphone.and.arrow.forward"
-        case .cycle: "arrow.triangle.2.circlepath"
-        case .anc: NoiseMode.anc.symbol
-        case .transparency: NoiseMode.transparency.symbol
-        case .off: NoiseMode.off.symbol
-        }
-    }
 }
 
 /// System-wide hotkeys via Carbon's RegisterEventHotKey, which needs no Accessibility permission.

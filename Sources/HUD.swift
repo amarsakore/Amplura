@@ -11,14 +11,17 @@ final class HUD {
     private var generation = 0
 
     func show(mode: NoiseMode, level: ANCLevel?, deviceName: String) {
-        show(symbol: mode.symbol, title: mode.title, detail: level.map { "\($0.title) level" } ?? deviceName, tinted: mode != .off)
+        show(HUDView(mode: mode, title: mode.title, detail: level.map { "\($0.title) level" } ?? deviceName, tinted: mode != .off))
     }
 
     func show(symbol: String, title: String, detail: String, tinted: Bool = true) {
+        show(HUDView(symbol: symbol, title: title, detail: detail, tinted: tinted))
+    }
+
+    private func show(_ view: HUDView) {
         let panel = self.panel ?? makePanel()
         self.panel = panel
 
-        let view = HUDView(symbol: symbol, title: title, detail: detail, tinted: tinted)
         // While it's there it only changes what it says, as when the volume is scrolled.
         let host = panel.contentView as? NSHostingView<HUDView> ?? NSHostingView(rootView: view)
         host.rootView = view
@@ -75,17 +78,19 @@ extension NSScreen {
 }
 
 private struct HUDView: View {
-    let symbol: String
+    var mode: NoiseMode?
+    var symbol = ""
     let title: String
     let detail: String
     let tinted: Bool
 
     var body: some View {
         HStack(spacing: 14) {
-            IconSet.image(symbol)
-                .font(.system(size: 24, weight: .medium))
-                .frame(width: 44, height: 44)
-                .tintedCircleGlass(tinted ? .accentColor : nil)
+            Group {
+                if let mode { NoiseModeIcon(mode: mode, size: 24, weight: .medium) } else { Image(systemName: symbol).font(.system(size: 24, weight: .medium)) }
+            }
+            .frame(width: 44, height: 44)
+            .tintedCircleGlass(tinted ? .accentColor : nil)
             VStack(alignment: .leading, spacing: 2) {
                 Text(title).font(.headline)
                 Text(detail)

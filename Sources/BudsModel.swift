@@ -116,8 +116,6 @@ enum NoiseMode: String, CaseIterable, Identifiable {
         case .anc: "ANC"
         }
     }
-
-    var symbol: String { IconSet.picked.symbol(self) }
 }
 
 enum ANCLevel: String, CaseIterable, Identifiable {

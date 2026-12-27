@@ -351,7 +351,7 @@ also tested on real OnePlus Buds 4. Its sound engine is the same as in 3.4.0, wh
 | Updating in 3.3.2: checking from the menu, updates that fail, and permissions that stay | 30 checks passed |
 | New and fixed in 3.4.0: shortcuts, recording, Escape, resetting, the menu bar icon, and earbuds that come back by themselves | 58 checks passed |
 | New in 3.5.0: disconnecting a device from the Mac, and the menus for it | 21 checks passed |
-| New in 3.6.0 and 3.6.1: every icon of the three sets, their size, and switching between them while the app runs | 12 checks passed |
+| New in 3.6.0 and 3.6.1: every icon of the three sets, their size, and switching between them while the app runs | 23 checks passed |
 
 | Read more | |
 |---|---|
