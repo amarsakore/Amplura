@@ -57,6 +57,11 @@ you both in one place, from an icon in the menu bar:
 > sound clean. The rule still holds. A limiter keeps everything you turn up from distorting, and apps you don't change
 > aren't processed at all. The icon shows the same idea: sound bars that form the letter **A**.
 
+> [!TIP]
+> **On Windows?** Try [Amplura for Windows](https://github.com/Saurabh1616/Amplura-Windows), an unofficial port by
+> [@Saurabh1616](https://github.com/Saurabh1616). It's an early version and a separate project, so please report its
+> problems [there](https://github.com/Saurabh1616/Amplura-Windows/issues).
+
 ## Features
 
 ### Two sizes: a small panel and a full one
