@@ -225,16 +225,17 @@ extension BatteryLabel {
     /// One bud's level, which is live in the case too while it says it's charging.
     init(_ side: EarSide, of buds: BudsController) {
         let battery = side == .left ? buds.left : buds.right
-        self.init(symbol: side == .left ? "airpod.left" : "airpod.right", battery: battery,
+        self.init(symbol: IconSet.picked.bud(side, name: buds.modelName), battery: battery,
                   isInCase: buds.sideInCase == side && battery?.charging != true)
     }
 
     /// The case's level, or the last one it had while it's closed.
     init?(caseOf buds: BudsController) {
+        let symbol = IconSet.picked.chargingCase(name: buds.modelName)
         if let live = buds.caseBattery {
-            self.init(symbol: "airpods.chargingcase", battery: live)
+            self.init(symbol: symbol, battery: live)
         } else if let last = buds.lastCase {
-            self.init(symbol: "airpods.chargingcase", battery: .init(level: last.level, charging: false), lastSeen: last.date)
+            self.init(symbol: symbol, battery: .init(level: last.level, charging: false), lastSeen: last.date)
         } else { return nil }
     }
 }
