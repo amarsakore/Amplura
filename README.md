@@ -137,7 +137,7 @@ controls.
   switches to the first one on your list that's connected
 - **Keyboard shortcuts that work in every app:** open the panel, change the output or its volume, mute the microphone,
   change the volume of the app that's playing, or switch the noise mode. They don't need Accessibility access
-- **Three icon sets for your earbuds:** Amplura's own, icons close to what macOS shows for AirPods, or simple shapes that suit
+- **Three icon sets for your earbuds:** Amplura's own, the ones macOS shows for AirPods, or simple shapes that suit
   any brand. Choose one in *Settings › General*
 - **Links for Shortcuts, Raycast and scripts:** for example, `amplura://volume/Spotify/50` sets Spotify to 50%
 - **Made for macOS:** written in Swift, with Liquid Glass on macOS 26 and later and blurred panels on older versions. It
@@ -330,7 +330,7 @@ and the sound engine needs no more processor time than before.
 
 ### Tested
 
-Version 3.6.0 was tested with simulated Bluetooth devices. Its connection to earbuds is the same as in 3.5.0, which was
+Version 3.6.1 was tested with simulated Bluetooth devices. Its connection to earbuds is the same as in 3.5.0, which was
 also tested on real OnePlus Buds 4. Its sound engine is the same as in 3.4.0, which was also tested with real sound:
 
 | What was tested | Result |
@@ -351,7 +351,7 @@ also tested on real OnePlus Buds 4. Its sound engine is the same as in 3.4.0, wh
 | Updating in 3.3.2: checking from the menu, updates that fail, and permissions that stay | 30 checks passed |
 | New and fixed in 3.4.0: shortcuts, recording, Escape, resetting, the menu bar icon, and earbuds that come back by themselves | 58 checks passed |
 | New in 3.5.0: disconnecting a device from the Mac, and the menus for it | 21 checks passed |
-| New in 3.6.0: every icon of the three sets, and switching between them while the app runs | 9 checks passed |
+| New in 3.6.0 and 3.6.1: every icon of the three sets, their size, and switching between them while the app runs | 23 checks passed |
 
 | Read more | |
 |---|---|
