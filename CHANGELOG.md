@@ -10,6 +10,8 @@ the app was called Buds Control.
   what macOS shows for AirPods, and simple shapes that suit any brand.
 
 **Changed**
+- *Sound Settings* is now called *macOS Sound Settings* in the menus and in *Settings › Outputs*, so it's clear that it opens the
+  Mac's own settings.
 - Amplura's license is now the GNU General Public License, version 3. Versions up to 3.5.0 stay under the MIT license.
 
 ## 3.5.0 (2026-12-25)

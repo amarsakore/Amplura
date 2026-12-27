@@ -439,7 +439,7 @@ private struct SystemSection: View {
                 ForEach(sound.devices.filter { $0.bluetoothAddress != nil }) { device in
                     Button("Disconnect \(buds.name(of: device))") { device.bluetoothAddress.map(buds.disconnect(address:)) }
                 }
-                Button("Sound Settings…") { AmpluraDelegate.openSoundSettings() }
+                Button("macOS Sound Settings…") { AmpluraDelegate.openSoundSettings() }
             }
             .equatable()
         }

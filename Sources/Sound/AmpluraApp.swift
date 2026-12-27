@@ -270,7 +270,7 @@ struct AmpluraMenu: View {
     private var menu: some View {
         Menu {
             Button("Settings…") { AmpluraDelegate.openSettings() }.keyboardShortcut(",")
-            Button("Sound Settings…") { AmpluraDelegate.openSoundSettings() }
+            Button("macOS Sound Settings…") { AmpluraDelegate.openSoundSettings() }
             Toggle("Start at Login", isOn: Binding(get: { model.launchAtLogin }, set: { model.launchAtLogin = $0 }))
             Divider()
             Button("Reconnect \(buds.title)") { buds.reconnect() }
