@@ -68,17 +68,43 @@ For a OnePlus, Oppo or Realme model, the catalog is generated: change `tools/gen
 
 ## Licensing and credit
 
-Amplura is MIT. Many of the best protocol write-ups are in GPL or AGPL projects, so:
+Amplura is under the [GPL, version 3](LICENSE). What you send in comes in under the MIT licence, whose text is in
+[THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md), and is released as part of Amplura under the GPL. You keep the
+copyright to your work.
 
-- **Facts are fine, code is not.** Command numbers, frame layouts and field positions are facts. Don't copy or translate
-  source code, comments or test recordings from a project whose licence doesn't allow it here.
+- **Only send what you may release under MIT:** your own work, or code under a licence that allows it, with its notice.
+- **Facts are fine, code is not.** Many of the best protocol write-ups are in GPL or AGPL projects. Command numbers, frame
+  layouts and field positions are facts. Don't copy or translate source code, comments or test recordings from there.
 - **Always say where it came from:** at the top of the driver and in [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md).
 
 ## Pull requests
 
-- One topic per pull request, with a short description of what changed and why.
-- Say what you tested on: the model, its firmware and your macOS version. "Not tested on hardware" is fine, as long as
-  it's written down.
-- Match the code around yours: short comments that explain why, and plain words in the interface.
+**Before you start**
 
-By contributing you agree that your work is released under the [MIT licence](LICENSE). You'll be credited in the README.
+- For a fix or a new earbud model, just send it. For a new feature, or a change to how the app looks,
+  [open an issue](https://github.com/amarsakore/Amplura/issues/new/choose) first, so you don't do work that can't be
+  merged.
+- One topic per pull request. Two fixes that don't need each other are two pull requests.
+
+**What the change has to keep**
+
+- It compiles without new warnings. GitHub checks that it compiles on every pull request that changes the code.
+- It works on macOS 14.2, on Apple silicon and Intel. Newer system features need a fallback.
+- No dependencies, no analytics, and no new connections to the internet.
+- The app stays light. If your change runs all the time or on the audio thread, say what it does to memory and processor
+  use.
+- It matches the code around it: short comments that explain why, and plain words in the interface.
+- The version number and `CHANGELOG.md` stay as they are. They change with the release.
+
+**What to write**
+
+- What changed and why, in a few sentences.
+- What you tested on: the model, its firmware and your macOS version. "Not tested on hardware" is fine, as long as it's
+  written down.
+- A picture from before and after, if something looks different.
+- No names or Bluetooth addresses of your devices, in the text, the logs or the pictures.
+
+**What happens then**
+
+I make Amplura in my free time, so a reply can take a few days. Leave "Allow edits by maintainers" on, so I can make small
+changes myself instead of sending it back. Once it's merged, you're credited in the README.
