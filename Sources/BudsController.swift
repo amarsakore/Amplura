@@ -73,7 +73,7 @@ final class BudsController: NSObject, ObservableObject, BudsLink, IOBluetoothRFC
     /// What to call them in a sentence.
     var noun: String { isHeadphones ? "headphones" : "buds" }
     /// The SF Symbol for them.
-    var symbol: String { isHeadphones ? "headphones" : "airpodspro" }
+    var symbol: String { IconSet.picked.pair(headphones: isHeadphones, name: modelName) }
     var bassRange: ClosedRange<Int> { driver?.bassRange ?? -5...5 }
     /// Whether the buds say when the phone is connected, which letting go of them by itself needs.
     var tellsHosts: Bool { driver.map { type(of: $0).tellsHosts } ?? true }

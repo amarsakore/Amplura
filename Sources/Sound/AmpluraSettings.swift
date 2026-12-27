@@ -247,6 +247,7 @@ private struct GeneralPage: View {
     @AppStorage("showHUD") private var showHUD = true
     @AppStorage(MenuBarWheel.key) private var wheel = false
     @AppStorage(UpdateChecker.automaticKey) private var autoCheck = true
+    @AppStorage(IconSet.key) private var icons = IconSet.amplura
     @ObservedObject private var updates = AppModel.shared.updates
 
     var body: some View {
@@ -255,6 +256,12 @@ private struct GeneralPage: View {
                 SettingSwitch("Open at login", "\(appName) is there as soon as the Mac is.", on: Binding(get: { model.launchAtLogin }, set: { model.launchAtLogin = $0 }))
                 SettingSwitch("Show a message when a shortcut changes something", "Also when you scroll on the menu bar icon.", on: $showHUD)
                 SettingSwitch("Scroll on the menu bar icon to change the volume", "A middle click mutes.", on: $wheel)
+            }
+            Section("Icons for the earbuds") {
+                IconSetPicker(picked: icons) {
+                    icons = $0
+                    model.buds.objectWillChange.send()  // everything that shows them
+                }
             }
             Section("Updates") {
                 SettingRow("Version \(UpdateChecker.currentVersion)", updates.lastResult) {

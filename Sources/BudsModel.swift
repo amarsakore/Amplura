@@ -117,13 +117,7 @@ enum NoiseMode: String, CaseIterable, Identifiable {
         }
     }
 
-    var symbol: String {
-        switch self {
-        case .off: "circle.slash"
-        case .transparency: "ear.and.waveform"
-        case .anc: "waveform.slash"
-        }
-    }
+    var symbol: String { IconSet.picked.symbol(self) }
 }
 
 enum ANCLevel: String, CaseIterable, Identifiable {

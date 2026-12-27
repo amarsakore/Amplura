@@ -3,6 +3,15 @@
 The full notes for each version are on the [releases page](https://github.com/amarsakore/Amplura/releases). Up to 2.0.1
 the app was called Buds Control.
 
+## Not released yet
+
+**New**
+- *Settings › General* has three sets of icons for the earbuds, their case and the noise modes: Amplura's own, icons close to
+  what macOS shows for AirPods, and simple shapes that suit any brand.
+
+**Changed**
+- Amplura's license is now the GNU General Public License, version 3. Versions up to 3.5.0 stay under the MIT license.
+
 ## 3.5.0 (2026-12-25)
 
 **New**
