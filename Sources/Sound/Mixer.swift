@@ -664,12 +664,6 @@ final class Mixer: ObservableObject {
                                             quieter: quieted.contains(app.id) ? quieter.rawValue : 1, spatial: spatialAllowed(target))
             source.units = units(settings)
             source.outputs = target
-            // Outputs without a volume of their own keep the one set here when an app is sent to them.
-            for device in routed where device != sound.current && !plan.others.contains(device.id) && !device.isDriver {
-                let soft = sound.soft(device), own = self.settings(output: device.uid)
-                let volume: Float = soft.mute && own.muted ? 0 : soft.volume ? Float(SourceSettings.gain(own.volume)) : 1
-                if volume != 1 { plan.volumes[device.id] = volume }
-            }
             keepsSpatialWarm(app.id, &source.values)
             // 3D for everything already shapes it where the Mac plays: not twice. The app's own is let go,
             // with its tap if it needs nothing else, and comes back when that one is switched off.
@@ -688,11 +682,26 @@ final class Mixer: ObservableObject {
         if covered != coveredBy3D { coveredBy3D = covered }
         let ownHere = sound.current.map { earbuds($0).own3D } ?? false
         if ownHere != earbuds3D { earbuds3D = ownHere }
-        if let output = plan.output {
-            let exempt = Set(plan.exempt)
-            plan.playing = activity.playing.contains { $0.value.contains(output) && !shaped.contains($0.key) && !exempt.contains($0.key) }
+        let exempt = Set(plan.exempt)
+        func plays(on output: AudioDeviceID) -> Bool {
+            activity.playing.contains { $0.value.contains(output) && !shaped.contains($0.key) && !exempt.contains($0.key) }
+        }
+        if let output = plan.output { plan.playing = plays(on: output) }
+        // Outputs without a volume of their own keep the one set here while the Mac plays elsewhere.
+        for device in sound.devices + sound.hidden where device != sound.current && !device.isDriver {
+            let volume = plan.others.contains(device.id) ? plan.volumes[device.id] ?? 1 : ownVolume(device)
+            guard volume < 1 else { continue }
+            plan.volumes[device.id] = volume
+            plan.held[device.id] = plays(on: device.id)
         }
         return plan
+    }
+
+    /// How far Amplura turns down an output that has no volume or mute of its own.
+    private func ownVolume(_ device: SoundDevice) -> Float {
+        guard let own = outputs[device.uid], own.muted || own.volume < 1 else { return 1 }
+        let soft = sound.soft(device)
+        return soft.mute && own.muted ? 0 : soft.volume ? Float(SourceSettings.gain(own.volume)) : 1
     }
 
     /// How far Amplura turns down one output of the group. The one that leads has the volume and the mute
