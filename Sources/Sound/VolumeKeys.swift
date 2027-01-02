@@ -4,7 +4,7 @@ import Combine
 /// The keyboard's volume keys on outputs macOS has no volume for, such as many USB devices and screens.
 /// On all others they aren't touched: there macOS does it, as always.
 ///
-/// Keeping a key from macOS needs the Accessibility permission, so this is off until it's switched on.
+/// Keeping a key from macOS needs a permission (`KeyPermission`), so this is off until it's switched on.
 final class VolumeKeys: ObservableObject {
     static let shared = VolumeKeys()
     static let key = "volumeKeys"
@@ -17,13 +17,18 @@ final class VolumeKeys: ObservableObject {
             if isOn, !isAllowed { ask() }
         }
     }
+    /// What macOS allows, as far as it's needed: nothing while this is off.
+    @Published private(set) var access = KeyPermission.Status.denied
     /// Whether macOS lets Amplura have the keys.
-    @Published private(set) var isAllowed = false
+    var isAllowed: Bool { access == .allowed }
+    /// Whether it's on but macOS keeps the keys.
+    var needsPermission: Bool { isOn && !isAllowed }
 
     private let defaults: UserDefaults
     private var tap: CFMachPort?
     private var source: CFRunLoopSource?
     private var observers: Set<AnyCancellable> = []
+    private var waiting: Timer?
     private var sound: SoundController { .shared }
 
     init(defaults: UserDefaults = .standard) {
@@ -40,16 +45,28 @@ final class VolumeKeys: ObservableObject {
         update()
     }
 
-    /// Shows macOS's question, which has a button to System Settings.
-    func ask() {
-        _ = AXIsProcessTrustedWithOptions([kAXTrustedCheckOptionPrompt.takeUnretainedValue() as String: true] as CFDictionary)
+    /// Has macOS ask, if it still does, and notices the answer.
+    private func ask() {
+        KeyPermission.ask()
+        let end = Date() + 600
+        waiting?.invalidate()
+        waiting = .scheduledTimer(withTimeInterval: 1, repeats: true) { [weak self] timer in
+            guard let self, needsPermission, Date() < end else { timer.invalidate(); return }
+            update()
+        }
+    }
+
+    /// Opens the page in System Settings where it's allowed.
+    func allow() {
+        ask()
+        KeyPermission.openSettings()
     }
 
     /// Listens only while there's something to do: it's on, it's allowed, and the output needs it.
     func update() {
-        let allowed = isOn && AXIsProcessTrusted()
-        if allowed != isAllowed { isAllowed = allowed }
-        let wanted = allowed && sound.isSoft
+        let now = isOn ? KeyPermission.status : .denied
+        if now != access { access = now }
+        let wanted = isAllowed && sound.isSoft
         if wanted, tap == nil { listen() } else if !wanted, tap != nil { stop() }
     }
 
@@ -74,7 +91,7 @@ final class VolumeKeys: ObservableObject {
     func takes(_ type: CGEventType, _ event: CGEvent) -> Bool {
         if type == .tapDisabledByTimeout || type == .tapDisabledByUserInput {
             // Never held on to without the permission: macOS would wait for an answer at every key.
-            if AXIsProcessTrusted(), let tap { CGEvent.tapEnable(tap: tap, enable: true) } else { DispatchQueue.main.async { self.update() } }
+            if KeyPermission.status == .allowed, let tap { CGEvent.tapEnable(tap: tap, enable: true) } else { DispatchQueue.main.async { self.update() } }
             return false
         }
         guard sound.isSoftVolume, type.rawValue == UInt32(NSEvent.EventType.systemDefined.rawValue), let press = NSEvent(cgEvent: event).flatMap(Press.init) else { return false }

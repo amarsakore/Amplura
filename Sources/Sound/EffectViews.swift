@@ -369,10 +369,17 @@ private struct VolumeKeysRow: View {
     @ObservedObject private var keys = VolumeKeys.shared
 
     var body: some View {
-        BoxRow(title: "Volume keys", subtitle: keys.isOn && !keys.isAllowed ? "macOS has to allow it under Accessibility" : "The ones on your keyboard change this volume too") {
-            MiniSwitch("Volume keys", on: keys.isOn) { keys.isOn = $0 }
-        } controls: {
-            if keys.isOn, !keys.isAllowed { Button("Allow") { keys.ask() }.font(.panelBody).panelPillButton() }
+        VStack(alignment: .leading, spacing: 2) {
+            BoxRow(title: "Volume keys", subtitle: keys.needsPermission ? "macOS has to allow it" : "The ones on your keyboard change this volume too") {
+                MiniSwitch("Volume keys", on: keys.isOn) { keys.isOn = $0 }
+            } controls: {
+                if keys.needsPermission { Button("Allow") { keys.allow() }.font(.panelBody).panelPillButton() }
+            }
+            if keys.needsPermission {
+                Text(KeyPermission.steps(for: keys.access)).font(.panelBody).foregroundStyle(.secondary)
+                    .fixedSize(horizontal: false, vertical: true)
+                    .padding(.leading, PanelStyle.iconColumn + PanelStyle.iconGap)
+            }
         }
         .onAppear { keys.update() }
     }

@@ -388,9 +388,9 @@ private struct SoundPage: View {
             }
             Section("Volume keys") {
                 SettingSwitch("Use the keyboard's volume keys on every output", "Also on USB devices, TVs and monitors, where they do nothing in macOS.", on: $keys.isOn)
-                if keys.isOn, !keys.isAllowed {
-                    SettingRow("macOS has to allow it", "Switch on \(appName) under Accessibility. It only uses the volume keys.") {
-                        SettingButton("Allow") { keys.ask() }
+                if keys.needsPermission {
+                    SettingRow("macOS has to allow it", "\(KeyPermission.steps(for: keys.access)) \(appName) only uses the volume keys.") {
+                        SettingButton("Allow") { keys.allow() }
                     }
                 }
             }

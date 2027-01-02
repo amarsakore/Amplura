@@ -3,6 +3,16 @@
 The full notes for each version are on the [releases page](https://github.com/amarsakore/Amplura/releases). Up to 2.0.1
 the app was called Buds Control.
 
+## 3.7.1 (2027-01-02)
+
+**Fixed**
+- *Allow* for the volume keys did nothing on macOS 27.3, and worked only the first time on older versions. It now opens the
+  right page in System Settings every time.
+- Under *Allow*, Amplura says what to do on that page. macOS has changed its name and the way an app is allowed there, so the
+  steps are the ones for your version of macOS.
+- On macOS 27.3 you can also allow Amplura for single apps only. That isn't enough for the volume keys, and Amplura now says
+  so.
+
 ## 3.7.0 (2027-01-02)
 
 **New**

@@ -91,7 +91,7 @@ controls.
   Zoom's. You can hide the virtual ones. AirPlay devices appear once your Mac is connected to them
 - **Disconnect a Bluetooth device** from the Mac with a click, without opening the Mac's Bluetooth settings
 - **Volume for USB devices, TVs and monitors:** for many of them, the Mac's own volume does nothing. Amplura adds a volume
-  slider, shortcuts you can set for it, and, if you turn it on, the volume keys on your keyboard
+  slider, shortcuts you can set for it, and, if you turn it on, the [volume keys on your keyboard](#allow-the-volume-keys)
 - **Recording:** save the sound of the whole Mac, or of one app, to an audio file
 - **Timed mute:** silence an app or the whole Mac for 30 seconds to 10 minutes. The sound comes back by itself
 - **Without opening the panel:** right-click the menu bar icon to mute the Mac, change the output or start a quick config.
@@ -335,7 +335,7 @@ and the sound engine needs no more processor time than before.
 
 ### Tested
 
-Version 3.7.0 was tested with simulated Bluetooth and USB devices. Its connection to earbuds is the same as in 3.5.0, which was
+Version 3.7.1 was tested with simulated Bluetooth and USB devices. Its connection to earbuds is the same as in 3.5.0, which was
 also tested on real OnePlus Buds 4. Its sound engine is the same as in 3.4.0, which was also tested with real sound:
 
 | What was tested | Result |
@@ -357,7 +357,7 @@ also tested on real OnePlus Buds 4. Its sound engine is the same as in 3.4.0, wh
 | New and fixed in 3.4.0: shortcuts, recording, Escape, resetting, the menu bar icon, and earbuds that come back by themselves | 58 checks passed |
 | New in 3.5.0: disconnecting a device from the Mac, and the menus for it | 21 checks passed |
 | New in 3.6.0 and 3.6.1: every icon of the three sets, their size, and switching between them while the app runs | 23 checks passed |
-| New and fixed in 3.7.0: Amplura's own volume for USB devices, the keyboard's volume keys, and the scroll bar | 48 checks passed |
+| New and fixed in 3.7.0 and 3.7.1: Amplura's own volume for USB devices, the keyboard's volume keys and allowing them, and the scroll bar | 63 checks passed |
 
 | Read more | |
 |---|---|
@@ -429,6 +429,24 @@ $Amplura --cli anc           # turn on ANC; also: transparency, off, smart, max,
 $Amplura --cli eq=0          # choose a preset; also: lowlatency=on, bass=3, prompt=5, switch=bassBoost,off
 $Amplura --watch 30          # show everything the earbuds send for 30 seconds
 ```
+
+## Allow the volume keys
+
+Only needed if you want the keyboard's volume keys to work on USB devices, TVs and monitors that macOS has no volume for.
+Switch them on in *Settings › Volume and Calls*, then click **Allow**. It opens the page in System Settings, which depends on
+your macOS:
+
+| Your macOS | What to do there |
+|---|---|
+| 27.3 and later | Under **System & App Protection Override**, click **+**, choose Amplura, then **Override System Protections**. Confirm each item and enter your password |
+| 27.0 to 27.2 | Switch on Amplura under **Device Control and Data Access** |
+| 26 and earlier | Switch on Amplura under **Accessibility** |
+
+macOS has no smaller permission for taking a key, so it lists everything an app could do with this one. Amplura only uses the
+volume keys, and only while the Mac plays on such a device. macOS 27.3 also shows an icon in the menu bar while an app uses
+it. Without the permission, everything else in Amplura works.
+
+If you clicked *Choose Apps* on macOS 27.3, remove Amplura from the list with **−** and add it again.
 
 ## Privacy
 
