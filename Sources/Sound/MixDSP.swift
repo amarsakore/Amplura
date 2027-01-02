@@ -191,7 +191,7 @@ final class Chain {
         peak.initialize(to: 0)
         for i in 0..<10 * Self.maxFilters { (filters + i).initialize(to: EQFilter.flat[i % 5]) }
         set(values)
-        if fadeIn {  // from how it sounded a moment ago, which was untouched
+        if fadeIn, values.gain >= 1 {  // from how it sounded a moment ago, which was untouched: not if that's louder than it should be
             mix[0] = 1; mix[1] = 1
         } else {
             for i in 0..<4 { mix[i] = mix[4 + i] }

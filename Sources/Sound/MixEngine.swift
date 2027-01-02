@@ -40,8 +40,11 @@ final class MixEngine {
         /// The Mac's output, and the rest of its group.
         var output: AudioDeviceID?
         var others: [AudioDeviceID] = []
-        /// How far outputs that can't do it themselves are turned down here, in a group or when an app is sent to them.
+        /// How far outputs that can't do it themselves are turned down here, when they aren't the Mac's output or are in a group.
         var volumes: [AudioDeviceID: Float] = [:]
+        /// Those of them the Mac isn't playing on, and whether something plays there by itself. They stay turned down,
+        /// so they're right from the first moment when the Mac switches to them, whoever switches it.
+        var held: [AudioDeviceID: Bool] = [:]
         /// Effects on everything that plays there.
         var everything = ChainValues.untouched
         var units: [UnitHost] = []
@@ -55,7 +58,7 @@ final class MixEngine {
         var meters = false
 
         static func == (a: Plan, b: Plan) -> Bool {
-            a.output == b.output && a.others == b.others && a.volumes == b.volumes
+            a.output == b.output && a.others == b.others && a.volumes == b.volumes && a.held == b.held
                 && a.everything == b.everything && a.shapesEverything == b.shapesEverything
                 && a.playing == b.playing && a.exempt == b.exempt && a.sources == b.sources && a.meters == b.meters
                 && a.units.elementsEqual(b.units, by: ===)
@@ -64,6 +67,9 @@ final class MixEngine {
 
     /// The Mac's output as a source: everything on it that isn't an app of its own.
     static let everything = "*"
+    /// The same for one output. Each keeps its own when the Mac switches, so there's nothing to start again.
+    private static func everything(on output: AudioDeviceID) -> String { "\(everything)\(output)" }
+    private static func isEverything(_ id: String) -> Bool { id.hasPrefix(everything) }
 
     /// Called on the main thread.
     var onState: ((State) -> Void)?
@@ -72,6 +78,11 @@ final class MixEngine {
     private let queue = DispatchQueue(label: "amplura.mix", qos: .userInitiated)
     private var plan = Plan()
     private var asleep = false
+    /// Just after sleep: nothing plays through Amplura yet, but what it turns down is muted already.
+    private var waking = false
+    /// What was heard at its full level until this plan. There the original goes on until everything is ready, so
+    /// there's no gap. Anything else that's turned down is muted first: a short silence rather than a loud moment.
+    private var full: Set<String> = []
     private var asking = false
     private var state = State.off
 
@@ -96,8 +107,9 @@ final class MixEngine {
     private var watchdog: DispatchSourceTimer?
     private var pending: Date?
     private var sharedWith: [AudioDeviceID] = [], sharedLag = 0.0
-    /// Outputs whose volume is moving between the effects and the end, until when.
-    private var handovers: [AudioDeviceID: Date] = [:]
+    /// Outputs whose volume is moving between the effects and the end, until which round. Counted in what it
+    /// played, because one that's still starting hasn't moved it yet.
+    private var handovers: [AudioDeviceID: Int] = [:]
 
     /// The meters' levels, for the main thread.
     private let levelLock = NSLock()
@@ -110,17 +122,21 @@ final class MixEngine {
             self?.queue.async { self?.asleep = true; self?.check() }
         }
         center.addObserver(forName: NSWorkspace.didWakeNotification, object: nil, queue: nil) { [weak self] _ in
+            self?.queue.async { self?.asleep = false; self?.waking = true; self?.check() }
             // Outputs come back one by one after sleep.
-            self?.queue.asyncAfter(deadline: .now() + 1) { self?.asleep = false; self?.forgive(); self?.check() }
+            self?.queue.asyncAfter(deadline: .now() + 1) { self?.waking = false; self?.forgive(); self?.check() }
         }
     }
 
     func apply(_ new: Plan) {
         queue.async { [self] in
             guard new != plan else { return }
-            if new.output != plan.output { strips[Self.everything]?.failures = 0 }
+            if let output = new.output, output != plan.output { strips[Self.everything(on: output)]?.failures = 0 }
+            full = Set(plan.sources.filter { $0.playing && !turnsDown($0) }.map(\.id))
+            if let output = plan.output, !turnsDown(output) { full.insert(Self.everything(on: output)) }
             plan = new
             check()
+            full = []
         }
     }
 
@@ -143,7 +159,7 @@ final class MixEngine {
     private func check() {
         pending = nil
         let changes = plan.shapesEverything || !plan.others.isEmpty || plan.sources.contains { $0.shapes }
-        guard !asleep, changes || plan.meters else {
+        guard !asleep, changes || plan.meters || !plan.held.isEmpty else {
             stop()
             return set(.off)
         }
@@ -169,18 +185,30 @@ final class MixEngine {
         // After the apps: what they have been taken from has to leave them out.
         if let output = plan.output {
             let shapes = plan.shapesEverything || !plan.others.isEmpty
-            let source = Source(id: Self.everything, processes: [], playing: plan.playing, shapes: shapes, outputs: [output])
-            let isDown = plan.everything.gain < 1 || plan.volumes[output] ?? 1 < 1
-            if shapes && (plan.playing || isDown) || plan.playing && plan.meters || lingers(strips[Self.everything], shapes) {
+            let source = Source(id: Self.everything(on: output), processes: [], playing: plan.playing, shapes: shapes, outputs: [output])
+            if shapes && (plan.playing || turnsDown(output)) || plan.playing && plan.meters || lingers(strips[source.id], shapes) {
                 wanted.append(source)
                 run(source)
             }
+        }
+        for (output, playing) in plan.held where output != plan.output {
+            let source = Source(id: Self.everything(on: output), processes: [], playing: playing, shapes: true, outputs: [output])
+            wanted.append(source)
+            run(source)
         }
         let ids = Set(wanted.map(\.id))
         for (id, strip) in strips where !ids.contains(id) { leave(strip, id) }
         settleOutputs()
         publish()
         watch()
+    }
+
+    /// Whether an output, or a source, is quieter here than it comes.
+    private func turnsDown(_ output: AudioDeviceID) -> Bool {
+        output == plan.output && plan.everything.gain < 1 || plan.volumes[output] ?? 1 < 1
+    }
+    private func turnsDown(_ source: Source) -> Bool {
+        Self.isEverything(source.id) ? source.outputs.contains(where: turnsDown) : source.values.gain < 1
     }
 
     private func lingers(_ strip: Strip?, _ shapes: Bool) -> Bool {
@@ -196,6 +224,7 @@ final class MixEngine {
 
     /// Brings one source closer to how it should be. Where that takes time, it's looked at again.
     private func run(_ source: Source) {
+        if waking, !source.shapes || !turnsDown(source) { return }
         let strip = strips[source.id] ?? Strip(source)
         strips[source.id] = strip
         if source.processes != strip.source.processes || source.outputs != strip.source.outputs { strip.failures = 0; strip.problem = nil }
@@ -206,10 +235,11 @@ final class MixEngine {
         guard Date() >= strip.retryAt else { return look(after: strip.retryAt.timeIntervalSinceNow) }
         do {
             if isNew {
-                // While it plays the original goes on until everything is ready. Before it plays,
-                // it's muted from the start, so not even its first note gets through unchanged.
-                strip.input = try makeInput(source, mutes: source.shapes && !source.playing)
-                strip.phase = source.shapes && !source.playing ? .taken : .listening
+                // While it plays the original goes on until everything is ready, unless that would be too
+                // loud. Before it plays, it's muted from the start, so not even its first note gets through unchanged.
+                let mutes = source.shapes && (!source.playing || turnsDown(source) && !full.contains(source.id))
+                strip.input = try makeInput(source, mutes: mutes)
+                strip.phase = mutes ? .taken : .listening
                 strip.heard = 0; strip.stalled = 0
                 note(strip)
             }
@@ -236,7 +266,7 @@ final class MixEngine {
                     return keepScope(strip, input: strip.input!)
                 }
                 if !source.playing { look(after: Self.linger - Date().timeIntervalSince(strip.lastPlayed) + 0.05) }
-                guard !input.isWaiting else { return keepScope(strip, input: input) }
+                guard !input.isWaiting, !waking else { return keepScope(strip, input: input) }
                 try attach(strip, source, open: strip.phase == .taken)
                 switch strip.phase {
                 case .listening:
@@ -272,10 +302,10 @@ final class MixEngine {
     }
 
     private func scope(of source: Source) -> TapInput.Scope? {
-        guard source.id == Self.everything else { return .apps(source.processes) }
+        guard Self.isEverything(source.id) else { return .apps(source.processes) }
         guard let uid = source.outputs.first.flatMap(CA.uid), !uid.isEmpty else { return nil }
         // Apps that were taken over are played by Amplura already, and itself it must not hear.
-        let taken = strips.values.filter { $0.source.id != Self.everything && $0.input?.mutes == true }.flatMap(\.source.processes)
+        let taken = strips.values.filter { !Self.isEverything($0.source.id) && $0.input?.mutes == true }.flatMap(\.source.processes)
         let own = CA.ownProcess().map { [$0] } ?? []
         return .output(uid: uid, except: Array(Set(own + plan.exempt + taken)).sorted())
     }
@@ -340,16 +370,21 @@ final class MixEngine {
         strips[id] = nil
         note(strip)
         // Still to be metered, or the plan changed back meanwhile.
-        if plan.sources.contains(where: { $0.id == id }) || id == Self.everything { look(after: 0.01) }
+        if plan.sources.contains(where: { $0.id == id }) || Self.isEverything(id) { look(after: 0.01) }
     }
 
-    private func fail(_ strip: Strip, _ id: String, _ why: String) {
+    /// `deaf`: it's the listening that failed, so that starts over too.
+    private func fail(_ strip: Strip, _ id: String, _ why: String, deaf: Bool = false) {
         strip.failures += 1
         log?("\(id): \(why), try \(strip.failures)")
         detach(strip, id)
-        strip.input = nil
-        strip.phase = .listening
-        strip.retryAt = Date() + 0.2 * pow(2, Double(strip.failures - 1))
+        // What would be too loud stays muted until the next try, or is muted again right away.
+        let holds = strip.failures < 5 && turnsDown(strip.source) && strip.input?.mutes == true
+        if deaf || !holds {
+            strip.input = nil
+            strip.phase = .listening
+        }
+        strip.retryAt = Date() + (deaf && holds ? 0 : 0.2 * pow(2, Double(strip.failures - 1)))
         if strip.failures >= 5 { strip.problem = why } else { look(after: strip.retryAt.timeIntervalSinceNow) }
     }
 
@@ -382,7 +417,7 @@ final class MixEngine {
         for (bus, own) in lags {
             let wait = min(Self.longestWait, lag - own)
             guard bus.ring(of: source.id) !== input.ring || abs(bus.wait(of: source.id) - wait) > 0.0005 else { continue }
-            bus.add(source.id, ring: input.ring, round: input.round, sameClock: source.id == Self.everything, delay: wait, open: open)
+            bus.add(source.id, ring: input.ring, round: input.round, sameClock: Self.isEverything(source.id), delay: wait, open: open)
         }
         strip.outputs = source.outputs
     }
@@ -421,7 +456,7 @@ final class MixEngine {
     /// An output's effects, and its volume at the end. When a group starts or ends, the volume moves from
     /// the one to the other. What turns the sound down goes first, so it's never loud in between.
     private func set(_ bus: OutputBus, _ values: ChainValues) {
-        if let until = handovers[bus.device], Date() < until { return look(after: until.timeIntervalSinceNow) }
+        if let until = handovers[bus.device], bus.rounds < until { return look(after: 0.02) }
         handovers[bus.device] = nil
         let volume = plan.volumes[bus.device] ?? 1
         if volume < bus.volume, values.gain > bus.values.gain {
@@ -433,7 +468,7 @@ final class MixEngine {
             bus.set(volume: volume)
             return
         }
-        handovers[bus.device] = Date() + 0.1
+        handovers[bus.device] = bus.rounds + Int(0.1 * bus.format.rate) / max(1, bus.round) + 1
         look(after: 0.1)
     }
 
@@ -476,10 +511,11 @@ final class MixEngine {
             if bus.sources.isEmpty { drop(device) }
         }
         levelLock.withLock {
-            levels = strips.reduce(into: [:]) { if let input = $1.value.input { $0[$1.key] = [input.chain.peak] } }
-            if let output = plan.output, let bus = buses[output] {
-                let taken = strips[Self.everything]?.phase == .taken
-                levels[Self.everything] = (taken ? [] : levels[Self.everything] ?? []) + [bus.chain.peak]
+            levels = strips.reduce(into: [:]) { if let input = $1.value.input, !Self.isEverything($1.key) { $0[$1.key] = [input.chain.peak] } }
+            if let output = plan.output {
+                let strip = strips[Self.everything(on: output)], bus = buses[output]
+                let peaks = [bus != nil && strip?.phase == .taken ? nil : strip?.input?.chain.peak, bus?.chain.peak].compactMap { $0 }
+                if !peaks.isEmpty { levels[Self.everything] = peaks }
             }
             levelOwners = strips.values.compactMap { $0.input?.chain } + buses.values.map(\.chain)
         }
@@ -503,13 +539,15 @@ final class MixEngine {
     private func note(_ strip: Strip) { strip.healthy = 0 }
 
     private func publish() {
-        let shaped = strips.values.filter { $0.source.shapes }
+        // Outputs that are only kept turned down don't count: nobody is listening to them.
+        let here = plan.output.map(Self.everything)
+        let shaped = strips.values.filter { $0.source.shapes && (!Self.isEverything($0.source.id) || $0.source.id == here) }
         if let problem = shaped.compactMap(\.problem).first { set(.failed(problem)) }
         else if shaped.contains(where: { $0.source.playing && $0.input != nil }) { set(.playing) }
         else { set(plan.shapesEverything || !plan.others.isEmpty || !shaped.isEmpty ? .waiting : .off) }
 
         var routed = Playback.Routed()
-        for strip in shaped where strip.source.id != Self.everything && strip.input?.mutes == true {
+        for strip in shaped where !Self.isEverything(strip.source.id) && strip.input?.mutes == true {
             routed.processes.formUnion(strip.source.processes)
             if strip.source.playing { routed.devices.formUnion(strip.outputs) }
         }
@@ -568,7 +606,7 @@ final class MixEngine {
             if strip.healthy == 10 { strip.failures = 0; strip.problem = nil }
             if strip.stalled >= 3 {
                 strip.stalled = 0
-                fail(strip, id, "No sound is coming through")
+                fail(strip, id, "No sound is coming through", deaf: true)
                 restart = true
             }
         }
