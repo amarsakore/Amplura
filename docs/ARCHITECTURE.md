@@ -286,6 +286,8 @@ last level stays, dimmed, with its time in the tooltip.
 - **Permissions:** Bluetooth, System Audio Recording once you change an app's sound, and notifications if you turn them on. Shortcuts use Carbon hot keys, which need no
   Accessibility access. The keyboard's volume keys do need it (`VolumeKeys.swift`): they're off until you turn them on, and
   Amplura listens for them only while the Mac plays on an output whose volume it does itself. All other keys pass through.
+  `KeyPermission.swift` knows where it's allowed: the page has had three names, and since macOS 27.3 no question appears and
+  an app can also be allowed for single apps only.
 
 ## Testing
 
