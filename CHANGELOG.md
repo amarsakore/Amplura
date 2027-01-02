@@ -3,7 +3,7 @@
 The full notes for each version are on the [releases page](https://github.com/amarsakore/Amplura/releases). Up to 2.0.1
 the app was called Buds Control.
 
-## Not released yet
+## 3.7.0 (2027-01-02)
 
 **New**
 - Some USB-C and other plugged-in devices say they have a volume, but changing it does nothing. For these you can switch on

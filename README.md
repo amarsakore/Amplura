@@ -335,7 +335,7 @@ and the sound engine needs no more processor time than before.
 
 ### Tested
 
-Version 3.6.1 was tested with simulated Bluetooth devices. Its connection to earbuds is the same as in 3.5.0, which was
+Version 3.7.0 was tested with simulated Bluetooth and USB devices. Its connection to earbuds is the same as in 3.5.0, which was
 also tested on real OnePlus Buds 4. Its sound engine is the same as in 3.4.0, which was also tested with real sound:
 
 | What was tested | Result |
@@ -357,6 +357,7 @@ also tested on real OnePlus Buds 4. Its sound engine is the same as in 3.4.0, wh
 | New and fixed in 3.4.0: shortcuts, recording, Escape, resetting, the menu bar icon, and earbuds that come back by themselves | 58 checks passed |
 | New in 3.5.0: disconnecting a device from the Mac, and the menus for it | 21 checks passed |
 | New in 3.6.0 and 3.6.1: every icon of the three sets, their size, and switching between them while the app runs | 23 checks passed |
+| New and fixed in 3.7.0: Amplura's own volume for USB devices, the keyboard's volume keys, and the scroll bar | 48 checks passed |
 
 | Read more | |
 |---|---|
