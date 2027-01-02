@@ -139,7 +139,9 @@ Things that aren't obvious:
 - Amplura plays to the output itself. `BudsAudio.isRunning` therefore asks whether *other* apps are playing (`Playback.routed`), or the buds would never be handed to the phone when the Mac goes silent.
 - Siri's listener (`com.apple.CoreSpeech`) counts as playing on the speakers whenever anything else does, so it's ignored.
 - The booster's 125, 150, 175 and 200% play at 1.5, 2, 2.5 and 3 times the level. Below 100% an app's slider follows the ear (its square).
-- Outputs without a volume of their own get one from Amplura. So do those whose volume can be read but not set.
+- Outputs without a volume of their own get one from Amplura. So do those whose volume can be read but not set, and plugged-in
+  ones where you switch on *Use Amplura's volume* because their own does nothing. Their own volume then stays as it is
+  until you switch it off again.
 - Even volume measures loudness without the lowest bass, aims for −18 dB, turns loud parts down in about a tenth of a second and quiet parts up over two seconds. Below −50 dB it holds still, so silence isn't turned up to hiss.
 - Crossfeed gives each ear some of the other side's lower sounds, 0.3 ms late. It only touches what differs between the sides, so voices in the middle stay as they are.
 - 3D Sound comes first in the chain, so the equalizers still shape what it makes. The bass below 120 Hz goes around it and is added back in time. Changing the room or the mode fades the old 3D out before the new one fades in, and once 3D is off, silence is played through it for 4 seconds so it doesn't start with an old echo when switched back on. 3D for everything replaces an app's own 3D on the same output, and the earbuds' own 3D audio replaces Amplura's: only one is used at a time.
@@ -282,7 +284,8 @@ last level stays, dimmed, with its time in the tooltip.
   Mac. macOS then knows a new version as the same app and keeps its permissions. Apple doesn't know the certificate, so
   new users still have to click "Open Anyway".
 - **Permissions:** Bluetooth, System Audio Recording once you change an app's sound, and notifications if you turn them on. Shortcuts use Carbon hot keys, which need no
-  Accessibility access.
+  Accessibility access. The keyboard's volume keys do need it (`VolumeKeys.swift`): they're off until you turn them on, and
+  Amplura listens for them only while the Mac plays on an output whose volume it does itself. All other keys pass through.
 
 ## Testing
 

@@ -366,6 +366,7 @@ private struct SoundPage: View {
     @ObservedObject private var sound = SoundController.shared
     @ObservedObject private var input = InputController.shared
     @ObservedObject private var buds = AppModel.shared.buds
+    @ObservedObject private var keys = VolumeKeys.shared
 
     var body: some View {
         Form {
@@ -385,6 +386,15 @@ private struct SoundPage: View {
                                   on: Binding(get: { sound.isBoostOn }, set: { if $0 != sound.isBoostOn { sound.toggleBoost() } }))
                 }
             }
+            Section("Volume keys") {
+                SettingSwitch("Use the keyboard's volume keys on every output", "Also on USB devices, TVs and monitors, where they do nothing in macOS.", on: $keys.isOn)
+                if keys.isOn, !keys.isAllowed {
+                    SettingRow("macOS has to allow it", "Switch on \(appName) under Accessibility. It only uses the volume keys.") {
+                        SettingButton("Allow") { keys.ask() }
+                    }
+                }
+            }
+            .onAppear { keys.update() }
             Section {
                 SettingSwitch("Turn other apps down during calls", "They come back when the call ends.", on: $mixer.quietsForCalls)
                 SettingRow("How far down") {

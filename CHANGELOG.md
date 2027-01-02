@@ -3,6 +3,20 @@
 The full notes for each version are on the [releases page](https://github.com/amarsakore/Amplura/releases). Up to 2.0.1
 the app was called Buds Control.
 
+## 3.7.0 (2027-01-02)
+
+**New**
+- Some USB-C and other plugged-in devices say they have a volume, but changing it does nothing. For these you can switch on
+  *Use Amplura's volume*: in the big panel, click the arrow next to the output. Amplura then changes the volume itself, and
+  remembers the choice for each device.
+- The volume keys on your keyboard can also work on outputs macOS has no volume for, such as many USB devices, TVs and
+  monitors. Switch it on in *Settings › Volume and Calls*. It's off at first, because macOS asks you to allow it under
+  Accessibility. On all other outputs the keys work as before.
+
+**Fixed**
+- With a mouse connected, opening or closing a row in the big panel no longer shows a scroll bar for a moment that pushes
+  everything to the left and cuts off names.
+
 ## 3.6.1 (2026-12-27)
 
 **Fixed**

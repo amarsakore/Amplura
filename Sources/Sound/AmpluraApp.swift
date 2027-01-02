@@ -63,6 +63,7 @@ final class AmpluraDelegate: NSObject, NSApplicationDelegate {
         AlertController.shared.start()
         connect3D(Mixer.shared, AppModel.shared.buds)
         Mixer.shared.start()
+        VolumeKeys.shared.start()
         AppModel.shared.start()
         let model = AppModel.shared, sound = SoundController.shared
         Self.panel = StatusPanel(content: AmpluraMenu(buds: model.buds, sound: sound, model: model), menu: contextMenu) {
