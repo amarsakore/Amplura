@@ -3,6 +3,19 @@
 The full notes for each version are on the [releases page](https://github.com/amarsakore/Amplura/releases). Up to 2.0.1
 the app was called Buds Control.
 
+## 3.7.2 (2027-01-02)
+
+**Fixed**
+- Switching to an output Amplura does the volume for, such as USB speakers, played the sound at full volume for a moment
+  before it was turned down. The same happened when switching away from it, when it was muted, and for about a second after
+  the Mac woke up. Amplura now keeps these outputs turned down all the time, also while the Mac plays somewhere else.
+- The first moment after a pause was louder than it should be, on these outputs and for apps with a lower volume of their own.
+- While Amplura tries again to start an output that failed, the sound stays muted instead of playing at full volume.
+
+**Changed**
+- An app that plays on such an output by itself, while the Mac plays on another one, now plays at the volume you set for that
+  output. Before, it played at full volume.
+
 ## 3.7.1 (2027-01-02)
 
 **Fixed**

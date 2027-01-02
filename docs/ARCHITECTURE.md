@@ -137,6 +137,8 @@ Things that aren't obvious:
 - The tap sits in an aggregate device of its own. With the output in there too, Core Audio lines it up with that output, which on Bluetooth adds ~185 ms.
 - On several outputs at once, each tells how long a sound takes from the ring to the ear (`lag`), its own queue included, and the quicker ones wait for the slowest.
 - Amplura plays to the output itself. `BudsAudio.isRunning` therefore asks whether *other* apps are playing (`Playback.routed`), or the buds would never be handed to the phone when the Mac goes silent.
+- Outputs Amplura does the volume for stay turned down while the Mac plays elsewhere (`Plan.held`): each has a tap of its own that's ready before anything plays there. Made only when the Mac switches, it comes too late, and the sound is heard at full volume until then.
+- What's turned down is never muted late to avoid a gap. Only a sound that was at its full level until now goes on until Amplura's is ready (`MixEngine.full`).
 - Siri's listener (`com.apple.CoreSpeech`) counts as playing on the speakers whenever anything else does, so it's ignored.
 - The booster's 125, 150, 175 and 200% play at 1.5, 2, 2.5 and 3 times the level. Below 100% an app's slider follows the ear (its square).
 - Outputs without a volume of their own get one from Amplura. So do those whose volume can be read but not set, and plugged-in
