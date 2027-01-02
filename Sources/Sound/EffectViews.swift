@@ -128,6 +128,7 @@ struct EffectsArea: View {
         EffectsBox {
             if case .output(let device) = source {
                 RateRow(device: device.id)
+                volumeRows(device)
                 BoxRow(title: "Fuller sound at low volume", subtitle: "More bass and treble the lower it plays") {
                     MiniSwitch("Fuller sound at low volume", on: settings.fullSound) { on in edit { $0.fullSound = on } }
                 } controls: { EmptyView() }
@@ -149,6 +150,19 @@ struct EffectsArea: View {
             actions
         }
         .opacity(settings.leaveAlone ? 0.5 : 1)
+    }
+
+    // MARK: Volume
+
+    /// What can be done where an output's own volume is missing or does nothing.
+    @ViewBuilder private func volumeRows(_ device: SoundDevice) -> some View {
+        let sound = SoundController.shared, isSoft = sound.soft(device).volume
+        if device.isPluggedIn, settings.softVolume || !isSoft {
+            BoxRow(title: "Use Amplura's volume", subtitle: "If this device's own volume does nothing") {
+                MiniSwitch("Use Amplura's volume", on: settings.softVolume) { sound.setSoftVolume(device, $0) }
+            } controls: { EmptyView() }
+        }
+        if isSoft { VolumeKeysRow() }
     }
 
     // MARK: Overdrive
@@ -341,12 +355,26 @@ struct EffectsArea: View {
                     Button("Record This App") { mixer.record(row.id) }.disabled(recorder.isRecording || !row.isRunning)
                 case .output:
                     MenuCheck("Effects Off for Now", on: settings.bypass) { edit { $0.bypass.toggle() } }
-                    Button("Reset Effects") { edit { old in var new = SourceSettings(); new.volume = old.volume; new.muted = old.muted; old = new } }
+                    Button("Reset Effects") { edit { $0 = $0.withoutEffects } }
                 }
             }
         }
         .padding(.leading, PanelStyle.iconColumn + PanelStyle.iconGap)
         .frame(minHeight: 30)
+    }
+}
+
+/// Whether the keyboard's volume keys work on outputs macOS has no volume for.
+private struct VolumeKeysRow: View {
+    @ObservedObject private var keys = VolumeKeys.shared
+
+    var body: some View {
+        BoxRow(title: "Volume keys", subtitle: keys.isOn && !keys.isAllowed ? "macOS has to allow it under Accessibility" : "The ones on your keyboard change this volume too") {
+            MiniSwitch("Volume keys", on: keys.isOn) { keys.isOn = $0 }
+        } controls: {
+            if keys.isOn, !keys.isAllowed { Button("Allow") { keys.ask() }.font(.panelBody).panelPillButton() }
+        }
+        .onAppear { keys.update() }
     }
 }
 
@@ -475,7 +503,7 @@ private struct HeadphoneSearch: View {
             if let message { Text(message).font(.panelBody).foregroundStyle(.secondary).frame(height: 24) }
             if !catalog.results.isEmpty {
                 ScrollView {
-                    VStack(spacing: 0) { ForEach(catalog.results) { entry in row(entry) } }
+                    VStack(spacing: 0) { ForEach(catalog.results) { entry in row(entry) } }.overlayBars()
                 }
                 .frame(height: min(130, CGFloat(catalog.results.count) * 26))
             }

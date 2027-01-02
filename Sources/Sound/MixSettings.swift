@@ -25,6 +25,8 @@ struct SourceSettings: Codable, Equatable {
     var stepsBack = false
     /// Outputs only: more bass and a little more treble the lower the volume, as ears hear less of them then.
     var fullSound = false
+    /// Outputs only: it says it has a volume, but that does nothing, so Amplura does it.
+    var softVolume = false
 
     init() {}
 
@@ -47,6 +49,7 @@ struct SourceSettings: Codable, Equatable {
         bypass = value(.bypass, false)
         leaveAlone = value(.leaveAlone, false)
         fullSound = value(.fullSound, false)
+        softVolume = value(.softVolume, false)
         stepsBack = value(.stepsBack, false)
     }
 
@@ -128,6 +131,15 @@ struct SourceSettings: Codable, Equatable {
         if new.amount <= 0.005 { new.amount = 1 }
         change(&new)
         spatial = new
+    }
+
+    /// Without effects, as loud as it is.
+    var withoutEffects: SourceSettings {
+        var new = SourceSettings()
+        new.volume = volume
+        new.muted = muted
+        new.softVolume = softVolume
+        return new
     }
 
     /// How loud the slider says it is, 1 being as it came.

@@ -90,8 +90,8 @@ controls.
 - **All your outputs in one list:** speakers, headphones, TVs, monitors, and virtual devices such as BlackHole or
   Zoom's. You can hide the virtual ones. AirPlay devices appear once your Mac is connected to them
 - **Disconnect a Bluetooth device** from the Mac with a click, without opening the Mac's Bluetooth settings
-- **Volume for TVs and monitors:** for many of them, the Mac's volume keys do nothing. Amplura adds a volume slider, and
-  shortcuts you can set for it
+- **Volume for USB devices, TVs and monitors:** for many of them, the Mac's own volume does nothing. Amplura adds a volume
+  slider, shortcuts you can set for it, and, if you turn it on, the volume keys on your keyboard
 - **Recording:** save the sound of the whole Mac, or of one app, to an audio file
 - **Timed mute:** silence an app or the whole Mac for 30 seconds to 10 minutes. The sound comes back by itself
 - **Without opening the panel:** right-click the menu bar icon to mute the Mac, change the output or start a quick config.

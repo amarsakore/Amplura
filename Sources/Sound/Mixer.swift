@@ -241,7 +241,7 @@ final class Mixer: ObservableObject {
         }
         apps = [:]
         // Those Amplura does the volume for stay as loud as they are: a TV would jump to 100%.
-        outputs = outputs.mapValues { var new = SourceSettings(); new.volume = $0.volume; new.muted = $0.muted; return new }
+        outputs = outputs.mapValues(\.withoutEffects)
             .filter { $0.value != SourceSettings() }
         fading = []
         sound.refreshVolume()
@@ -458,9 +458,9 @@ final class Mixer: ObservableObject {
         group = id
         let active = sound.current.flatMap { new.members.contains($0.uid) ? $0 : nil } ?? lead
         if active.id != sound.current?.id { sound.select(active) }
-        if let volume = OutputVolume.get(active.id).map(Double.init) ?? (active.isDriver ? nil : settings(output: active.uid).volume) {
+        if let volume = sound.ownVolume(active).map(Double.init) ?? (active.isDriver ? nil : settings(output: active.uid).volume) {
             for device in connected(new) where device.id != active.id && !device.isDriver {
-                OutputVolume.set(device.id, Float(volume))
+                sound.setOwnVolume(device, volume)
             }
         }
         replan()
@@ -490,7 +490,7 @@ final class Mixer: ObservableObject {
         if group != nil || sound.current.map({ settings(output: $0.uid).fullSound }) == true { replan() }
         guard let currentGroup else { return }
         for device in connected(currentGroup) where device.id != sound.current?.id && !device.isDriver {
-            OutputVolume.set(device.id, Float(value))
+            sound.setOwnVolume(device, value)
         }
     }
 
@@ -777,6 +777,16 @@ final class Mixer: ObservableObject {
         }
     }
 
+    /// One of the keyboard's volume keys, where macOS can't do it.
+    func press(_ press: VolumeKeys.Press) {
+        let step = press.isFine ? 1.0 / 64 : 1.0 / 16
+        switch press.key {
+        case .up: changeOutput { $0.setVolume(min(1, $0.volume + step)) }
+        case .down: changeOutput { if !$0.muted { $0.setVolume(max(0, $0.volume - step)) } }
+        case .mute: if !press.repeats { perform(.outputMute) }
+        }
+    }
+
     private func changeOutput(_ change: (SoundController) -> Void) {
         guard let output = sound.current, sound.hasVolume else { NSSound.beep(); return }
         change(sound)
@@ -896,14 +906,14 @@ final class Mixer: ObservableObject {
                 select(group: id)
                 if let volume = setup.outputVolume,
                    let active = sound.current.flatMap({ group.members.contains($0.uid) ? $0 : nil }) ?? connected(group).first {
-                    if OutputVolume.get(active.id) != nil { OutputVolume.set(active.id, Float(volume)) }
+                    if sound.ownVolume(active) != nil { sound.setOwnVolume(active, volume) }
                     else if !active.isDriver { outputs[active.uid, default: SourceSettings()].volume = volume }
                     volumeChanged(volume)
                 }
             } else if let device = sound.devices.first(where: { $0.uid == id }) {
                 select(device)
                 if let volume = setup.outputVolume {
-                    if OutputVolume.get(device.id) != nil { OutputVolume.set(device.id, Float(volume)) }
+                    if sound.ownVolume(device) != nil { sound.setOwnVolume(device, volume) }
                     else { outputs[id, default: SourceSettings()].volume = volume }
                 }
             }

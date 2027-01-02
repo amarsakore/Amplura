@@ -88,7 +88,7 @@ private struct FittingScroll<Content: View>: View {
     @ViewBuilder let content: () -> Content
 
     var body: some View {
-        Fitting(room: max(0, room)) { ScrollView { content() }.scrollBounceBehavior(.basedOnSize) }
+        Fitting(room: max(0, room)) { ScrollView { content().overlayBars() }.scrollBounceBehavior(.basedOnSize) }
     }
 
     /// Asks the scroll view how tall its content is as part of the layout. Measuring it and setting the

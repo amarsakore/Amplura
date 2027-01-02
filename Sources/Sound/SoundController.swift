@@ -20,6 +20,11 @@ struct SoundDevice: Identifiable, Equatable {
     var isVirtual: Bool { isDriver || transport == kAudioDeviceTransportTypeAggregate || transport == kAudioDeviceTransportTypeAutoAggregate }
     /// Passes the sound on as it is, so its volume is left alone.
     var isDriver: Bool { transport == kAudioDeviceTransportTypeVirtual }
+    /// Plugged in, such as a USB device or a screen. Some of these say they have a volume, but it does nothing.
+    var isPluggedIn: Bool {
+        [kAudioDeviceTransportTypeUSB, kAudioDeviceTransportTypeHDMI, kAudioDeviceTransportTypeDisplayPort, kAudioDeviceTransportTypeThunderbolt,
+         kAudioDeviceTransportTypeFireWire, kAudioDeviceTransportTypePCI].contains(transport)
+    }
 
     private var isTV: Bool { name.lowercased().split { !$0.isLetter }.contains("tv") }
 
@@ -135,17 +140,50 @@ final class SoundController: ObservableObject {
     @Published private(set) var hasVolume = false
     /// For outputs without a volume of their own, such as many HDMI displays, Amplura does it.
     var isSoftVolume: Bool { current.map { soft($0).volume } ?? false }
+    /// The same, for those who wait for it to change.
+    @Published private(set) var isSoft = false
     /// The same for outputs that can't be muted.
     var isSoftMute: Bool { current.map { soft($0).mute } ?? false }
 
     /// What Amplura has to do for an output, asked once rather than at every step of the slider.
     func soft(_ device: SoundDevice) -> (volume: Bool, mute: Bool) {
+        if mixer.settings(output: device.uid).softVolume { return (true, true) }
         if let known = softDevices[device.id] { return known }
         let volume = OutputVolume.get(device.id) == nil, soft = (volume: volume, mute: volume || !BudsAudio.canMute(device.id))
         softDevices[device.id] = soft
         return soft
     }
     private var softDevices: [AudioDeviceID: (volume: Bool, mute: Bool)] = [:]
+
+    /// An output's own volume. Nothing if it has none, or if Amplura does it instead.
+    func ownVolume(_ device: SoundDevice) -> Float? {
+        mixer.settings(output: device.uid).softVolume ? nil : OutputVolume.get(device.id)
+    }
+    func setOwnVolume(_ device: SoundDevice, _ value: Double) {
+        if !mixer.settings(output: device.uid).softVolume { OutputVolume.set(device.id, Float(value)) }
+    }
+
+    /// For an output whose own volume does nothing: from now on Amplura does it, or no longer. The slider
+    /// stays where it is, and what's muted stays muted.
+    func setSoftVolume(_ device: SoundDevice, _ on: Bool) {
+        let before = mixer.settings(output: device.uid)
+        guard on != before.softVolume else { return }
+        let canMute = BudsAudio.canMute(device.id), isMuted = soft(device).mute ? before.muted : BudsAudio.isMuted(device.id) ?? false
+        if on {
+            let level = ownVolume(device).map(Double.init) ?? before.volume
+            mixer.editOutput(device.uid) { $0.softVolume = true; $0.volume = level; $0.muted = isMuted }
+            // Its own mute goes off once Amplura's has surely begun.
+            if isMuted, canMute { DispatchQueue.main.asyncAfter(deadline: .now() + 0.5) { [weak self] in
+                if self?.mixer.settings(output: device.uid).softVolume == true { BudsAudio.setMuted(device.id, false) }
+            } }
+        } else {
+            if isMuted, canMute { BudsAudio.setMuted(device.id, true) }
+            // Before Amplura's goes, so a device whose own volume does work isn't suddenly loud.
+            OutputVolume.set(device.id, Float(before.volume))
+            mixer.editOutput(device.uid) { $0.softVolume = false; $0.volume = 1; $0.muted = isMuted && !canMute }
+        }
+        readVolume()
+    }
     /// How it's going with the booster, the effects and each app's volume.
     @Published private(set) var booster = MixEngine.State.off
     @Published var strength: BoostStrength {
@@ -270,8 +308,9 @@ final class SoundController: ObservableObject {
 
     private func readVolume(switched: Bool = false) {
         guard !dragging else { return }
-        let own = current.flatMap { OutputVolume.get($0.id) }.map(Double.init)
+        let own = current.flatMap(ownVolume).map(Double.init)
         if let current, soft(current).volume != (own == nil) { softDevices[current.id] = nil }
+        if isSoft != isSoftVolume { isSoft = isSoftVolume }
         let settings = current.map { mixer.settings(output: $0.uid) }
         let level = own ?? settings?.volume, isMuted = (isSoftMute ? settings?.muted : current.flatMap { BudsAudio.isMuted($0.id) }) ?? false
         if hasVolume != (level != nil) { hasVolume = level != nil }
